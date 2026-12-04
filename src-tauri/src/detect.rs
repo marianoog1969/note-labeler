@@ -22,6 +22,8 @@ pub struct Staff {
     pub clef: Option<String>,
     /// armadura detectada: -7..-1 bemoles, 0 ninguna, 1..7 sostenidos; None si no se reconoce
     pub key: Option<i32>,
+    /// unido al pentagrama siguiente por una barra que cruza el hueco (forman un sistema: voces simultáneas)
+    pub joined: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -240,7 +242,39 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     let mut rests = detect_rests(&comps0, &clean0, w, h, &staves, &head_boxes, &header_ends, &notes);
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
     detect_tuplets(&comps0, &clean0, w, &staves, &mut notes, &mut rests);
+    mark_joined(&bin_line, w, h, &mut staves);
     Analysis { width: w as u32, height: h as u32, staves, notes, rests }
+}
+
+/// Marca los pentagramas unidos al siguiente por una barra vertical continua que cruza el hueco entre ambos.
+fn mark_joined(bin: &[u8], w: usize, h: usize, staves: &mut [Staff]) {
+    for i in 0..staves.len().saturating_sub(1) {
+        let (a, b) = (&staves[i], &staves[i + 1]);
+        let y0 = (a.bottom + 0.5 * a.sp).ceil() as usize;
+        let y1 = (b.top - 0.5 * b.sp).floor() as usize;
+        if y1 <= y0 + 2 || y1 >= h {
+            continue;
+        }
+        let mut xs: Vec<f32> = a.barlines.clone();
+        xs.push(a.x0);
+        let mut joined = false;
+        for bx in xs {
+            for dx in -2i32..=2 {
+                let x = bx.round() as i32 + dx;
+                if x < 0 || x as usize >= w {
+                    continue;
+                }
+                let dark = (y0..=y1).filter(|&y| bin[y * w + x as usize] != 0).count();
+                if dark as f32 >= 0.95 * (y1 - y0 + 1) as f32 {
+                    joined = true;
+                }
+            }
+            if joined {
+                break;
+            }
+        }
+        staves[i].joined = joined;
+    }
 }
 
 // ---------------------------------------------------------------- pentagramas
@@ -308,6 +342,7 @@ fn find_staves(bin: &[u8], w: usize, h: usize) -> Vec<Staff> {
                 line_px: lines[i..i + 5].iter().map(|l| l.3 as f32).sum::<f32>() / 5.0,
                 clef: None,
                 key: None,
+                joined: false,
             });
             i += 5;
         } else {

@@ -69,7 +69,7 @@ section.hide,nav li.dim{display:none}
 <div class="layout">
 <nav aria-label="Índice">
   <div class="logo">♪ Note Labeler</div>
-  <div class="ver">Manual de usuario · v1.2.1</div>
+  <div class="ver">Manual de usuario · v1.3.0</div>
   <div class="search"><input id="q" type="search" placeholder="Buscar en el manual…  ( / )" aria-label="Buscar en el manual" autocomplete="off"><button id="qx" title="Borrar (Esc)" aria-label="Borrar búsqueda">×</button></div>
   <div class="sinfo" id="qi"></div>
   <div class="snav" id="qn"><button id="qp">▲ Anterior</button><button id="qnx">Siguiente ▼</button></div>
@@ -288,6 +288,9 @@ section.hide,nav li.dim{display:none}
 <h2>13. Escuchar y exportar</h2>
 <p>El botón <strong>▶</strong> de la barra flotante (o <kbd>Espacio</kbd>) reproduce las notas de la página <strong>desde la nota seleccionada</strong>, o desde el principio si no hay ninguna. Mientras suena, la nota que se toca se va seleccionando. Vuelve a pulsarlo para parar.</p>
 <p>En el panel de ajustes, sección <strong>Sonido</strong>, eliges el instrumento (<em>Piano, Saxo, Clarinete, Gaita gallega</em>), el compás (para el MIDI) y el tempo en negras por minuto.</p>
+<h3>Varias voces (sistemas de 2 o más pentagramas)</h3>
+<p>Cuando varios pentagramas están unidos por la barra de compás (por ejemplo, dos gaitas), el programa los trata como un <strong>sistema</strong>: todos los pentagramas de un sistema suenan <strong>a la vez</strong>, y el siguiente sistema empieza cuando acaba el anterior. El pentagrama de arriba es la <strong>Voz 1</strong>, el de abajo la <strong>Voz 2</strong>, y así sucesivamente.</p>
+<p>En <strong>Sonido → Voces que suenan</strong> marcas qué voces se oyen: una sola, varias o todas. Esa elección vale también para el <strong>MIDI</strong> (solo suenan las voces marcadas) y para el <strong>MusicXML</strong> (una parte por voz marcada). Las voces de un sistema se alinean compás a compás, así que un error de duración en un compás no desplaza el resto de la línea.</p>
 <h3>Duración de las notas</h3>
 <p>El programa lee la duración de cada nota: cabeza hueca o rellena, plica, barras o corchetes y puntillos. Si una nota está mal, selecciónala y cámbiala en <strong>Duración</strong> (redonda, blanca, negra, corchea, semicorchea) y con el botón <strong>Puntillo</strong>.</p>
 <h3>Silencios, ligaduras y tresillos</h3>
@@ -299,7 +302,7 @@ section.hide,nav li.dim{display:none}
 <h3>Exportar MIDI y MusicXML</h3>
 <p>El botón <strong>MIDI</strong> guarda un archivo <code>.mid</code> con el instrumento, el tempo y el compás elegidos (si el compás está en <em>Auto</em>, se deduce de la partitura).</p>
 <p>El botón <strong>MusicXML</strong> guarda un archivo <code>.musicxml</code> que abren MuseScore, Finale, Sibelius y otros programas, con compases, silencios, ligaduras, tresillos, armadura y clave.</p>
-<div class="warn box"><b>Límites</b>La lectura del ritmo no es perfecta: en las partituras de prueba, alrededor del 80 % de los compases suman exactamente. Fallan sobre todo las barras complejas con semicorcheas mezcladas con corcheas. No se detectan silencios dentro de un tresillo con corchete, ni dobles puntillos, ni cambios de compás. Se reproduce un pentagrama detrás de otro, de izquierda a derecha, y los acordes suenan a la vez. No se transpone para el saxo. Conviene revisar y corregir las duraciones dudosas.</div>
+<div class="warn box"><b>Límites</b>La lectura del ritmo no es perfecta: en las partituras de prueba, alrededor del 80 % de los compases suman exactamente. Fallan sobre todo las barras complejas con semicorcheas mezcladas con corcheas. No se detectan silencios dentro de un tresillo con corchete, ni dobles puntillos, ni cambios de compás. Los pentagramas unidos suenan a la vez; los sistemas, uno detrás de otro, y no se interpretan los signos de repetición ni las casillas 1 y 2. No se transpone para el saxo. Conviene revisar y corregir las duraciones dudosas.</div>
 <p>Sonidos: FluidR3_GM (licencia CC BY 3.0).</p>
 </section>
 
@@ -308,7 +311,7 @@ section.hide,nav li.dim{display:none}
 <p>Al arrancar, el programa consulta en GitHub si hay una versión más reciente. Si la hay, aparece un aviso arriba con el botón <strong>Descargar</strong>, que abre la página de la versión. Si no hay conexión a internet no pasa nada y no se muestra ningún aviso.</p>
 </section>
 
-<footer>Note Labeler · Manual de usuario · versión 1.2.1</footer>
+<footer>Note Labeler · Manual de usuario · versión 1.3.0</footer>
 </main>
 </div>
 <script>

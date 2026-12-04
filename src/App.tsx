@@ -7,7 +7,8 @@ import type { Slot } from "./player";
 import { Icon } from "./icons";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { checkUpdate, RELEASES_URL } from "./update";
-import { Player, buildSlots } from "./player";
+import { Player, buildSlots, endOf } from "./player";
+import { sysTable, maxVoices, type SysInfo } from "./systems";
 import { DEFAULT_INSTRUMENT, INSTRUMENT_IDS, Instrument, isInstrument } from "./sampler";
 import { DONATE_URL, DONATE_CONFIGURED, DONATE_QR } from "./donate";
 import { ACC_SYMBOL, buildLabels, effectiveStaffSetup, resolveNames, type Clef, type Notation } from "./names";
@@ -40,8 +41,10 @@ interface Settings {
   instrument: Instrument;
   tempo: number;
   meter: MeterId | "auto";
+  /** voces (pentagramas de cada sistema) que suenan y se exportan */
+  voices: boolean[];
 }
-const DEFAULTS: Settings = { key: "auto", clef: "auto", notation: defaultLang() === "en" ? "anglo" : "latin", lang: defaultLang(), showKey: true, scale: 1, color: "azul", instrument: DEFAULT_INSTRUMENT, tempo: 100, meter: "auto" };
+const DEFAULTS: Settings = { key: "auto", clef: "auto", notation: defaultLang() === "en" ? "anglo" : "latin", lang: defaultLang(), showKey: true, scale: 1, color: "azul", instrument: DEFAULT_INSTRUMENT, tempo: 100, meter: "auto", voices: [true, true, true, true] };
 
 function loadSettings(): Settings {
   try {
@@ -50,6 +53,7 @@ function loadSettings(): Settings {
       const c = { ...DEFAULTS, ...JSON.parse(raw) };
       if (!isInstrument(c.instrument)) c.instrument = DEFAULT_INSTRUMENT;
       if (!(c.tempo >= 40 && c.tempo <= 240)) c.tempo = DEFAULTS.tempo;
+      if (!Array.isArray(c.voices) || c.voices.length !== 4) c.voices = DEFAULTS.voices;
       if (c.meter !== "auto" && !METERS.some((m) => m.id === c.meter)) c.meter = "auto";
       return c;
     }
@@ -90,7 +94,7 @@ export default function App() {
   const [donate, setDonate] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
-  const { key, clef, notation, showKey, scale, color, lang, instrument, tempo, meter } = cfg;
+  const { key, clef, notation, showKey, scale, color, lang, instrument, tempo, meter, voices } = cfg;
   const L = STR[lang] ?? STR.en;
   const patchCfg = (p: Partial<Settings>) => setCfg((c) => ({ ...c, ...p }));
   const colorCss = COLORS[color]?.css ?? COLORS.azul.css;
@@ -280,14 +284,17 @@ export default function App() {
   if (!player.current) player.current = new Player();
   const [playing, setPlaying] = useState(false);
   const [instLoading, setInstLoading] = useState(false);
+  const sysT = useMemo(() => (data ? sysTable(data.analysis.staves) : {}), [data]);
+  const nVoices = useMemo(() => (data ? Math.min(4, maxVoices(data.analysis.staves)) : 1), [data]);
   const slots = useMemo(
     () =>
       buildSlots(
         resolved.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff, x: r.note.x, dur: durOf(r.note), tied: r.note.tied })),
         (data?.analysis.rests ?? []).map((r) => ({ staff: r.staff, x: r.x, dur: restDur(r) })),
-        (si) => data?.analysis.staves[si]?.sp ?? 16
+        (si) => data?.analysis.staves[si]?.sp ?? 16,
+        { sysOf: (si) => sysT[si], enabled: (v) => voices[v] ?? true }
       ),
-    [resolved, data]
+    [resolved, data, sysT, voices]
   );
   const slotsRef = useRef(slots);
   slotsRef.current = slots;
@@ -511,16 +518,23 @@ export default function App() {
     const xmlPages: XmlPage[] = [];
     const bl: Record<number, number[]> = {};
     let staffBase = 0;
+    let tOff = 0;
+    const sysAll: Record<number, SysInfo> = {};
+    let sysBase = 0;
     for (let n = 1; n <= doc.numPages; n++) {
       setBusyText(L.preparing(n, doc.numPages));
       const pd = await ensurePage(doc, n);
       const res = resolveNames(pd.notes, pd.analysis.staves, { key, clef, notation, showKey });
+      Object.assign(sysAll, sysTable(pd.analysis.staves, staffBase, sysBase));
+      sysBase += pd.analysis.staves.length;
       const sl = buildSlots(
         res.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff + staffBase, x: r.note.x, dur: durOf(r.note), tied: r.note.tied })),
         pd.analysis.rests.map((r) => ({ staff: r.staff + staffBase, x: r.x, dur: restDur(r) })),
-        (si) => pd.analysis.staves[si - staffBase]?.sp ?? 16
+        (si) => pd.analysis.staves[si - staffBase]?.sp ?? 16,
+        { sysOf: (si) => sysAll[si], enabled: (v) => voices[v] ?? true, startAt: tOff }
       );
       all.push(...sl);
+      tOff = Math.max(tOff, endOf(sl));
       pd.analysis.staves.forEach((st, si) => { bl[si + staffBase] = st.barlines; });
       xmlPages.push({ staves: pd.analysis.staves, notes: pd.notes, rests: pd.analysis.rests, resolved: res, setup: effectiveStaffSetup(pd.analysis.staves, key, clef) });
       staffBase += pd.analysis.staves.length;
@@ -557,7 +571,7 @@ export default function App() {
       setBusy(true);
       const tl = await gatherTimeline();
       if (!tl || !tl.all.some((s) => s.notes.length)) { notify(L.noNotes, "info"); return; }
-      const xml = buildMusicXml(tl.xmlPages, baseName(path).replace(/\.pdf$/i, ""), tempo, tl.m);
+      const xml = buildMusicXml(tl.xmlPages, baseName(path).replace(/\.pdf$/i, ""), tempo, tl.m, voices);
       const bytes = new TextEncoder().encode(xml);
       let bin = "";
       bytes.forEach((b) => (bin += String.fromCharCode(b)));
@@ -685,6 +699,28 @@ export default function App() {
               {INSTRUMENT_IDS.map((id) => <option key={id} value={id}>{L.instNames[id]}</option>)}
             </select>
           </label>
+          {nVoices > 1 && (
+            <div className="field">
+              <span>{L.voices}</span>
+              <div className="voices">
+                {Array.from({ length: nVoices }, (_, v) => (
+                  <label key={v} className="chk">
+                    <input
+                      type="checkbox"
+                      checked={voices[v] ?? true}
+                      onChange={(e) => {
+                        const nv = voices.map((x, i) => (i === v ? e.target.checked : x));
+                        if (!nv.slice(0, nVoices).some(Boolean)) return; // al menos una voz
+                        patchCfg({ voices: nv });
+                      }}
+                    />
+                    <span>{L.voiceN(v + 1)}</span>
+                  </label>
+                ))}
+              </div>
+              <small className="hint">{L.voicesHint}</small>
+            </div>
+          )}
           <label className="field">
             <span>{L.meter}</span>
             <select value={meter} onChange={(e) => patchCfg({ meter: e.target.value as MeterId | "auto" })}>

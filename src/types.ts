@@ -9,6 +9,8 @@ export interface Staff {
   clef?: "treble" | "bass" | null;
   /** armadura detectada: -7..7 (null si no se reconoce) */
   key?: number | null;
+  /** unido al pentagrama siguiente (mismo sistema: voces simultáneas) */
+  joined?: boolean;
 }
 
 export interface RawNote {

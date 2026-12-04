@@ -3,6 +3,11 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 1.3.0
+- Mejora: los pentagramas unidos por la barra de compás (varias voces) ahora suenan a la vez, como en Finale, en vez de uno detrás de otro.
+- Mejora: nuevo ajuste «Voces que suenan» para oír solo una voz o varias. Vale también para MIDI y MusicXML (una parte por voz).
+- Las voces de cada sistema se alinean compás a compás.
+
 ## 1.2.1
 - Corrección: una plica pegada a una barra de repetición o a un bemol vecino se contaba como semicorchea o fusa.
 - Con tus 6 partituras, 661 de 679 compases suman exactamente el compás.
