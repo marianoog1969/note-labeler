@@ -8,7 +8,7 @@ import { Icon } from "./icons";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { checkUpdate, RELEASES_URL } from "./update";
 import { Player, buildSlots, endOf } from "./player";
-import { sysTable, maxVoices, type SysInfo } from "./systems";
+import { sysTable, maxVoices, mergedBars, type SysInfo } from "./systems";
 import { DEFAULT_INSTRUMENT, INSTRUMENT_IDS, Instrument, isInstrument } from "./sampler";
 import { DONATE_URL, DONATE_CONFIGURED, DONATE_QR } from "./donate";
 import { ACC_SYMBOL, buildLabels, effectiveStaffSetup, resolveNames, type Clef, type Notation } from "./names";
@@ -28,6 +28,7 @@ const BASE_WIDTH = 900;
 const DUR_SYM: Record<string, string> = { whole: "𝅝", half: "𝅗𝅥", quarter: "♩", eighth: "♪", sixteenth: "𝅘𝅥𝅯" };
 const SETTINGS_KEY = "note-labeler.ajustes";
 const RECENT_KEY = "note-labeler.recientes";
+const VIEW_KEY = "note-labeler.vista";
 const HISTORY_MAX = 100;
 
 interface Settings {
@@ -43,8 +44,10 @@ interface Settings {
   meter: MeterId | "auto";
   /** voces (pentagramas de cada sistema) que suenan y se exportan */
   voices: boolean[];
+  /** secciones del panel abiertas */
+  open: Record<string, boolean>;
 }
-const DEFAULTS: Settings = { key: "auto", clef: "auto", notation: defaultLang() === "en" ? "anglo" : "latin", lang: defaultLang(), showKey: true, scale: 1, color: "azul", instrument: DEFAULT_INSTRUMENT, tempo: 100, meter: "auto", voices: [true, true, true, true] };
+const DEFAULTS: Settings = { key: "auto", clef: "auto", notation: defaultLang() === "en" ? "anglo" : "latin", lang: defaultLang(), showKey: true, scale: 1, color: "azul", instrument: DEFAULT_INSTRUMENT, tempo: 100, meter: "auto", voices: [true, true, true, true], open: { score: true, text: true, exp: true } };
 
 function loadSettings(): Settings {
   try {
@@ -53,6 +56,7 @@ function loadSettings(): Settings {
       const c = { ...DEFAULTS, ...JSON.parse(raw) };
       if (!isInstrument(c.instrument)) c.instrument = DEFAULT_INSTRUMENT;
       if (!(c.tempo >= 40 && c.tempo <= 240)) c.tempo = DEFAULTS.tempo;
+      if (!c.open || typeof c.open !== "object") c.open = DEFAULTS.open;
       if (!Array.isArray(c.voices) || c.voices.length !== 4) c.voices = DEFAULTS.voices;
       if (c.meter !== "auto" && !METERS.some((m) => m.id === c.meter)) c.meter = "auto";
       return c;
@@ -67,10 +71,31 @@ function loadRecent(): string[] {
   } catch { /* nada */ }
   return [];
 }
+function loadViews(): Record<string, { page: number; pageW: number }> {
+  try {
+    const raw = localStorage.getItem(VIEW_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch { /* nada */ }
+  return {};
+}
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 interface Snapshot { page: number; notes: NoteState[] }
 type Toast = { text: string; kind: "info" | "ok" | "error" } | null;
+
+function Section({ id, title, open, onToggle, children }: { id: string; title: string; open: boolean; onToggle: (id: string) => void; children: React.ReactNode }) {
+  return (
+    <div className={"sect" + (open ? " open" : "")}>
+      <button className="sect-head" onClick={() => onToggle(id)} aria-expanded={open}>
+        <Icon name="chevron" size={14} />
+        <span>{title}</span>
+      </button>
+      {open && <div className="sect-body">{children}</div>}
+    </div>
+  );
+}
+
+const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 export default function App() {
   const [path, setPath] = useState<string | null>(null);
@@ -93,6 +118,11 @@ export default function App() {
   const [help, setHelp] = useState(false);
   const [donate, setDonate] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [busyFrac, setBusyFrac] = useState<number | null>(null);
+  const [loop, setLoop] = useState(false);
+  const [pos, setPos] = useState(0);
+  const [warnIdx, setWarnIdx] = useState(-1);
+  const savedView = useRef<{ page: number; pageW: number } | null>(null);
 
   const { key, clef, notation, showKey, scale, color, lang, instrument, tempo, meter, voices } = cfg;
   const L = STR[lang] ?? STR.en;
@@ -176,7 +206,10 @@ export default function App() {
         setMode("select");
         setPath(p);
         setDoc(d);
-        setPage(1);
+        const sv = loadViews()[p];
+        savedView.current = sv ?? null;
+        setPage(sv && sv.page >= 1 && sv.page <= d.numPages ? sv.page : 1);
+        setWarnIdx(-1);
         setToast(null);
         setRecent((r) => {
           const nr = [p, ...r.filter((x) => x !== p)].slice(0, 5);
@@ -256,7 +289,25 @@ export default function App() {
     }
   }, [data, page]);
 
-  useEffect(() => { if (doc) fitWidth(); }, [doc, fitWidth]);
+  useEffect(() => {
+    if (!doc) return;
+    const sv = savedView.current;
+    if (sv && sv.pageW >= 400 && sv.pageW <= 2800) setPageW(sv.pageW);
+    else fitWidth();
+  }, [doc, fitWidth]);
+  // recordar página y zoom de cada partitura
+  useEffect(() => {
+    if (!doc || !path) return;
+    const id = window.setTimeout(() => {
+      try {
+        const v = loadViews();
+        delete v[path];
+        const keep = Object.entries(v).slice(-29);
+        localStorage.setItem(VIEW_KEY, JSON.stringify({ ...Object.fromEntries(keep), [path]: { page, pageW: Math.round(pageW) } }));
+      } catch { /* ignorar */ }
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [doc, path, page, pageW]);
 
   // Ctrl + rueda = zoom
   useEffect(() => {
@@ -312,36 +363,76 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instrument]);
 
+  const loopTimer = useRef<number | undefined>(undefined);
   const stopPlay = useCallback(() => {
+    window.clearTimeout(loopTimer.current);
     player.current!.stop();
     setPlaying(false);
   }, []);
 
-  const startPlay = useCallback(() => {
+  const loopRef = useRef(loop);
+  loopRef.current = loop;
+  const seekRef = useRef(0);
+  const totalT = useMemo(() => endOf(slots), [slots]);
+
+  const playFrom = useCallback((t: number) => {
     const sl = slotsRef.current;
     if (!sl.length) return;
-    let from = 0;
-    if (selected !== null) {
-      const i = sl.findIndex((s) => s.ids.includes(selected));
-      if (i >= 0) from = i;
-    }
+    let from = sl.findIndex((s) => s.t >= t - 1e-6);
+    if (from < 0) from = 0;
+    const startT = sl[from].t;
     const ok = player.current!.play(
       sl,
       from,
       tempoRef.current,
       (ids) => { if (ids) setSelected(ids[ids.length - 1]); },
-      () => setPlaying(false)
+      () => {
+        setPlaying(false);
+        if (loopRef.current) loopTimer.current = window.setTimeout(() => playFromRef.current(startT), 150);
+        else setPos(0);
+      }
     );
     setPlaying(ok);
-  }, [selected]);
+  }, []);
+  const playFromRef = useRef(playFrom);
+  playFromRef.current = playFrom;
+
+  const startPlay = useCallback(() => {
+    const sl = slotsRef.current;
+    if (!sl.length) return;
+    if (selected !== null) {
+      const s = sl.find((q) => q.ids.includes(selected));
+      if (s) { playFrom(s.t); return; }
+    }
+    playFrom(seekRef.current);
+  }, [selected, playFrom]);
+
+  const seek = useCallback((t: number) => {
+    seekRef.current = t;
+    setPos(t);
+    if (player.current!.playing) playFrom(t);
+  }, [playFrom]);
 
   const togglePlay = useCallback(() => {
     if (player.current!.playing) stopPlay();
     else startPlay();
   }, [startPlay, stopPlay]);
 
+  // posición de la barra de progreso mientras suena
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    const tick = () => {
+      const p = player.current!.position();
+      if (p !== null) setPos(p);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing]);
+
   // parar al cambiar de página o cerrar
-  useEffect(() => { stopPlay(); }, [page, stopPlay]);
+  useEffect(() => { stopPlay(); seekRef.current = 0; setPos(0); }, [page, stopPlay]);
   useEffect(() => () => player.current?.stop(), []);
 
   // ---------------------------------------------------------------- edición
@@ -430,6 +521,60 @@ export default function App() {
     [data]
   );
 
+  // ---------------------------------------------------------- avisos de compases
+  interface Warn { staff: number; x0: number; x1: number; top: number; bottom: number; sum: number; expected: number; noteId: number | null }
+  const warns = useMemo<Warn[]>(() => {
+    if (!data) return [];
+    const st = data.analysis.staves;
+    const base = buildSlots(
+      resolved.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff, x: r.note.x, dur: durOf(r.note), tied: r.note.tied })),
+      data.analysis.rests.map((r) => ({ staff: r.staff, x: r.x, dur: restDur(r) })),
+      (si) => st[si]?.sp ?? 16
+    );
+    const bars = st.map((s) => mergedBars(s));
+    const sums = new Map<string, { sum: number; id: number | null }>();
+    for (const s of base) {
+      const b = bars[s.staff].filter((x) => x < s.x).length;
+      const k = `${s.staff}|${b}`;
+      const cur = sums.get(k);
+      sums.set(k, { sum: (cur?.sum ?? 0) + s.dur, id: cur?.id ?? (s.ids[0] ?? null) });
+    }
+    const count = new Map<number, number>();
+    sums.forEach((v) => count.set(v.sum, (count.get(v.sum) ?? 0) + 1));
+    const meterSum = meter === "auto" ? null : (METERS.find((m) => m.id === meter)?.sixteenths ?? null);
+    const plausible = new Set(METERS.map((m) => m.sixteenths as number));
+    const valid = (s: number) => (meterSum !== null ? s === meterSum : plausible.has(s) && (count.get(s) ?? 0) >= 3);
+    let expected = meterSum ?? 0;
+    if (!expected) { let bn = 0; count.forEach((n, s) => { if (plausible.has(s) && n > bn) { bn = n; expected = s; } }); }
+    const out: Warn[] = [];
+    const lastBar = new Map<number, number>();
+    const firstBar = new Map<number, number>();
+    sums.forEach((_, k) => {
+      const [si, b] = k.split("|").map(Number);
+      lastBar.set(si, Math.max(lastBar.get(si) ?? -1, b));
+      firstBar.set(si, Math.min(firstBar.get(si) ?? 1e9, b));
+    });
+    sums.forEach((v, k) => {
+      const [si, b] = k.split("|").map(Number);
+      if (valid(v.sum) || !expected) return;
+      // el primer y el último compás de una línea pueden ser incompletos (anacrusis, repeticiones)
+      if (v.sum < expected && (b === firstBar.get(si) || b === lastBar.get(si))) return;
+      const s = st[si];
+      out.push({ staff: si, x0: b > 0 ? bars[si][b - 1] : s.x0, x1: bars[si][b] ?? s.x1, top: s.top, bottom: s.bottom, sum: v.sum, expected, noteId: v.id });
+    });
+    return out.sort((p, q) => p.staff - q.staff || p.x0 - q.x0);
+  }, [data, resolved, meter]);
+
+  const goWarn = useCallback((dir: 1 | -1) => {
+    if (!warns.length) return;
+    const i = warnIdx < 0 ? (dir === 1 ? 0 : warns.length - 1) : (warnIdx + dir + warns.length) % warns.length;
+    setWarnIdx(i);
+    const w = warns[i];
+    if (w.noteId !== null) setSelected(w.noteId);
+    window.setTimeout(() => (document.getElementById("warn-" + i) as unknown as SVGElement | null)?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" }), 30);
+  }, [warns, warnIdx]);
+  useEffect(() => { setWarnIdx(-1); }, [page, data]);
+
   const moveSelection = useCallback(
     (dir: 1 | -1, onlyMarked = false) => {
       const list = onlyMarked ? ordered.filter((n) => n.acc !== "auto") : ordered;
@@ -475,6 +620,9 @@ export default function App() {
         case "ArrowDown": e.preventDefault(); moveSelection(1, true); break;
         case "ArrowUp": e.preventDefault(); moveSelection(-1, true); break;
         case " ": e.preventDefault(); togglePlay(); break;
+        case "l": setLoop((v) => !v); break;
+        case ",": goWarn(-1); break;
+        case ".": goWarn(1); break;
         case "PageDown": setPage((p) => Math.min(numPages || 1, p + 1)); break;
         case "PageUp": setPage((p) => Math.max(1, p - 1)); break;
         case "+": case "=": setMode("add"); break;
@@ -486,7 +634,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setAcc, shiftPitch, togglePlay, deleteSelected, moveSelection, undo, redo, numPages]);
+  }, [setAcc, shiftPitch, togglePlay, deleteSelected, moveSelection, undo, redo, numPages, goWarn]);
 
   const onSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!data || !svgRef.current) return;
@@ -523,6 +671,7 @@ export default function App() {
     let sysBase = 0;
     for (let n = 1; n <= doc.numPages; n++) {
       setBusyText(L.preparing(n, doc.numPages));
+      setBusyFrac((n - 1) / doc.numPages);
       const pd = await ensurePage(doc, n);
       const res = resolveNames(pd.notes, pd.analysis.staves, { key, clef, notation, showKey });
       Object.assign(sysAll, sysTable(pd.analysis.staves, staffBase, sysBase));
@@ -560,6 +709,7 @@ export default function App() {
       notify(String(e), "error");
     } finally {
       setBusy(false);
+      setBusyFrac(null);
     }
   };
 
@@ -581,6 +731,7 @@ export default function App() {
       notify(String(e), "error");
     } finally {
       setBusy(false);
+      setBusyFrac(null);
     }
   };
 
@@ -594,6 +745,7 @@ export default function App() {
       const out: PageLabels[] = [];
       for (let n = 1; n <= doc.numPages; n++) {
         setBusyText(L.preparing(n, doc.numPages));
+        setBusyFrac((n - 1) / doc.numPages);
         const pd = await ensurePage(doc, n);
         const res = resolveNames(pd.notes, pd.analysis.staves, { key, clef, notation, showKey });
         const lb = buildLabels(res, pd.analysis.staves);
@@ -607,6 +759,7 @@ export default function App() {
       notify(String(e), "error");
     } finally {
       setBusy(false);
+      setBusyFrac(null);
     }
   };
 
@@ -625,6 +778,7 @@ export default function App() {
     e.stopPropagation();
     setSelected(id);
   };
+  const toggleSect = (id: string) => setCfg((c) => ({ ...c, open: { ...c.open, [id]: c.open[id] === false } }));
   const sym = (r: { text: string; shown: "b" | "n" | "#" | null }) => r.text + (r.shown ? ACC_SYMBOL[r.shown] : "");
 
   return (
@@ -670,95 +824,67 @@ export default function App() {
       <div className="main">
         {/* ---------------------------------------------------- panel de ajustes */}
         <aside className="panel left">
-          <h3>{L.score}</h3>
-          <label className="field">
-            <span>{L.keySig}</span>
-            <select value={key} onChange={(e) => patchCfg({ key: e.target.value === "auto" ? "auto" : Number(e.target.value) })}>
-              <option value="auto">{L.keyAuto}</option>
-              {L.keys.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
-            </select>
-          </label>
-          <div className="field">
-            <span>{L.clef}</span>
-            <div className="seg">
-              <button className={clef === "auto" ? "on" : ""} onClick={() => patchCfg({ clef: "auto" })}>{L.auto}</button>
-              <button className={clef === "treble" ? "on" : ""} onClick={() => patchCfg({ clef: "treble" })}>{L.treble}</button>
-              <button className={clef === "bass" ? "on" : ""} onClick={() => patchCfg({ clef: "bass" })}>{L.bass}</button>
-            </div>
-          </div>
-          <label className="switch">
-            <input type="checkbox" checked={showKey} onChange={(e) => patchCfg({ showKey: e.target.checked })} />
-            <span className="track" />
-            <span>{L.showKey}</span>
-          </label>
-
-          <h3>{L.sound}</h3>
-          <label className="field">
-            <span>{L.instrument}{instLoading ? ` · ${L.instLoading}` : ""}</span>
-            <select value={instrument} onChange={(e) => patchCfg({ instrument: e.target.value as Instrument })}>
-              {INSTRUMENT_IDS.map((id) => <option key={id} value={id}>{L.instNames[id]}</option>)}
-            </select>
-          </label>
-          {nVoices > 1 && (
+          <Section id="score" title={L.score} open={cfg.open.score !== false} onToggle={toggleSect}>
+            <label className="field">
+              <span>{L.keySig}</span>
+              <select value={key} onChange={(e) => patchCfg({ key: e.target.value === "auto" ? "auto" : Number(e.target.value) })}>
+                <option value="auto">{L.keyAuto}</option>
+                {L.keys.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+              </select>
+            </label>
             <div className="field">
-              <span>{L.voices}</span>
-              <div className="voices">
-                {Array.from({ length: nVoices }, (_, v) => (
-                  <label key={v} className="chk">
-                    <input
-                      type="checkbox"
-                      checked={voices[v] ?? true}
-                      onChange={(e) => {
-                        const nv = voices.map((x, i) => (i === v ? e.target.checked : x));
-                        if (!nv.slice(0, nVoices).some(Boolean)) return; // al menos una voz
-                        patchCfg({ voices: nv });
-                      }}
-                    />
-                    <span>{L.voiceN(v + 1)}</span>
-                  </label>
+              <span>{L.clef}</span>
+              <div className="seg">
+                <button className={clef === "auto" ? "on" : ""} onClick={() => patchCfg({ clef: "auto" })}>{L.auto}</button>
+                <button className={clef === "treble" ? "on" : ""} onClick={() => patchCfg({ clef: "treble" })}>{L.treble}</button>
+                <button className={clef === "bass" ? "on" : ""} onClick={() => patchCfg({ clef: "bass" })}>{L.bass}</button>
+              </div>
+            </div>
+            <label className="switch">
+              <input type="checkbox" checked={showKey} onChange={(e) => patchCfg({ showKey: e.target.checked })} />
+              <span className="track" />
+              <span>{L.showKey}</span>
+            </label>
+          </Section>
+
+          <Section id="text" title={L.text} open={cfg.open.text !== false} onToggle={toggleSect}>
+            <div className="field">
+              <span>{L.notation}</span>
+              <div className="seg">
+                <button className={notation === "latin" ? "on" : ""} onClick={() => patchCfg({ notation: "latin" })}>Do Re Mi</button>
+                <button className={notation === "anglo" ? "on" : ""} onClick={() => patchCfg({ notation: "anglo" })}>C D E</button>
+              </div>
+            </div>
+            <label className="field">
+              <span>{L.size} <b>{Math.round(scale * 100)} %</b></span>
+              <input type="range" min={0.7} max={1.6} step={0.05} value={scale} onChange={(e) => patchCfg({ scale: Number(e.target.value) })} />
+            </label>
+            <div className="field">
+              <span>{L.color}</span>
+              <div className="swatches">
+                {(Object.keys(COLORS) as ColorKey[]).map((c) => (
+                  <button
+                    key={c}
+                    className={"swatch" + (color === c ? " on" : "")}
+                    style={{ background: COLORS[c].css }}
+                    title={COLOR_NAMES[lang][c]}
+                    onClick={() => patchCfg({ color: c })}
+                  />
                 ))}
               </div>
-              <small className="hint">{L.voicesHint}</small>
             </div>
-          )}
-          <label className="field">
-            <span>{L.meter}</span>
-            <select value={meter} onChange={(e) => patchCfg({ meter: e.target.value as MeterId | "auto" })}>
-              <option value="auto">{L.auto}</option>
-              {METERS.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            <span>{L.tempo} <b>{tempo}</b></span>
-            <input type="range" min={40} max={240} step={5} value={tempo} onChange={(e) => patchCfg({ tempo: Number(e.target.value) })} />
-          </label>
+          </Section>
 
-          <h3>{L.text}</h3>
-          <div className="field">
-            <span>{L.notation}</span>
-            <div className="seg">
-              <button className={notation === "latin" ? "on" : ""} onClick={() => patchCfg({ notation: "latin" })}>Do Re Mi</button>
-              <button className={notation === "anglo" ? "on" : ""} onClick={() => patchCfg({ notation: "anglo" })}>C D E</button>
-            </div>
-          </div>
-          <label className="field">
-            <span>{L.size} <b>{Math.round(scale * 100)} %</b></span>
-            <input type="range" min={0.7} max={1.6} step={0.05} value={scale} onChange={(e) => patchCfg({ scale: Number(e.target.value) })} />
-          </label>
-          <div className="field">
-            <span>{L.color}</span>
-            <div className="swatches">
-              {(Object.keys(COLORS) as ColorKey[]).map((c) => (
-                <button
-                  key={c}
-                  className={"swatch" + (color === c ? " on" : "")}
-                  style={{ background: COLORS[c].css }}
-                  title={COLOR_NAMES[lang][c]}
-                  onClick={() => patchCfg({ color: c })}
-                />
-              ))}
-            </div>
-          </div>
+          <Section id="exp" title={L.exportSect} open={cfg.open.exp !== false} onToggle={toggleSect}>
+            <label className="field">
+              <span>{L.meter}</span>
+              <select value={meter} onChange={(e) => patchCfg({ meter: e.target.value as MeterId | "auto" })}>
+                <option value="auto">{L.auto}</option>
+                {METERS.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
+              </select>
+              <small className="hint">{L.meterHint}</small>
+            </label>
+          </Section>
 
           {doc && (
             <div className="card">
@@ -822,6 +948,20 @@ export default function App() {
                         {l.acc ? ACC_SYMBOL[l.acc] : ""}
                       </text>
                     ))}
+                    {warns.map((w, i) => (
+                      <rect
+                        key={"w" + i}
+                        id={"warn-" + i}
+                        className={"warn-mark" + (i === warnIdx ? " cur" : "")}
+                        x={w.x0 + 2}
+                        y={w.top - 1.6 * data.analysis.staves[w.staff].sp}
+                        width={Math.max(4, w.x1 - w.x0 - 4)}
+                        height={w.bottom - w.top + 3.2 * data.analysis.staves[w.staff].sp}
+                        rx={6}
+                      >
+                        <title>{L.warnTip(w.sum / 4, w.expected / 4)}</title>
+                      </rect>
+                    ))}
                     {data.analysis.rests.map((r, i) => (
                       <rect key={"r" + i} className="rest-mark" x={r.x - 0.6 * sp} y={r.y - 1.4 * sp} width={1.2 * sp} height={2.8 * sp} rx={3}>
                         <title>{L.restNames[r.kind]}</title>
@@ -855,12 +995,8 @@ export default function App() {
                 <Icon name="plus" />
               </button>
               <span className="vsep" />
-              <button className={"ic" + (playing ? " on" : "")} onClick={togglePlay} disabled={!data || !slots.length || instLoading} title={playing ? L.stopTip : L.playTip}>
-                <Icon name={playing ? "stop" : "play"} />
-              </button>
-              <span className="vsep" />
-              <button className="ic" onClick={undo} disabled={undoCount === 0} title={L.undo}><Icon name="undo" /></button>
-              <button className="ic" onClick={redo} disabled={redoCount === 0} title={L.redo}><Icon name="redo" /></button>
+              <button className="ic" onClick={undo} disabled={undoCount === 0} title={L.undo}><Icon name="undo" />{undoCount > 0 && <span className="badge">{undoCount}</span>}</button>
+              <button className="ic" onClick={redo} disabled={redoCount === 0} title={L.redo}><Icon name="redo" />{redoCount > 0 && <span className="badge">{redoCount}</span>}</button>
               <span className="vsep" />
               <button className="ic" onClick={() => setPageW((w) => Math.max(400, w / 1.2))} title={L.zoomOut}><Icon name="zoomOut" /></button>
               <span className="zoom">{Math.round((pageW / BASE_WIDTH) * 100)} %</span>
@@ -900,7 +1036,10 @@ export default function App() {
           )}
           {/* avisos */}
           {busy && doc && data && (
-            <div className="toast info"><Icon name="spinner" /> {busyText}</div>
+            <div className="toast info">
+              <Icon name="spinner" /> <span>{busyText}</span>
+              {busyFrac !== null && <span className="bar"><i style={{ width: `${Math.round(busyFrac * 100)}%` }} /></span>}
+            </div>
           )}
           {toast && !busy && (
             <div className={"toast " + toast.kind}>
@@ -984,10 +1123,76 @@ export default function App() {
                 </button>
               </div>
               <p className="muted small">{L.reviewHint}</p>
+
+              <h3>{L.warnTitle}</h3>
+              {warns.length === 0 ? (
+                <p className="muted small ok-text"><Icon name="check" size={14} /> {L.warnNone}</p>
+              ) : (
+                <>
+                  <div className="stats one"><div><b>{warns.length}</b><span>{L.warnCount(warns.length)}</span></div></div>
+                  <div className="row">
+                    <button className="btn" onClick={() => goWarn(-1)} title={L.prevWarn + " ( , )"}><Icon name="left" /> {L.prev}</button>
+                    <button className="btn" onClick={() => goWarn(1)} title={L.nextWarn + " ( . )"}>{L.next} <Icon name="right" /></button>
+                  </div>
+                  <p className="muted small">{L.warnHint}</p>
+                </>
+              )}
             </>
           )}
         </aside>
       </div>
+
+      {/* ------------------------------------------------------ reproductor */}
+      {doc && (
+        <footer className="playerbar">
+          <button className={"play-btn" + (playing ? " on" : "")} onClick={togglePlay} disabled={!data || !slots.length || instLoading} title={playing ? L.stopTip : L.playTip}>
+            <Icon name={playing ? "stop" : "play"} size={20} />
+          </button>
+          <button className={"ic" + (loop ? " on" : "")} onClick={() => setLoop((v) => !v)} title={L.loopTip} disabled={!data}>
+            <Icon name="loop" />
+          </button>
+          <div className="progress">
+            <span className="time">{fmtTime(Math.min(pos, totalT) * 15 / Math.max(1, tempo))}</span>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(1, totalT)}
+              step={0.25}
+              value={Math.min(pos, Math.max(1, totalT))}
+              disabled={!slots.length}
+              onChange={(e) => seek(Number(e.target.value))}
+              style={{ ["--p" as string]: `${(Math.min(pos, totalT) / Math.max(1, totalT)) * 100}%` }}
+              aria-label={L.progress}
+            />
+            <span className="time">{fmtTime(totalT * 15 / Math.max(1, tempo))}</span>
+          </div>
+          {nVoices > 1 && (
+            <div className="voices-bar" title={L.voicesHint}>
+              {Array.from({ length: nVoices }, (_, v) => (
+                <button
+                  key={v}
+                  className={"chip" + (voices[v] ?? true ? " on" : "")}
+                  onClick={() => {
+                    const nv = voices.map((x, i) => (i === v ? !x : x));
+                    if (!nv.slice(0, nVoices).some(Boolean)) return;
+                    patchCfg({ voices: nv });
+                  }}
+                >
+                  {L.voiceN(v + 1)}
+                </button>
+              ))}
+            </div>
+          )}
+          <label className="tempo-box" title={L.tempo}>
+            <span><b>{tempo}</b> {L.bpm}</span>
+            <input type="range" min={40} max={240} step={5} value={tempo} onChange={(e) => patchCfg({ tempo: Number(e.target.value) })} />
+          </label>
+          <select className="inst" value={instrument} onChange={(e) => patchCfg({ instrument: e.target.value as Instrument })} title={L.instrument}>
+            {INSTRUMENT_IDS.map((id) => <option key={id} value={id}>{L.instNames[id]}</option>)}
+          </select>
+          {instLoading && <Icon name="spinner" size={16} />}
+        </footer>
+      )}
 
       {/* -------------------------------------------------------------- donar */}
       {donate && (

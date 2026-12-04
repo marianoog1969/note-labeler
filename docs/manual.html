@@ -69,7 +69,7 @@ section.hide,nav li.dim{display:none}
 <div class="layout">
 <nav aria-label="Índice">
   <div class="logo">♪ Note Labeler</div>
-  <div class="ver">Manual de usuario · v1.3.0</div>
+  <div class="ver">Manual de usuario · v1.4.0</div>
   <div class="search"><input id="q" type="search" placeholder="Buscar en el manual…  ( / )" aria-label="Buscar en el manual" autocomplete="off"><button id="qx" title="Borrar (Esc)" aria-label="Borrar búsqueda">×</button></div>
   <div class="sinfo" id="qi"></div>
   <div class="snav" id="qn"><button id="qp">▲ Anterior</button><button id="qnx">Siguiente ▼</button></div>
@@ -287,10 +287,12 @@ section.hide,nav li.dim{display:none}
 <section id="sonido">
 <h2>13. Escuchar y exportar</h2>
 <p>El botón <strong>▶</strong> de la barra flotante (o <kbd>Espacio</kbd>) reproduce las notas de la página <strong>desde la nota seleccionada</strong>, o desde el principio si no hay ninguna. Mientras suena, la nota que se toca se va seleccionando. Vuelve a pulsarlo para parar.</p>
-<p>En el panel de ajustes, sección <strong>Sonido</strong>, eliges el instrumento (<em>Piano, Saxo, Clarinete, Gaita gallega</em>), el compás (para el MIDI) y el tempo en negras por minuto.</p>
+<p>Abajo, en la <strong>barra del reproductor</strong>, tienes todo lo de la reproducción: ▶/■, el botón de <strong>bucle</strong> (<kbd>L</kbd>), la <strong>barra de progreso</strong> (pulsa o arrastra para saltar a otro punto), las casillas de <strong>voz</strong>, el <strong>tempo</strong> en negras por minuto y el <strong>instrumento</strong> (<em>Piano, Saxo, Clarinete, Gaita gallega</em>). El compás para el MIDI está en el panel izquierdo, sección <strong>Exportar</strong>.</p>
 <h3>Varias voces (sistemas de 2 o más pentagramas)</h3>
 <p>Cuando varios pentagramas están unidos por la barra de compás (por ejemplo, dos gaitas), el programa los trata como un <strong>sistema</strong>: todos los pentagramas de un sistema suenan <strong>a la vez</strong>, y el siguiente sistema empieza cuando acaba el anterior. El pentagrama de arriba es la <strong>Voz 1</strong>, el de abajo la <strong>Voz 2</strong>, y así sucesivamente.</p>
-<p>En <strong>Sonido → Voces que suenan</strong> marcas qué voces se oyen: una sola, varias o todas. Esa elección vale también para el <strong>MIDI</strong> (solo suenan las voces marcadas) y para el <strong>MusicXML</strong> (una parte por voz marcada). Las voces de un sistema se alinean compás a compás, así que un error de duración en un compás no desplaza el resto de la línea.</p>
+<p>En la barra del reproductor marcas qué <strong>voces</strong> se oyen: una sola, varias o todas. Esa elección vale también para el <strong>MIDI</strong> (solo suenan las voces marcadas) y para el <strong>MusicXML</strong> (una parte por voz marcada). Las voces de un sistema se alinean compás a compás, así que un error de duración en un compás no desplaza el resto de la línea.</p>
+<h3>Avisos de compases</h3>
+<p>Los compases cuya suma de duraciones no cuadra con el compás se marcan en <strong>ámbar</strong> sobre la partitura, y el panel derecho muestra cuántos hay. Los botones <strong>Anterior / Siguiente</strong> (o las teclas <kbd>,</kbd> y <kbd>.</kbd>) te llevan de uno a otro. Normalmente es una nota con la duración mal leída. El primer y el último compás de cada línea pueden ser incompletos (anacrusis, repeticiones) y no se avisan.</p>
 <h3>Duración de las notas</h3>
 <p>El programa lee la duración de cada nota: cabeza hueca o rellena, plica, barras o corchetes y puntillos. Si una nota está mal, selecciónala y cámbiala en <strong>Duración</strong> (redonda, blanca, negra, corchea, semicorchea) y con el botón <strong>Puntillo</strong>.</p>
 <h3>Silencios, ligaduras y tresillos</h3>
@@ -311,7 +313,7 @@ section.hide,nav li.dim{display:none}
 <p>Al arrancar, el programa consulta en GitHub si hay una versión más reciente. Si la hay, aparece un aviso arriba con el botón <strong>Descargar</strong>, que abre la página de la versión. Si no hay conexión a internet no pasa nada y no se muestra ningún aviso.</p>
 </section>
 
-<footer>Note Labeler · Manual de usuario · versión 1.3.0</footer>
+<footer>Note Labeler · Manual de usuario · versión 1.4.0</footer>
 </main>
 </div>
 <script>

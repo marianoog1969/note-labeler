@@ -134,6 +134,9 @@ export class Player {
   private ctx: AudioContext | null = null;
   private timers: number[] = [];
   playing = false;
+  private startCtx = 0;
+  private startBase = 0;
+  private unitSec = 0.15;
   instrument: Instrument = DEFAULT_INSTRUMENT;
 
   private ensure(): AudioContext {
@@ -172,6 +175,9 @@ export class Player {
     this.playing = true;
     const start = Math.min(Math.max(0, from), slots.length - 1);
     const base = slots[start].t;
+    this.startCtx = t0;
+    this.startBase = base;
+    this.unitSec = unit;
     let endT = 0;
     for (let i = start; i < slots.length; i++) {
       const t = t0 + (slots[i].t - base) * unit;
@@ -189,6 +195,12 @@ export class Player {
       }, (t0 - ctx.currentTime + totalSec) * 1000 + 150),
     );
     return true;
+  }
+
+  /** Posición actual en semicorcheas (o null si no suena nada). */
+  position(): number | null {
+    if (!this.playing || !this.ctx) return null;
+    return this.startBase + Math.max(0, (this.ctx.currentTime - this.startCtx) / this.unitSec);
   }
 
   stop() {

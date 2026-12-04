@@ -3,6 +3,13 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 1.4.0
+- Nuevo: barra del reproductor abajo, con ▶, barra de progreso para saltar, bucle (tecla L), voces, tempo e instrumento.
+- Nuevo: avisos en ámbar de los compases que no suman bien, con botones Anterior/Siguiente (teclas , y .).
+- Nuevo: el panel izquierdo tiene secciones plegables (Partitura, Texto, Exportar).
+- Nuevo: se recuerdan la página y el zoom de cada partitura.
+- Mejora: contador en Deshacer/Rehacer, barra de progreso al exportar y aspecto más redondeado.
+
 ## 1.3.0
 - Mejora: los pentagramas unidos por la barra de compás (varias voces) ahora suenan a la vez, como en Finale, en vez de uno detrás de otro.
 - Mejora: nuevo ajuste «Voces que suenan» para oír solo una voz o varias. Vale también para MIDI y MusicXML (una parte por voz).
