@@ -3,6 +3,9 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 1.5.0
+- Nuevo: el manual de usuario va dentro de la aplicación (botón Manual o tecla F1), siempre de la versión instalada.
+
 ## 1.4.1
 - Corrección: la aplicación arrancaba en inglés en algunos equipos. Ahora arranca en español (se cambia con el botón EN/ES).
 

@@ -197,3 +197,6 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border: 1px soli
 .recent-item { border-radius: 10px; transition: background .15s, border-color .15s; }
 .recent-item:hover { border-color: var(--accent); }
 @media (max-width: 1100px) { .tempo-box { width: 120px; } .inst { width: 120px; } }
+
+.modal.wide { width: min(1000px, 94vw); height: 88vh; display: flex; flex-direction: column; padding-bottom: 14px; }
+.manual-frame { flex: 1; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; }

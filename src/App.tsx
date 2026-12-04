@@ -119,6 +119,7 @@ export default function App() {
   const [redoCount, setRedoCount] = useState(0);
   const [recent, setRecent] = useState<string[]>(loadRecent);
   const [help, setHelp] = useState(false);
+  const [manual, setManual] = useState(false);
   const [donate, setDonate] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [busyFrac, setBusyFrac] = useState<number | null>(null);
@@ -631,7 +632,8 @@ export default function App() {
         case "+": case "=": setMode("add"); break;
         case "v": setMode("select"); break;
         case "?": setHelp((h) => !h); break;
-        case "Escape": setSelected(null); setMode("select"); setHelp(false); setDonate(false); break;
+        case "F1": e.preventDefault(); setManual((v) => !v); break;
+        case "Escape": setSelected(null); setMode("select"); setHelp(false); setDonate(false); setManual(false); break;
         default: return;
       }
     };
@@ -805,6 +807,9 @@ export default function App() {
             title={L.language}
           >
             <Icon name="globe" /> {lang === "es" ? "EN" : "ES"}
+          </button>
+          <button className="btn" onClick={() => setManual(true)} title={L.manualTip}>
+            <Icon name="file" /> {L.manual}
           </button>
           <button className="btn" onClick={() => setHelp(true)} title={L.helpTip}>
             <Icon name="help" /> {L.help}
@@ -1220,6 +1225,19 @@ export default function App() {
               </div>
             )}
             {!DONATE_CONFIGURED && <p className="donate-note">Enlace sin configurar: edita <code>src/donate.ts</code>.</p>}
+          </div>
+        </div>
+      )}
+
+      {/* --------------------------------------------------------------- manual */}
+      {manual && (
+        <div className="modal-bg" onClick={() => setManual(false)}>
+          <div className="modal wide" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h2>{L.manual}</h2>
+              <button className="ic" onClick={() => setManual(false)} title={L.close}><Icon name="x" /></button>
+            </div>
+            <iframe className="manual-frame" title={L.manual} src={`manual.html?v=${__APP_VERSION__}`} />
           </div>
         </div>
       )}

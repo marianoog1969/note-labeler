@@ -3,7 +3,7 @@
 Abre una partitura en PDF, detecta las notas y escribe su nombre (Do, Re, Mi…) debajo de cada una.
 Tauri 2 + Rust + React/TypeScript. El PDF original no se modifica: se guarda una copia nueva.
 
-Manual de usuario: `docs/manual.html` (ábrelo con el navegador).
+Manual de usuario: `public/manual.html` (también dentro de la aplicación, botón **Manual** o tecla F1).
 
 ## Compilar
 
