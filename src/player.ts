@@ -182,9 +182,17 @@ export class Player {
     for (let i = start; i < slots.length; i++) {
       const t = t0 + (slots[i].t - base) * unit;
       slots[i].notes.forEach((q) => { const l = q.len * unit; voice(ctx, bank, q.midi, t, Math.max(0.05, Math.min(l * 0.95, l - 0.03))); });
-      this.timers.push(window.setTimeout(() => onNote(slots[i].ids), Math.max(0, (t - ctx.currentTime) * 1000)));
       endT = Math.max(endT, slots[i].t + slots[i].dur - base);
     }
+    const byT = new Map<number, number[]>();
+    for (let i = start; i < slots.length; i++) {
+      const k = slots[i].t;
+      byT.set(k, [...(byT.get(k) ?? []), ...slots[i].ids]);
+    }
+    byT.forEach((ids, k) => {
+      const t = t0 + (k - base) * unit;
+      this.timers.push(window.setTimeout(() => onNote(ids), Math.max(0, (t - ctx.currentTime) * 1000)));
+    });
     const totalSec = endT * unit;
     this.timers.push(
       window.setTimeout(() => {

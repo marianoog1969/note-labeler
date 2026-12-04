@@ -125,6 +125,7 @@ export default function App() {
   const [busyFrac, setBusyFrac] = useState<number | null>(null);
   const [loop, setLoop] = useState(false);
   const [pos, setPos] = useState(0);
+  const [playIds, setPlayIds] = useState<number[]>([]);
   const [warnIdx, setWarnIdx] = useState(-1);
   const savedView = useRef<{ page: number; pageW: number } | null>(null);
 
@@ -371,6 +372,7 @@ export default function App() {
   const stopPlay = useCallback(() => {
     window.clearTimeout(loopTimer.current);
     player.current!.stop();
+    setPlayIds([]);
     setPlaying(false);
   }, []);
 
@@ -389,9 +391,10 @@ export default function App() {
       sl,
       from,
       tempoRef.current,
-      (ids) => { if (ids) setSelected(ids[ids.length - 1]); },
+      (ids) => { if (ids) { setPlayIds(ids); if (ids.length) setSelected(ids[0]); } else setPlayIds([]); },
       () => {
         setPlaying(false);
+        setPlayIds([]);
         if (loopRef.current) loopTimer.current = window.setTimeout(() => playFromRef.current(startT), 150);
         else setPos(0);
       }
@@ -979,7 +982,7 @@ export default function App() {
                       <circle
                         key={n.id}
                         data-note={n.id}
-                        className={"hit" + (n.id === selected ? " sel" : n.acc !== "auto" ? " marked" : "")}
+                        className={"hit" + (n.id === selected ? " sel" : n.acc !== "auto" ? " marked" : "") + (playIds.includes(n.id) ? " now" : "")}
                         cx={n.x}
                         cy={n.y}
                         r={0.8 * sp}
