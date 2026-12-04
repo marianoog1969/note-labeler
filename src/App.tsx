@@ -9,7 +9,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { checkUpdate, RELEASES_URL } from "./update";
 import { Player, buildSlots, endOf } from "./player";
 import { renderAudio, encodeWav, encodeMp3, bytesToB64 } from "./audio";
-import { sysTable, maxVoices, mergedBars, type SysInfo } from "./systems";
+import { sysTable, maxVoices, mergedBars, meterZones, type SysInfo } from "./systems";
 import { DEFAULT_INSTRUMENT, INSTRUMENT_IDS, Instrument, isInstrument, loadInstrument } from "./sampler";
 import { DONATE_URL, DONATE_CONFIGURED, DONATE_QR } from "./donate";
 import { ACC_SYMBOL, buildLabels, effectiveStaffSetup, resolveNames, type Clef, type Notation } from "./names";
@@ -684,11 +684,24 @@ export default function App() {
       const cur = sums.get(k);
       sums.set(k, { sum: (cur?.sum ?? 0) + s.dur, id: cur?.id ?? (s.ids[0] ?? null) });
     }
+    // los tresillos suman fracciones (2/3): se redondea para que 5,999999 cuente como 6
+    sums.forEach((v) => { v.sum = Math.round(v.sum * 1000) / 1000; });
     const count = new Map<number, number>();
     sums.forEach((v) => count.set(v.sum, (count.get(v.sum) ?? 0) + 1));
     const meterSum = meter === "auto" ? null : (METERS.find((m) => m.id === meter)?.sixteenths ?? null);
     const plausible = new Set(METERS.map((m) => m.sixteenths as number));
-    const valid = (s: number, si = -1, b = -1) => (meterSum !== null ? s === meterSum : plausible.has(s) && ((count.get(s) ?? 0) >= 3 || sums.get(`${si}|${b - 1}`)?.sum === s || sums.get(`${si}|${b + 1}`)?.sum === s));
+    // zonas entre indicaciones de compás: cada una tiene su suma esperada (la más repetida en ella)
+    const zones = meterZones(st, [...sums.keys()].map((k) => k.split("|").map(Number) as [number, number]));
+    const zoneCount = new Map<number, Map<number, number>>();
+    sums.forEach((v, k) => {
+      const z = zones.get(k) ?? 0;
+      const m = zoneCount.get(z) ?? new Map<number, number>();
+      m.set(v.sum, (m.get(v.sum) ?? 0) + 1);
+      zoneCount.set(z, m);
+    });
+    const zoneExpected = new Map<number, number>();
+    zoneCount.forEach((m, z) => { let bn = 1, best = 0; m.forEach((n, s) => { if (plausible.has(s) && n > bn) { bn = n; best = s; } }); if (best) zoneExpected.set(z, best); });
+    const valid = (s: number, si = -1, b = -1) => (meterSum !== null ? s === meterSum : plausible.has(s) && (zoneExpected.get(zones.get(`${si}|${b}`) ?? -1) === s || (count.get(s) ?? 0) >= 3 || sums.get(`${si}|${b - 1}`)?.sum === s || sums.get(`${si}|${b + 1}`)?.sum === s));
     let expected = meterSum ?? 0;
     if (!expected) { let bn = 0; count.forEach((n, s) => { if (plausible.has(s) && n > bn) { bn = n; expected = s; } }); }
     const out: Warn[] = [];
@@ -702,10 +715,11 @@ export default function App() {
     sums.forEach((v, k) => {
       const [si, b] = k.split("|").map(Number);
       if (valid(v.sum, si, b) || !expected) return;
+      const zExp = meterSum ?? zoneExpected.get(zones.get(k) ?? -1) ?? expected;
       // el primer y el último compás de una línea pueden ser incompletos (anacrusis, repeticiones)
-      if (v.sum < expected && (b === firstBar.get(si) || b === lastBar.get(si))) return;
+      if (v.sum < zExp && (b === firstBar.get(si) || b === lastBar.get(si))) return;
       const s = st[si];
-      out.push({ staff: si, x0: b > 0 ? bars[si][b - 1] : s.x0, x1: bars[si][b] ?? s.x1, top: s.top, bottom: s.bottom, sum: v.sum, expected, noteId: v.id });
+      out.push({ staff: si, x0: b > 0 ? bars[si][b - 1] : s.x0, x1: bars[si][b] ?? s.x1, top: s.top, bottom: s.bottom, sum: v.sum, expected: zExp, noteId: v.id });
     });
     return out.sort((p, q) => p.staff - q.staff || p.x0 - q.x0);
   }, [data, resolved, meter]);

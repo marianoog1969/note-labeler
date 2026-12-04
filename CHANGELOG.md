@@ -3,6 +3,15 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 1.7.0
+- Detector: los dos puntos de una repetición `:|` ya no se toman como puntillo de la nota anterior.
+- Detector: reconoce muchas más repeticiones de Finale (puntos pegados a la barra, más pequeños que un puntillo), así que se tocan bien.
+- Detector: indicación de compás (también a mitad de línea, p. ej. 2/4 → 6/8): sus cifras ya no se leen como notas. Los avisos ámbar usan la suma de cada zona de compás.
+- Detector: la cifra «3» de un tresillo se descartaba por una mancha lejana; y ya no se confunde el final de una ligadura con un «3».
+- Detector: el hueco entre dos barras de semicorchea (cerrado por las plicas) ya no se lee como una blanca.
+- Corrección: los compases con tresillos podían salir en ámbar por redondeo (5,9999 en vez de 6).
+- Partituras de prueba: errores reales de compás de 25 a 15; avisos ámbar que mostraría la app, 8 en total. Banco de pruebas: precisión de 97,5 % a 98,8 % con las mismas notas encontradas.
+
 ## 1.6.1
 - Corrección del detector: las blancas en un espacio pegadas a las dos líneas del pentagrama a veces no se detectaban (al borrar las líneas se abría su contorno). Ahora se buscan también con las líneas intactas y sólo se aceptan huecos con forma de óvalo, para no confundirlas con huecos entre plicas o dentro de alteraciones. En el banco de pruebas (40 partituras, 3 tamaños) se encuentran ~1,3 % más notas con la misma precisión; en las partituras de prueba aparecen 6 blancas que faltaban y ningún compás empeora.
 

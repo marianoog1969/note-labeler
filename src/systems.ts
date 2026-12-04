@@ -67,3 +67,32 @@ export function sysTable(staves: Staff[], base = 0, sysBase = 0): Record<number,
 export function maxVoices(staves: Staff[]): number {
   return Math.max(1, ...groupSystems(staves).map((g) => g.length));
 }
+
+/**
+ * Zona de compás de cada compás: cambia donde hay una indicación de compás (6/8 a mitad de línea, etc.).
+ * Cada voz de los sistemas lleva su propia cuenta. Devuelve un mapa "pentagrama|compás" -> zona.
+ */
+export function meterZones(staves: Staff[], measures: Array<[number, number]>): Map<string, number> {
+  const out = new Map<string, number>();
+  const lane = new Map<number, number>();
+  const voiceOf = new Map<number, number>();
+  groupSystems(staves).forEach((g) => g.forEach((si, v) => voiceOf.set(si, v)));
+  const byStaff = new Map<number, number[]>();
+  for (const [si, b] of measures) byStaff.set(si, [...(byStaff.get(si) ?? []), b]);
+  staves.forEach((st, si) => {
+    const v = voiceOf.get(si) ?? 0;
+    const bars = mergedBars(st);
+    const marks = (st.meters ?? []).map(([a]) => bars.filter((x) => x < a).length).sort((a, b) => a - b);
+    const z0 = lane.get(v) ?? 0;
+    // una indicación al principio de la línea (antes de la primera nota) sólo abre zona si no es la primera
+    let z = z0;
+    const bs = (byStaff.get(si) ?? []).sort((a, b) => a - b);
+    let mi = 0;
+    for (const b of bs) {
+      while (mi < marks.length && marks[mi] <= b) { z++; mi++; }
+      out.set(`${si}|${b}`, z);
+    }
+    lane.set(v, z + (marks.length - mi));
+  });
+  return out;
+}
