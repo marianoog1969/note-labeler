@@ -762,6 +762,43 @@ fn remove_staff_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff]) -> Vec<u
 
 fn detect_hollow(bin: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staff], sp: f32) -> Vec<Hollow> {
     let clean = remove_staff_lines(bin, w, h, staves);
+    let mut out = hollow_pass(&clean, stem_bin, w, h, staves, sp, false);
+    // 2.ª pasada con las líneas del pentagrama intactas: recupera las blancas en un espacio pegadas a las dos líneas,
+    // cuyo contorno se abre al borrar las líneas. Aquí la línea cierra también huecos que no son cabezas
+    // (entre plicas, dentro de alteraciones), así que sólo se aceptan huecos con forma de óvalo.
+    for hd in hollow_pass(bin, stem_bin, w, h, staves, sp, true) {
+        if !out.iter().any(|o| (o.cx - hd.cx).abs() < 0.8 * sp && (o.cy - hd.cy).abs() < 0.6 * sp) {
+            out.push(hd);
+        }
+    }
+    out
+}
+
+/// Forma de óvalo: anchura de cada fila del hueco y bordes izquierdo/derecho curvos (no rectos como entre dos plicas).
+fn oval_shape(pix: &[usize], w: usize, by0: usize, by1: usize, sp: f32) -> bool {
+    let n = by1 - by0 + 1;
+    let mut lo = vec![usize::MAX; n];
+    let mut hi = vec![0usize; n];
+    for &p in pix {
+        let (x, y) = (p % w, p / w);
+        let r = y - by0;
+        lo[r] = lo[r].min(x);
+        hi[r] = hi[r].max(x);
+    }
+    let rows: Vec<usize> = (0..n).filter(|&r| lo[r] != usize::MAX).collect();
+    if rows.len() < 4 {
+        return false;
+    }
+    let wid = |r: usize| (hi[r] - lo[r] + 1) as f32;
+    let k = (rows.len() / 4).max(1);
+    let edge = (rows[..k].iter().map(|&r| wid(r)).sum::<f32>() + rows[rows.len() - k..].iter().map(|&r| wid(r)).sum::<f32>()) / (2 * k) as f32;
+    let mid = rows[k..rows.len() - k].iter().map(|&r| wid(r)).fold(0f32, f32::max);
+    let lrange = rows.iter().map(|&r| lo[r]).max().unwrap() - rows.iter().map(|&r| lo[r]).min().unwrap();
+    let rrange = rows.iter().map(|&r| hi[r]).max().unwrap() - rows.iter().map(|&r| hi[r]).min().unwrap();
+    mid >= 1.35 * edge && lrange as f32 >= 0.15 * sp && rrange as f32 >= 0.15 * sp
+}
+
+fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staff], sp: f32, strict: bool) -> Vec<Hollow> {
     let mut seen = vec![false; w * h];
     let mut out = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
@@ -820,6 +857,9 @@ fn detect_hollow(bin: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                     continue;
                 }
                 if (area as f32) < 0.13 * sp * sp || (area as f32) / (bw * bh) < 0.28 || bw / bh < 0.55 {
+                    continue;
+                }
+                if strict && ((area as f32) / (bw * bh) > 0.85 || pix.len() != area || !oval_shape(&pix, w, by0, by1, sp)) {
                     continue;
                 }
                 // anillo oscuro alrededor del hueco

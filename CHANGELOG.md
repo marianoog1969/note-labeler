@@ -3,6 +3,9 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 1.6.1
+- Corrección del detector: las blancas en un espacio pegadas a las dos líneas del pentagrama a veces no se detectaban (al borrar las líneas se abría su contorno). Ahora se buscan también con las líneas intactas y sólo se aceptan huecos con forma de óvalo, para no confundirlas con huecos entre plicas o dentro de alteraciones. En el banco de pruebas (40 partituras, 3 tamaños) se encuentran ~1,3 % más notas con la misma precisión; en las partituras de prueba aparecen 6 blancas que faltaban y ningún compás empeora.
+
 ## 1.6.0
 - Nuevo: repeticiones (|: :|) y casillas 1.ª/2.ª: se detectan y se tocan en el orden correcto (también en MIDI y audio).
 - Nuevo: selección múltiple (Mayús/Ctrl+clic y rectángulo), «Seleccionar iguales» y propuestas de «Arreglar compás» desde el aviso ámbar.
