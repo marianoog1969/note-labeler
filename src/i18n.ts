@@ -164,7 +164,9 @@ export const STR: Record<Lang, typeof es> = { es, en };
 
 export function defaultLang(): Lang {
   try {
-    return (navigator.language || "en").toLowerCase().startsWith("es") ? "es" : "en";
+    // español salvo que el sistema esté claramente en otro idioma que no sea inglés (el visor web suele decir «en-US» aunque Windows esté en español)
+    const l = (navigator.language || "es").toLowerCase();
+    return l.startsWith("en") || l.startsWith("es") ? "es" : "en";
   } catch {
     return "en";
   }

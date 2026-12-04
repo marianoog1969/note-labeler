@@ -3,6 +3,9 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 1.4.1
+- Corrección: la aplicación arrancaba en inglés en algunos equipos. Ahora arranca en español (se cambia con el botón EN/ES).
+
 ## 1.4.0
 - Nuevo: barra del reproductor abajo, con ▶, barra de progreso para saltar, bucle (tecla L), voces, tempo e instrumento.
 - Nuevo: avisos en ámbar de los compases que no suman bien, con botones Anterior/Siguiente (teclas , y .).

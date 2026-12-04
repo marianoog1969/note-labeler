@@ -46,8 +46,10 @@ interface Settings {
   voices: boolean[];
   /** secciones del panel abiertas */
   open: Record<string, boolean>;
+  /** versión del ajuste de idioma (para pasar a español por defecto una vez) */
+  langV?: number;
 }
-const DEFAULTS: Settings = { key: "auto", clef: "auto", notation: defaultLang() === "en" ? "anglo" : "latin", lang: defaultLang(), showKey: true, scale: 1, color: "azul", instrument: DEFAULT_INSTRUMENT, tempo: 100, meter: "auto", voices: [true, true, true, true], open: { score: true, text: true, exp: true } };
+const DEFAULTS: Settings = { key: "auto", clef: "auto", notation: defaultLang() === "en" ? "anglo" : "latin", lang: defaultLang(), langV: 2, showKey: true, scale: 1, color: "azul", instrument: DEFAULT_INSTRUMENT, tempo: 100, meter: "auto", voices: [true, true, true, true], open: { score: true, text: true, exp: true } };
 
 function loadSettings(): Settings {
   try {
@@ -56,6 +58,7 @@ function loadSettings(): Settings {
       const c = { ...DEFAULTS, ...JSON.parse(raw) };
       if (!isInstrument(c.instrument)) c.instrument = DEFAULT_INSTRUMENT;
       if (!(c.tempo >= 40 && c.tempo <= 240)) c.tempo = DEFAULTS.tempo;
+      if (!c.langV) { c.lang = "es"; c.langV = 2; }
       if (!c.open || typeof c.open !== "object") c.open = DEFAULTS.open;
       if (!Array.isArray(c.voices) || c.voices.length !== 4) c.voices = DEFAULTS.voices;
       if (c.meter !== "auto" && !METERS.some((m) => m.id === c.meter)) c.meter = "auto";
