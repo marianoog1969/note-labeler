@@ -1,0 +1,7 @@
+title=Manual de usuario · Note Labeler
+search=Buscar en el manual…  ( / )
+of=de
+res=resultados
+none=Sin resultados
+prev=▲ Anterior
+next=Siguiente ▼

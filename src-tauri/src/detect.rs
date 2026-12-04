@@ -24,6 +24,10 @@ pub struct Staff {
     pub key: Option<i32>,
     /// unido al pentagrama siguiente por una barra que cruza el hueco (forman un sistema: voces simultáneas)
     pub joined: bool,
+    /// signos de repetición junto a una barra: (x de la barra, "start" |: o "end" :|)
+    pub repeats: Vec<(f32, String)>,
+    /// corchetes de casilla (1.ª/2.ª) sobre el pentagrama: (x0, x1)
+    pub voltas: Vec<(f32, f32)>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -76,6 +80,8 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     let bin: Vec<u8> = gray.iter().map(|&v| (v < DARK) as u8).collect();
     // las líneas del pentagrama pueden ser muy finas y quedar en gris claro: se buscan con un umbral más tolerante
     let bin_line: Vec<u8> = gray.iter().map(|&v| (v < DARK_LINE) as u8).collect();
+    let thr_h: u8 = 180; // cabezas huecas de contorno fino
+    let bin_h: Vec<u8> = gray.iter().map(|&v| (v < thr_h) as u8).collect();
     let mut staves = find_staves(&bin_line, w, h);
     if staves.is_empty() {
         return Analysis { width: w as u32, height: h as u32, staves, notes: vec![], rests: vec![] };
@@ -158,7 +164,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
                 .find_map(|j| header_ends[j]);
         }
     }
-    for hh in detect_hollow(&bin, &bin_line, w, h, &staves, sp) {
+    for hh in detect_hollow(&bin_h, &bin_line, w, h, &staves, sp) {
         let Some(si) = staff_of(&staves, hh.cx, hh.cy) else { continue };
         let s = &staves[si];
         let step = ((s.bottom - hh.cy) / (s.sp / 2.0)).round() as i32;
@@ -187,6 +193,10 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
 
     // Clave y armadura de cada pentagrama
     let clean = remove_staff_lines(&bin, w, h, &staves);
+    for s in staves.iter_mut() {
+        s.repeats = find_repeats(&clean, w, h, s);
+        s.voltas = find_voltas(&clean, w, h, s);
+    }
     for si in 0..staves.len() {
         let first_x = notes
             .iter()
@@ -343,6 +353,8 @@ fn find_staves(bin: &[u8], w: usize, h: usize) -> Vec<Staff> {
                 clef: None,
                 key: None,
                 joined: false,
+                repeats: vec![],
+                voltas: vec![],
             });
             i += 5;
         } else {
@@ -730,6 +742,14 @@ fn remove_staff_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff]) -> Vec<u
                     continue;
                 }
                 if bin[ya as usize * w + x] == 0 && bin[yb as usize * w + x] == 0 {
+                    // un hueco corto de blanco rodeado de tinta (interior de una cabeza hueca pegada a la línea): la línea se conserva
+                    let enclosed = |row: isize| {
+                        let r = row as usize * w;
+                        x >= 5 && x + 5 < w && (x - 4..x).any(|xx| bin[r + xx] == 1) && (x + 1..=x + 4).any(|xx| bin[r + xx] == 1)
+                    };
+                    if enclosed(ya) || enclosed(yb) {
+                        continue;
+                    }
                     for y in (yc - tb)..=(yc + tb) {
                         out[y as usize * w + x] = 0;
                     }
@@ -830,7 +850,7 @@ fn detect_hollow(bin: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                         }
                     }
                 }
-                if ring == 0 || (dark as f32) / (ring as f32) < 0.70 {
+                if ring == 0 || (dark as f32) / (ring as f32) < 0.60 {
                     continue;
                 }
                 let cx = sx / area as f32;
@@ -1222,10 +1242,23 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
 
 /// Cuenta un puntillo de aumento a la derecha de la cabeza (blob pequeño y aislado).
 fn count_dots(clean: &[u8], w: usize, h: usize, x1: usize, cy: f32, sp: f32) -> u8 {
-    let xa = x1 + (0.35 * sp) as usize;
-    let xb = (x1 as f32 + 1.45 * sp) as usize;
     let ya = (cy - 0.8 * sp).max(0.0) as usize;
     let yb = ((cy + 0.45 * sp) as usize).min(h - 1);
+    let xa = x1 + (0.35 * sp) as usize;
+    let xb = (x1 as f32 + 1.45 * sp) as usize;
+    let Some(first_end) = find_dot(clean, w, h, xa, xb, ya, yb, sp) else { return 0 };
+    // segundo puntillo: a la derecha del primero
+    let xa2 = first_end + (0.2 * sp) as usize;
+    let xb2 = first_end + (1.1 * sp) as usize;
+    if find_dot(clean, w, h, xa2, xb2, ya, yb, sp).is_some() {
+        2
+    } else {
+        1
+    }
+}
+
+/// Busca un punto (mancha redonda y pequeña) en la ventana; devuelve su borde derecho.
+fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, yb: usize, sp: f32) -> Option<usize> {
     for y in ya..=yb {
         for x in xa..=xb.min(w - 1) {
             if clean[y * w + x] != 1 {
@@ -1268,13 +1301,12 @@ fn count_dots(clean: &[u8], w: usize, h: usize, x1: usize, cy: f32, sp: f32) -> 
             let bh = (maxy - miny + 1) as f32;
             let fill = count as f32 / (bw * bh);
             if bw >= 0.18 * sp && bw <= 0.6 * sp && bh >= 0.18 * sp && bh <= 0.6 * sp && fill >= 0.55 {
-                return 1;
+                return Some(maxx);
             }
         }
     }
-    0
+    None
 }
-
 
 // ---------------------------------------------------------------- silencios
 
@@ -1433,7 +1465,11 @@ fn detect_ties(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], notes: 
 // ---------------------------------------------------------------- tresillos
 
 /// ¿Parece un «3»? Se compara una rejilla de 7×5 celdas con el patrón de esa cifra.
-fn looks_like_three(clean: &[u8], w: usize, c: &Comp) -> bool {
+fn h_of(clean: &[u8], w: usize) -> usize {
+    clean.len() / w
+}
+
+fn digit_grid(clean: &[u8], w: usize, c: &Comp) -> [[bool; 5]; 7] {
     let cw = c.x1 - c.x0 + 1;
     let ch = c.y1 - c.y0 + 1;
     let mut g = [[false; 5]; 7];
@@ -1454,14 +1490,35 @@ fn looks_like_three(clean: &[u8], w: usize, c: &Comp) -> bool {
             g[r][q] = tot > 0 && ink * 4 >= tot; // al menos un 25 % de tinta
         }
     }
+    g
+}
+
+/// Reconoce la cifra de un grupo especial: 3, 5 o 6 (None si no lo parece).
+fn tuplet_digit(clean: &[u8], w: usize, c: &Comp) -> Option<u8> {
+    let g = digit_grid(clean, w, c);
     let row_any = |r: usize, a: usize, b: usize| (a..=b).any(|q| g[r][q]);
-    let right_up = row_any(1, 3, 4) || row_any(2, 3, 4);
-    let right_down = row_any(4, 3, 4) || row_any(5, 3, 4);
-    let left_mid_empty = !g[3][0] && !g[2][0];
     let top = row_any(0, 0, 4);
     let bottom = row_any(6, 0, 4);
     let mid = row_any(3, 1, 3);
-    top && bottom && mid && right_up && right_down && left_mid_empty
+    let right_up = row_any(1, 3, 4) || row_any(2, 3, 4);
+    let right_down = row_any(4, 3, 4) || row_any(5, 3, 4);
+    let left_up = row_any(1, 0, 1) || row_any(2, 0, 1);
+    let left_down = row_any(4, 0, 1) || row_any(5, 0, 1);
+    let left_mid_empty = !g[3][0] && !g[2][0];
+    if top && bottom && mid && right_up && right_down && left_mid_empty {
+        return Some(3);
+    }
+    // 5: barra arriba, trazo a la izquierda arriba, nada arriba a la derecha salvo la barra, panza abajo
+    let top_bar = (0..5).filter(|&q| g[0][q]).count() >= 3;
+    if top_bar && bottom && mid && left_up && right_down && !right_up && !left_down {
+        return Some(5);
+    }
+    // 6: curva arriba, trazo izquierdo continuo, panza abajo cerrada
+    let left_full = left_up && left_down && (g[3][0] || g[3][1]);
+    if top && bottom && mid && left_full && right_down && !(g[1][4] && g[2][4]) {
+        return Some(6);
+    }
+    None
 }
 
 /// Cifras «3» sobre o bajo un grupo: las tres notas (o silencios) más cercanas a su centro pasan a ser un tresillo.
@@ -1536,6 +1593,28 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], w: usize, staves: &[Staff], 
             continue;
         };
         let sp = staves[si].sp;
+        // cifras de la cabecera (clave de octava «8», compás) no son grupos especiales
+        if let Some(he) = header_end(clean, w, h_of(clean, w), &staves[si]) {
+            if cx < he as f32 + 0.5 * sp {
+                continue;
+            }
+        }
+        // una cabeza de nota hueca (blanca/redonda) no es una cifra
+        if notes.iter().any(|n| (n.x - cx).abs() < 0.9 * sp && (n.y - cy).abs() < 0.9 * sp) {
+            continue;
+        }
+        let first_x = notes.iter().filter(|n| n.staff == si).map(|n| n.x).fold(f32::MAX, f32::min);
+        if cx < first_x - 0.2 * sp {
+            continue;
+        }
+        // dos cifras apiladas (6 sobre 8): indicación de compás
+        if cands.iter().any(|o| {
+            let ocx = (o.x0 + o.x1) as f32 / 2.0;
+            let (oy0, oy1) = (o.y0 as f32, o.y1 as f32);
+            (ocx - cx).abs() < 0.7 * sp && ((oy0 > c.y1 as f32 && oy0 - (c.y1 as f32) < 1.5 * sp) || (c.y0 as f32 > oy1 && (c.y0 as f32) - oy1 < 1.5 * sp)) && (o.y1 - o.y0 + 1) as f32 <= 1.6 * sp
+        }) {
+            continue;
+        }
         if !(0.7..=1.5).contains(&(ch / sp)) || !(0.4..=1.2).contains(&(cw / sp)) || cw / ch < 0.6 {
             continue;
         }
@@ -1558,9 +1637,8 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], w: usize, staves: &[Staff], 
         if neighbour_text {
             continue;
         }
-        if !looks_like_three(clean, w, c) {
-            continue;
-        }
+        let Some(n) = tuplet_digit(clean, w, c) else { continue };
+        let n = n as usize;
         // elementos del pentagrama ordenados por x (acordes agrupados)
         let mut items: Vec<(f32, Vec<usize>, Vec<usize>)> = Vec::new();
         let mut order: Vec<(f32, bool, usize)> = notes.iter().enumerate().filter(|(_, n)| n.staff == si).map(|(i, n)| (n.x, true, i)).collect();
@@ -1574,12 +1652,12 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], w: usize, staves: &[Staff], 
                 _ => items.push((x, if is_note { vec![i] } else { vec![] }, if is_note { vec![] } else { vec![i] })),
             }
         }
-        if items.len() < 3 {
+        if items.len() < n {
             continue;
         }
         let mut best = (f32::MAX, 0usize);
-        for k in 0..=items.len() - 3 {
-            let d = (cx - (items[k].0 + items[k + 2].0) / 2.0).abs();
+        for k in 0..=items.len() - n {
+            let d = (cx - (items[k].0 + items[k + n - 1].0) / 2.0).abs();
             if d < best.0 {
                 best = (d, k);
             }
@@ -1587,13 +1665,126 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], w: usize, staves: &[Staff], 
         if best.0 > 1.0 * sp {
             continue;
         }
-        for it in &items[best.1..best.1 + 3] {
+        for it in &items[best.1..best.1 + n] {
             for &i in &it.1 {
-                notes[i].tuplet = 3;
+                notes[i].tuplet = n as u8;
             }
             for &i in &it.2 {
-                rests[i].tuplet = 3;
+                rests[i].tuplet = n as u8;
             }
         }
     }
+}
+
+// ------------------------------------------------------- repeticiones y casillas
+
+fn dot_at(clean: &[u8], w: usize, h: usize, cx: f32, cy: f32, sp: f32) -> bool {
+    let r = (0.28 * sp).max(1.5);
+    let (mut dark, mut tot) = (0u32, 0u32);
+    let mut y = cy - r;
+    while y <= cy + r {
+        let mut x = cx - r;
+        while x <= cx + r {
+            let (xi, yi) = (x.round() as isize, y.round() as isize);
+            if xi >= 0 && yi >= 0 && (xi as usize) < w && (yi as usize) < h {
+                tot += 1;
+                if clean[yi as usize * w + xi as usize] == 1 { dark += 1; }
+            }
+            x += 1.0;
+        }
+        y += 1.0;
+    }
+    if !(tot > 0 && dark as f32 / tot as f32 >= 0.55) {
+        return false;
+    }
+    // aislado: a ambos lados del punto (a una distancia corta) no hay tinta; así se distingue de una barra
+    let g = (r + 2.0).round() as isize;
+    let (xi, yi) = (cx.round() as isize, cy.round() as isize);
+    for dx in [-g, g] {
+        let xx = xi + dx;
+        if xx >= 0 && (xx as usize) < w && clean[yi as usize * w + xx as usize] == 1 {
+            return false;
+        }
+    }
+    for dy in [-g, g] {
+        let yy = yi + dy;
+        if yy >= 0 && (yy as usize) < h && clean[yy as usize * w + xi as usize] == 1 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Dos puntos en los espacios centrales junto a una barra: |: (a la derecha) o :| (a la izquierda).
+fn find_repeats(clean: &[u8], w: usize, h: usize, s: &Staff) -> Vec<(f32, String)> {
+    let sp = s.sp;
+    let (y1, y2) = (s.top + 1.5 * sp, s.top + 2.5 * sp);
+    let mut out: Vec<(f32, String)> = Vec::new();
+    let mut bl = s.barlines.clone();
+    bl.push(s.x0);
+    bl.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let mut groups: Vec<(f32, f32)> = Vec::new();
+    for &x in &bl {
+        match groups.last_mut() {
+            Some(g) if x - g.1 <= 1.4 * sp => g.1 = x,
+            _ => groups.push((x, x)),
+        }
+    }
+    for &(gl, gr) in &groups {
+        for (name, edge, dir) in [("start", gr, 1.0f32), ("end", gl, -1.0f32)] {
+            let mut d = 0.5 * sp;
+            while d <= 2.4 * sp {
+                let x = edge + dir * d;
+                if dot_at(clean, w, h, x, y1, sp) && dot_at(clean, w, h, x, y2, sp) {
+                    out.push((if dir > 0.0 { gr } else { gl }, name.to_string()));
+                    break;
+                }
+                d += 0.15 * sp;
+            }
+        }
+    }
+    // barras dobles generan dos columnas: se queda una por tipo y zona
+    out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    let mut res: Vec<(f32, String)> = Vec::new();
+    for (x, k) in out {
+        if res.iter().any(|(rx, rk)| *rk == k && (rx - x).abs() < 3.0 * sp) { continue; }
+        res.push((x, k));
+    }
+    res
+}
+
+/// Corchete de casilla: línea horizontal fina sobre el pentagrama con una pequeña línea vertical hacia abajo en el extremo izquierdo.
+fn find_voltas(clean: &[u8], w: usize, h: usize, s: &Staff) -> Vec<(f32, f32)> {
+    let sp = s.sp;
+    let ya = (s.top - 4.2 * sp).max(1.0) as usize;
+    let yb = (s.top - 1.0 * sp).max(2.0) as usize;
+    let min_len = (3.0 * sp) as usize;
+    let mut out: Vec<(f32, f32)> = Vec::new();
+    for y in ya..=yb.min(h - 2) {
+        let mut x = s.x0 as usize;
+        while x < (s.x1 as usize).min(w - 1) {
+            if clean[y * w + x] == 1 {
+                let st = x;
+                while x < (s.x1 as usize).min(w - 1) && clean[y * w + x] == 1 { x += 1; }
+                let len = x - st;
+                if len >= min_len {
+                    // fina: dos filas por encima no oscuras o la de debajo no oscura de forma extendida
+                    let thick = |yy: usize| (st..x).filter(|&xx| clean[yy * w + xx] == 1).count() as f32 / len as f32;
+                    let thin = thick(y.saturating_sub(3)) < 0.3 && thick((y + 3).min(h - 1)) < 0.3;
+                    // tic vertical hacia abajo en el extremo izquierdo
+                    let tick_len = (0..(1.2 * sp) as usize).take_while(|k| {
+                        let yy = y + 1 + k;
+                        yy < h && (st.saturating_sub(1)..=st + 2).any(|xx| clean[yy * w + xx] == 1)
+                    }).count();
+                    if thin && tick_len as f32 >= 0.9 * sp && !out.iter().any(|&(a, _)| (a - st as f32).abs() < sp) {
+                        out.push((st as f32, x as f32));
+                    }
+                }
+            } else {
+                x += 1;
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+    out
 }

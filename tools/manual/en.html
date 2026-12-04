@@ -1,0 +1,312 @@
+
+<div class="layout">
+<nav aria-label="Contents">
+  <div class="logo">♪ Note Labeler</div>
+  <div class="ver">User manual · v<span class="appver">1.6.0</span></div>
+  <div class="search"><input id="q" type="search" placeholder="%PLACEHOLDER%" aria-label="Search the manual" autocomplete="off"><button id="qx" title="Clear (Esc)" aria-label="Clear search">×</button></div>
+  <div class="sinfo" id="qi"></div>
+  <div class="snav" id="qn"><button id="qp">%PREV%</button><button id="qnx">%NEXT%</button></div>
+  <ol style="margin-top:12px">
+    <li><a href="#que-es">What it is</a></li>
+    <li><a href="#primeros-pasos">Getting started</a></li>
+    <li><a href="#pantalla">The screen</a></li>
+    <li><a href="#ajustes">Score settings</a></li>
+    <li><a href="#corregir">Review and correct</a></li>
+    <li><a href="#paginas">Several pages</a></li>
+    <li><a href="#exportar">Exporting the PDF</a></li>
+    <li><a href="#atajos">Keyboard shortcuts</a></li>
+    <li><a href="#reglas">How notes are named</a></li>
+    <li><a href="#limites">Limits</a></li>
+    <li><a href="#problemas">Troubleshooting</a></li>
+    <li><a href="#donar">Support the project</a></li>
+    <li><a href="#sonido">Listen and export</a></li>
+    <li><a href="#avanzada">Advanced editing</a></li>
+    <li><a href="#mezclador">Repeats and mixer</a></li>
+    <li><a href="#proyectos">Projects, audio and batch</a></li>
+    <li><a href="#version">New version notice</a></li>
+    <li><a href="#manual-app">This manual in the app</a></li>
+  </ol>
+</nav>
+<main>
+<header>
+  <h1>Note Labeler</h1>
+  <p class="lead">Writes the name of each note (C, D, E… or Do, Re, Mi…) under the note on a PDF score.</p>
+</header>
+
+<section id="que-es">
+<h2>1. What it is</h2>
+<p>It is a desktop application. You open a PDF score, the program <strong>detects the notes</strong> and writes their names under each one. You review whatever needs it and <strong>export a new copy</strong> of the PDF. The original file is never modified.</p>
+<p>It is meant for classroom material, private lessons or anyone learning to read music who wants to see the note names on the score.</p>
+<figure><img src="{{img:man_main.jpg}}" alt="Main screen of the application with a score and note names"><figcaption>Main screen: score in the centre, settings on the left and note panel on the right.</figcaption></figure>
+</section>
+
+<section id="primeros-pasos">
+<h2>2. Getting started</h2>
+<p>Three steps and your score is labelled:</p>
+<ol class="steps">
+<li><strong>Open the PDF.</strong> Press <em>Open</em>, drag the file onto the window or pick one from the <em>Recent</em> list. The page is analysed automatically (a few seconds).</li>
+<li><strong>Choose the key signature</strong> in the left panel. It is the only piece of information the program cannot guess: if the score has 3 flats, choose «3 ♭ · E♭ M / C m».</li>
+<li><strong>Press «Export PDF»</strong> and choose where to save the copy. By default it keeps the original name with <code>_notes</code> at the end.</li>
+</ol>
+<figure><img src="{{img:old2.jpg}}" alt="Start screen with a drop zone and recent files"><figcaption>Start screen: drop a PDF here or open a recent one.</figcaption></figure>
+<div class="warn box"><b>Have a quick look before exporting</b>Detection is very good but not infallible. Spend a minute reviewing (section 5): it is fast because you can jump straight from one accidental to the next.</div>
+</section>
+
+<section id="pantalla">
+<h2>3. The screen</h2>
+<table>
+<tr><th>Area</th><th>What it contains</th></tr>
+<tr><td><strong>Header</strong></td><td>Name of the open file and the buttons <strong>Manual</strong>, <strong>Help</strong>, <strong>Open</strong>, <strong>MIDI</strong>, <strong>WAV</strong>, <strong>MP3</strong>, <strong>MusicXML</strong> and <strong>Export PDF</strong>.</td></tr>
+<tr><td><strong>Left panel</strong></td><td>Settings in collapsible sections: Score (project, batch, key signature and clef), Text (notation, size and colour), Mixer (voices, volume, instrument, repeats, metronome) and Export (time signature for MIDI), plus a summary of the document.</td></tr>
+<tr><td><strong>Centre</strong></td><td>The score with the coloured names. Above it, a floating toolbar; over the score, the page selector (if there is more than one page); and at the bottom, the player.</td></tr>
+<tr><td><strong>Right panel</strong></td><td>The selected note (big name and accidental) and the page <em>review</em>: how many notes there are and how many have an accidental.</td></tr>
+</table>
+<h3>Floating toolbar</h3>
+<table>
+<tr><th>Button</th><th>Function</th></tr>
+<tr><td>Arrow</td><td><em>Select</em>: click a note to correct it (default mode).</td></tr>
+<tr><td>+</td><td><em>Add note</em>: click on the staff to add a note that was not detected.</td></tr>
+<tr><td>R</td><td><em>Add rest</em> (key <kbd>R</kbd>): click on the staff and set its duration in the right panel.</td></tr>
+<tr><td>↶ ↷</td><td>Undo and redo.</td></tr>
+<tr><td>Magnifiers</td><td>Zoom out and in. Also <kbd>Ctrl</kbd> + mouse wheel.</td></tr>
+<tr><td>Frame</td><td>Fit the page to the window width.</td></tr>
+</table>
+</section>
+
+<section id="ajustes">
+<h2>4. Score settings</h2>
+<p>Settings apply to the whole document and are <strong>remembered</strong> the next time you open the program.</p>
+<table>
+<tr><th>Setting</th><th>What it is for</th></tr>
+<tr><td><strong>Key signature</strong></td><td>Default is <em>Automatic</em>: the program reads the key signature of each staff. If it gets it wrong, pick one by hand (applies to the whole document). It decides which notes are shown as E♭, A♭, B♭, F♯…</td></tr>
+<tr><td><strong>Clef</strong></td><td><em>Auto</em> (detects treble or bass in each staff), <em>Treble</em> or <em>Bass</em>. Changes the name given to each pitch.</td></tr>
+<tr><td><strong>Show ♭/♯ from the key signature</strong></td><td>When on, notes affected by the key signature carry the sign (E♭). When off, only the name is written (E) and you only see accidental signs.</td></tr>
+<tr><td><strong>Language</strong></td><td>The <em>EN / ES</em> button at the top switches the interface (and this manual) between English and Spanish.</td></tr>
+<tr><td><strong>Notation</strong></td><td><em>Do Re Mi</em> (Latin) or <em>C D E</em> (Anglo-Saxon).</td></tr>
+<tr><td><strong>Size</strong></td><td>From 70 % to 160 %. Shown instantly and also applied to the exported PDF.</td></tr>
+<tr><td><strong>Colour</strong></td><td>
+<span class="swatch" style="background:#1a40bf"></span>blue,
+<span class="swatch" style="background:#111"></span>black,
+<span class="swatch" style="background:#c0262d"></span>red or
+<span class="swatch" style="background:#1b7f3b"></span>green. Blue stands out well against a score printed in black.</td></tr>
+</table>
+<div class="note box"><b>If the text is too crowded</b>Lower the size: in passages of very close notes the names may touch. With <em>C D E</em> notation the text is shorter.</div>
+</section>
+
+<section id="corregir">
+<h2>5. Review and correct</h2>
+<h3>What the program detects by itself</h3>
+<ul>
+<li>The staves and all notes with stems.</li>
+<li>Barlines.</li>
+<li>Accidental signs (<strong>♭ ♮ ♯</strong>) written before a note. Those notes are marked with an <strong>orange circle</strong>.</li>
+</ul>
+<h3>Quick review</h3>
+<ol class="steps">
+<li>Press <kbd>↓</kbd>: the first note with an accidental is selected. The view scrolls to it.</li>
+<li>Check that the sign you see on the score matches the name in the right panel (for example «B♮»).</li>
+<li>If it is right, press <kbd>↓</kbd> for the next one. If not, correct it (below).</li>
+</ol>
+<figure><img src="{{img:man_sel.jpg}}" alt="Selected note with the review panel"><figcaption>Selected note (pink) and detected accidentals (orange circles). On the right, the note panel and the page review.</figcaption></figure>
+<h3>Correcting a note</h3>
+<p>Click the note <em>or its name</em>. In the right panel choose the accidental:</p>
+<table>
+<tr><th>Button</th><th>Key</th><th>Effect</th></tr>
+<tr><td><strong>Auto</strong></td><td><kbd>A</kbd></td><td>No mark of its own: uses the key signature and whatever carries over in the bar.</td></tr>
+<tr><td><strong>♭</strong></td><td><kbd>B</kbd></td><td>Flat.</td></tr>
+<tr><td><strong>♮</strong></td><td><kbd>N</kbd></td><td>Natural.</td></tr>
+<tr><td><strong>♯</strong></td><td><kbd>S</kbd></td><td>Sharp.</td></tr>
+</table>
+<p>A marked accidental <strong>carries over until the next barline</strong> to notes of the same pitch, just like on a real score. You only need to mark the first one.</p>
+<h3>Changing a note's pitch</h3>
+<p>If the program put a note on the wrong line or space, select it and use the <strong>▲ ▼</strong> buttons under <em>Pitch</em> in the right panel, or <kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>Shift</kbd>+<kbd>↓</kbd>. Each press moves one step and the name updates by itself.</p>
+<h3>Adding or deleting notes</h3>
+<ul>
+<li><strong>Add:</strong> press <kbd>+</kbd> (or the + button), click at the pitch on the staff where the note is, and go back with <kbd>V</kbd> (select). Useful for stemless notes (whole notes) that are not detected by themselves.</li>
+<li><strong>Delete:</strong> select the note and press <kbd>Del</kbd> or the <em>Delete note</em> button.</li>
+</ul>
+<h3>Undo</h3>
+<p><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes (up to 100 changes) and <kbd>Ctrl</kbd>+<kbd>Y</kbd> redoes. There are also buttons in the floating toolbar.</p>
+</section>
+
+<section id="paginas">
+<h2>6. Several pages</h2>
+<p>If the PDF has more than one page, a selector appears at the bottom of the centre area. Use the arrows, type a page number, or press <kbd>Page Up</kbd> / <kbd>Page Down</kbd>.</p>
+<ul>
+<li>Each page is analysed <strong>the first time you visit it</strong>.</li>
+<li>Your corrections <strong>are kept</strong> when you go back and forth between pages.</li>
+<li>When exporting, pages you have not opened are analysed at that moment, <strong>unreviewed</strong>. If you want to review them, visit them first.</li>
+<li>Key signature, clef and notation are <strong>shared by the whole document</strong>.</li>
+</ul>
+</section>
+
+<section id="exportar">
+<h2>7. Exporting the PDF</h2>
+<ol class="steps">
+<li>Press <strong>Export PDF</strong> (top right).</li>
+<li>Choose the folder and name of the new file.</li>
+<li>A green notice appears when it finishes: «PDF saved».</li>
+</ol>
+<figure><img src="{{img:old4.jpg}}" alt="PDF saved notice after exporting"><figcaption>Notice shown when the export finishes.</figcaption></figure>
+<p>The resulting PDF is the original with the names added on top. The names are PDF text and the accidentals are drawn as vector strokes, so they look sharp at any zoom and when printed. No quality is lost in the score.</p>
+</section>
+
+<section id="atajos">
+<h2>8. Keyboard shortcuts</h2>
+<p>Press <kbd>?</kbd> inside the program to see this list.</p>
+<figure><img src="{{img:old5.jpg}}" alt="Keyboard shortcuts window"><figcaption>Help window with the shortcuts.</figcaption></figure>
+<table>
+<tr><th>Keys</th><th>Action</th></tr>
+<tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Previous / next note</td></tr>
+<tr><td><kbd>Space</kbd></td><td>Play / stop</td></tr>
+<tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Previous / next accidental</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></td><td>Raise / lower the selected note's pitch</td></tr>
+<tr><td><kbd>B</kbd> <kbd>N</kbd> <kbd>S</kbd></td><td>Flat, natural, sharp</td></tr>
+<tr><td><kbd>A</kbd></td><td>Automatic accidental</td></tr>
+<tr><td><kbd>Del</kbd></td><td>Delete the selected note</td></tr>
+<tr><td><kbd>+</kbd> / <kbd>V</kbd></td><td>Add-note mode / select mode</td></tr>
+<tr><td><kbd>R</kbd></td><td>Add-rest mode</td></tr>
+<tr><td><kbd>Shift</kbd>/<kbd>Ctrl</kbd> + click</td><td>Add or remove a note from the selection</td></tr>
+<tr><td>Drag on empty space</td><td>Select with a rectangle</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Undo / redo</td></tr>
+<tr><td><kbd>Ctrl</kbd> + wheel</td><td>Zoom</td></tr>
+<tr><td><kbd>Page Up</kbd> <kbd>Page Down</kbd></td><td>Change page</td></tr>
+<tr><td><kbd>L</kbd></td><td>Loop on / off</td></tr>
+<tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Previous / next measure warning</td></tr>
+<tr><td><kbd>F1</kbd></td><td>Open this manual</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Deselect and go back to select mode</td></tr>
+<tr><td><kbd>?</kbd></td><td>Show / hide help</td></tr>
+</table>
+</section>
+
+<section id="reglas">
+<h2>9. How notes are named</h2>
+<table>
+<tr><th>Situation</th><th>What the program does</th></tr>
+<tr><td>Note affected by the key signature</td><td>Writes the name with its sign (<span class="sample">E♭</span>) if <em>Show ♭/♯ from the key signature</em> is on.</td></tr>
+<tr><td>Note with a natural or sharp before it</td><td>Writes <span class="sample">B♮</span>, <span class="sample">F♯</span>… and repeats the sign on notes of the same pitch until the next barline.</td></tr>
+<tr><td>Tied notes</td><td>Both notes get a name.</td></tr>
+<tr><td>Chords and two voices in the same column</td><td>Names are stacked downwards: the highest note first.</td></tr>
+<tr><td>Double staves (piano, two voices)</td><td>Each staff gets its names underneath.</td></tr>
+</table>
+</section>
+
+<section id="limites">
+<h2>10. Limits</h2>
+<ul>
+<li>Clef (treble and bass) and key signature are detected at the start of each staff. C clefs and clef or key changes in the middle of a staff are not recognised; in that case set the option by hand.</li>
+<li><strong>Hollow notes</strong> (half and whole notes) are detected, but less reliably than quarter notes, especially on ledger lines or next to accidentals. Always review the pages and add by hand whatever is missing with the <em>Add note</em> mode.</li>
+<li>It works best with <strong>clean PDFs</strong> exported from a notation editor (Finale, MuseScore, Sibelius…). Skewed or low-quality scans can give poor results.</li>
+<li><strong>Rotated</strong> pages are not supported.</li>
+<li>Naturals and sharps have been checked against real scores. <strong>Accidental flats</strong> have been tested less: check those with special care.</li>
+<li>Groups of 5, 6 and 7 notes (quintuplets, sextuplets, septuplets) and double dots are recognised, but they have been tested on few real scores: check them. Slurs (curves between different notes) are not interpreted because they do not change the sound.</li>
+<li>It does not write music: it only labels a score that already exists.</li>
+</ul>
+</section>
+
+<section id="problemas">
+<h2>11. Troubleshooting</h2>
+<h3>Some notes have no name</h3>
+<p>They were probably not detected (for example a whole note). Use <kbd>+</kbd> and click on the staff.</p>
+<h3>A note has the wrong accidental</h3>
+<p>Select it and press <kbd>B</kbd>, <kbd>N</kbd>, <kbd>S</kbd> or <kbd>A</kbd> (automatic).</p>
+<h3>All the flat names are wrong</h3>
+<p>Check the <em>key signature</em> in the left panel: it does not match the score's.</p>
+<h3>The names do not match the notes</h3>
+<p>Check the <em>clef</em> (treble / bass).</p>
+<h3>Names touch each other</h3>
+<p>Reduce the text <em>size</em> or use the <em>C D E</em> notation.</p>
+<h3>«Page N is rotated» appears</h3>
+<p>Rotate the page with another PDF tool before opening it here.</p>
+<h3>The file cannot be opened</h3>
+<p>Check that it is a valid PDF and not password-protected. If it was in <em>Recent</em> and you moved it, the entry is removed automatically when it fails.</p>
+<h3>I have another question</h3>
+<p>Press <kbd>?</kbd> in the program to recall the shortcuts.</p>
+</section>
+
+<section id="donar">
+<h2>12. Support the project</h2>
+<p>Note Labeler is free. If you find it useful, the <b>Donate</b> button at the top opens a window with a voluntary PayPal donation link for the author. It is not required and the program works exactly the same without donating.</p>
+</section>
+
+<section id="sonido">
+<h2>13. Listen and export</h2>
+<p>The <strong>▶</strong> button in the player bar (or <kbd>Space</kbd>) plays the notes of the page <strong>from the selected note</strong>, or from the start if none is selected. While it plays, the note being played gets selected. Press it again to stop.</p>
+<p>At the bottom, the <strong>player bar</strong> has everything for playback: ▶/■, the <strong>loop</strong> button (<kbd>L</kbd>), the <strong>progress bar</strong> (click or drag to jump), the <strong>voice</strong> chips, the <strong>tempo</strong> in quarter notes per minute and the <strong>instrument</strong> (<em>Piano, Saxophone, Clarinet, Galician bagpipe</em>). The time signature for MIDI is in the left panel, <strong>Export</strong> section.</p>
+<figure><img src="{{img:old6.jpg}}" alt="Player bar with progress, loop, voices, tempo and instrument"><figcaption>Bottom player: ▶, loop, progress, voices, tempo and instrument.</figcaption></figure>
+<h3>Several voices (systems of 2 or more staves)</h3>
+<p>When several staves are joined by the barline (for example, two bagpipes), the program treats them as a <strong>system</strong>: all staves of a system play <strong>at the same time</strong>, and the next system starts when the previous one ends. The top staff is <strong>Voice 1</strong>, the one below <strong>Voice 2</strong>, and so on.</p>
+<p>In the player bar you choose which <strong>voices</strong> are heard: one, several or all. That choice also applies to <strong>MIDI</strong> (only the ticked voices sound) and to <strong>MusicXML</strong> (one part per ticked voice). While playing, the notes of <strong>all</strong> voices sounding at that moment are highlighted. The voices of a system are aligned bar by bar, so a duration error in one bar does not shift the rest of the line.</p>
+<h3>Measure warnings</h3>
+<figure><img src="{{img:old7.jpg}}" alt="Measures marked in amber with the warnings panel"><figcaption>Measures that do not add up, marked in amber (here, endings 1 and 2 of the example).</figcaption></figure>
+<p>Measures whose durations do not add up to the time signature are marked in <strong>amber</strong> on the score, and the right panel shows how many there are. The <strong>Previous / Next</strong> buttons (or the <kbd>,</kbd> and <kbd>.</kbd> keys) take you from one to another. Usually it is a note whose duration was misread. The first and last bar of each line may be incomplete (pickup, repeats) and are not flagged.</p>
+<h3>Note durations</h3>
+<p>The program reads each note's duration: hollow or filled head, stem, beams or flags and up to two dots. If a note is wrong, select it and change it under <strong>Duration</strong> (whole, half, quarter, eighth, sixteenth) and with the <strong>Dot</strong> button (press once for a dot, twice for a double dot, three times to remove it).</p>
+<h3>Rests, ties and tuplets</h3>
+<ul>
+<li><strong>Rests:</strong> detected and marked with a green box. They count in time when playing and exporting. You can click them to change their duration, delete them or add missing ones (see «Advanced editing»).</li>
+<li><strong>Ties:</strong> if two notes of the same pitch are joined by an arc, the second is not played again and lengthens the first. You can switch it on or off with the note's <strong>Tied</strong> button.</li>
+<li><strong>Tuplets:</strong> recognised by the figure («3», «5», «6», «7») above or below the group. Fix them with the group button, which cycles through triplet, quintuplet, sextuplet, septuplet and none.</li>
+</ul>
+<h3>Exporting MIDI and MusicXML</h3>
+<p>The <strong>MIDI</strong> button saves a <code>.mid</code> file with the chosen instrument, tempo and time signature (if the time signature is <em>Auto</em>, it is deduced from the score).</p>
+<p>The <strong>MusicXML</strong> button saves a <code>.musicxml</code> file that MuseScore, Finale, Sibelius and other programs can open, with measures, rests, ties, tuplets, key signature and clef.</p>
+<div class="warn box"><b>Limits</b>Rhythm reading is not perfect: on the test scores, about 92 % of the notes come out with exact pitch and duration and more than 90 % of the measures add up correctly; the rest are flagged in amber. It fails mainly on complex beams mixing sixteenths and eighths. Rests inside a bracketed group are not detected. A time-signature change in the middle of a line is flagged in amber if it lasts a single bar (not if it lasts several). Repeats are only understood within one page. No transposition for the saxophone. Doubtful durations should be reviewed and corrected.</div>
+<p>Sounds: FluidR3_GM (CC BY 3.0 licence).</p>
+</section>
+
+<section id="avanzada">
+<h2>14. Advanced editing</h2>
+<h3>Selecting several notes</h3>
+<p>Hold <kbd>Shift</kbd> or <kbd>Ctrl</kbd> and click to add or remove notes from the selection, or <strong>drag a rectangle</strong> over an empty area of the score. The right panel changes to «n notes selected» and any change (accidental, pitch, duration, dot, tie, group, delete) is applied to all of them at once.</p>
+<figure><img src="{{img:man_multi.jpg}}" alt="Several notes selected with a rectangle and the multi-note panel"><figcaption>Selection rectangle and multi-selection panel.</figcaption></figure>
+<h3>Select similar</h3>
+<p>With a note selected, the <strong>Select similar</strong> button marks every note on the page with the same figure (duration, dot and group). It is handy when the program misreads the same figure again and again: fix them all in one go.</p>
+<h3>Editable rests</h3>
+<p>Click a rest (green box) to select it and change its <strong>duration</strong> (1, 1/2, 1/4, 1/8, 1/16), <strong>dot</strong> and <strong>group</strong>, or to <strong>delete</strong> it. To add a missing one, press <kbd>R</kbd> (or the R button in the toolbar), click on the staff and set its duration. Everything can be undone.</p>
+<figure><img src="{{img:man_rest.jpg}}" alt="Rest panel with duration, dot and group"><figcaption>Panel of a selected rest.</figcaption></figure>
+<h3>Double dot and groups of 3, 5, 6 and 7</h3>
+<p>The <strong>Dot</strong> button cycles through no dot, dot (×1.5) and double dot (×1.75). The group button cycles through <strong>triplet</strong> (3 in the time of 2), <strong>quintuplet</strong> (5 in the time of 4), <strong>sextuplet</strong> (6 in the time of 4), <strong>septuplet</strong> (7 in the time of 4) and none. They count in the bar sum, in playback, MIDI and MusicXML.</p>
+<h3>Fixing a measure from the warning</h3>
+<p>When a measure is marked in amber, the right panel suggests <strong>duration changes</strong> that would make it add up, smallest changes first: changing the figure of one note (or two). Hovering over a suggestion highlights the affected notes; clicking applies it (and it can be undone). If there is none, check the notes by hand.</p>
+<figure><img src="{{img:man_fix.jpg}}" alt="Amber measure and fix suggestions in the right panel"><figcaption>Amber measure and, bottom right, the «Fix measure» suggestions.</figcaption></figure>
+<div class="tip box"><b>Time-signature changes</b>If the time signature is left on <em>Auto</em>, a measure with a different sum is accepted when it matches its neighbour (for example, several 6/8 bars in a row). A single different bar is flagged in amber: it is a warning, not a sound error, and it plays the same.</div>
+</section>
+
+<section id="mezclador">
+<h2>15. Repeats and mixer</h2>
+<h3>Repeats and endings 1 / 2</h3>
+<p>The program recognises <strong>repeat signs</strong> (the two dots next to the barline, |: and :|) and the <strong>ending brackets</strong> (1. and 2.) above the staff. When playing and when exporting MIDI or audio, the music is played in the right order: what is between |: and :| sounds twice, ending 1 only the first time and ending 2 only the second. A :| without a previous |: goes back to the beginning. You can turn this off with the <strong>Follow repeats and endings</strong> checkbox in the mixer.</p>
+<div class="warn box"><b>Limit</b>Repeats are understood within one page. D.C., D.S., Coda and repeats that start on one page and end on another are not interpreted.</div>
+<h3>Mixer</h3>
+<p>The <strong>Mixer</strong> section of the left panel has, for each voice: an <strong>S</strong> button (<em>solo</em>: hear only that voice), a <strong>volume</strong> control (0 mutes it) and its <strong>own instrument</strong> (piano, saxophone, clarinet or bagpipe) different from the main one. The <em>Voice 1 / Voice 2</em> chips in the bottom bar still work to mute voices.</p>
+<figure><img src="{{img:man_mixer.jpg}}" alt="Mixer section with volume and instrument per voice"><figcaption>Mixer: solo, volume, instrument and PDF colour/size for each voice.</figcaption></figure>
+<h3>Metronome and count-in</h3>
+<p>Turn on <strong>Metronome</strong> to hear a click on every beat (higher on the first beat of the bar) and <strong>One-bar count-in</strong> to hear a bar of clicks before starting. Both are also used when exporting audio.</p>
+<h3>Colour and size per voice in the PDF</h3>
+<p>Under «Colour and size in the PDF» you choose, for each voice, a colour and a size (80 %–140 %) different from the general ones. In a system of two bagpipes, for example, voice 1 can come out in blue and voice 2 in red and smaller.</p>
+</section>
+
+<section id="proyectos">
+<h2>16. Projects, audio and batch</h2>
+<h3>Saving and opening a project</h3>
+<p><strong>Save project</strong> (Score section of the left panel) creates a <code>.nlproj</code> file with the analysed score, <strong>all your corrections</strong> and the settings. <strong>Open project</strong> (or dragging the <code>.nlproj</code> file onto the window) brings it back exactly as you left it, without analysing again. The original PDF must still exist; if you moved it, the application asks you to pick it.</p>
+<h3>Exporting audio (WAV and MP3)</h3>
+<p>The <strong>WAV</strong> and <strong>MP3</strong> buttons in the header generate an audio file of the whole score with the instrument, tempo, volumes, repeats, metronome and count-in you have chosen. The MP3 is 128 kbps.</p>
+<h3>Exporting several PDFs at once</h3>
+<p><strong>Export several PDFs…</strong> lets you pick several scores. Each one is analysed and exported next to the original with the <code>_notes</code> suffix, using the current settings (notation, colour, size, colour per voice). There is <strong>no review</strong>: it is for known material or to save time; check afterwards the PDFs that matter. If any fails, the final notice says so.</p>
+</section>
+
+<section id="version">
+<h2>17. New version notice</h2>
+<p>On start-up the program checks GitHub for a newer version. If there is one, a notice appears at the top with a <strong>Download</strong> button that opens the release page. If there is no internet connection nothing happens and no notice is shown.</p>
+</section>
+
+<section id="manual-app">
+<h2>18. This manual inside the application</h2>
+<p>The <strong>Manual</strong> button in the header opens this same document without leaving the program, always for the version you have installed. It is shown in the application's language (English or Spanish). It can also be opened in a browser from <code>public/manual.en.html</code> (English) or <code>public/manual.html</code> (Spanish) in the source code.</p>
+</section>
+
+<footer>Note Labeler · User manual · version <span class="appver">1.6.0</span></footer>
+</main>
+</div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { analyzePage, exportPdf, pickMidiPath, pickXmlPath, pickPdf, pickSavePath, readFileB64, writeFileB64, type PageLabels } from "./api";
+import { analyzePage, exportPdf, pickMidiPath, pickAudioPath, pickProjectPath, pickPdfs, pickXmlPath, pickPdf, pickSavePath, readFileB64, writeFileB64, type PageLabels } from "./api";
 import { DUR_KINDS, METERS, MIDI_PROGRAM, barSums, buildMidi, durOf, guessMeter, kindOf, restDur, withKind, type DurKind, type MeterId } from "./rhythm";
 import { buildMusicXml, type XmlPage } from "./musicxml";
 import type { Slot } from "./player";
@@ -8,12 +8,13 @@ import { Icon } from "./icons";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { checkUpdate, RELEASES_URL } from "./update";
 import { Player, buildSlots, endOf } from "./player";
+import { renderAudio, encodeWav, encodeMp3, bytesToB64 } from "./audio";
 import { sysTable, maxVoices, mergedBars, type SysInfo } from "./systems";
-import { DEFAULT_INSTRUMENT, INSTRUMENT_IDS, Instrument, isInstrument } from "./sampler";
+import { DEFAULT_INSTRUMENT, INSTRUMENT_IDS, Instrument, isInstrument, loadInstrument } from "./sampler";
 import { DONATE_URL, DONATE_CONFIGURED, DONATE_QR } from "./donate";
 import { ACC_SYMBOL, buildLabels, effectiveStaffSetup, resolveNames, type Clef, type Notation } from "./names";
 import { DPI, canvasToPngB64, loadPdf, renderPage, type PdfDoc } from "./pdf";
-import type { Acc, NoteState, PageData } from "./types";
+import type { Acc, Label, NoteState, PageData, Rest, Staff } from "./types";
 import { COLOR_NAMES, STR, defaultLang, type Lang } from "./i18n";
 
 const COLORS = {
@@ -42,6 +43,14 @@ interface Settings {
   instrument: Instrument;
   tempo: number;
   meter: MeterId | "auto";
+  vol: number[];
+  vinst: (Instrument | "")[];
+  vcol: string[];
+  vsize: number[];
+  solo: number;
+  metro: boolean;
+  countIn: boolean;
+  repeats: boolean;
   /** voces (pentagramas de cada sistema) que suenan y se exportan */
   voices: boolean[];
   /** secciones del panel abiertas */
@@ -49,7 +58,7 @@ interface Settings {
   /** versión del ajuste de idioma (para pasar a español por defecto una vez) */
   langV?: number;
 }
-const DEFAULTS: Settings = { key: "auto", clef: "auto", notation: defaultLang() === "en" ? "anglo" : "latin", lang: defaultLang(), langV: 2, showKey: true, scale: 1, color: "azul", instrument: DEFAULT_INSTRUMENT, tempo: 100, meter: "auto", voices: [true, true, true, true], open: { score: true, text: true, exp: true } };
+const DEFAULTS: Settings = { key: "auto", clef: "auto", notation: defaultLang() === "en" ? "anglo" : "latin", lang: defaultLang(), langV: 2, showKey: true, scale: 1, color: "azul", instrument: DEFAULT_INSTRUMENT, tempo: 100, meter: "auto", vol: [1, 1, 1, 1], vinst: ["", "", "", ""], vcol: ["", "", "", ""], vsize: [1, 1, 1, 1], solo: -1, metro: false, countIn: false, repeats: true, voices: [true, true, true, true], open: { score: true, text: true, exp: true } };
 
 function loadSettings(): Settings {
   try {
@@ -83,7 +92,8 @@ function loadViews(): Record<string, { page: number; pageW: number }> {
 }
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
-interface Snapshot { page: number; notes: NoteState[] }
+const nextTup = (t: number) => { const o = [0, 3, 5, 6, 7]; return o[(o.indexOf(t) + 1) % o.length]; };
+interface Snapshot { page: number; notes: NoteState[]; rests: Rest[] }
 type Toast = { text: string; kind: "info" | "ok" | "error" } | null;
 
 function Section({ id, title, open, onToggle, children }: { id: string; title: string; open: boolean; onToggle: (id: string) => void; children: React.ReactNode }) {
@@ -106,8 +116,13 @@ export default function App() {
   const [page, setPage] = useState(1);
   const [pageInput, setPageInput] = useState("1");
   const [pages, setPages] = useState<Record<number, PageData>>({});
-  const [selected, setSelected] = useState<number | null>(null);
-  const [mode, setMode] = useState<"select" | "add">("select");
+  const [selected, setSelectedRaw] = useState<number | null>(null);
+  const setSelected = useCallback((v: number | null) => { setSelectedRaw(v); setMulti([]); }, []);
+  const [mode, setMode] = useState<"select" | "add" | "rest">("select");
+  const [multi, setMulti] = useState<number[]>([]);
+  const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const boxDrag = useRef(false);
+  const [selRest, setSelRest] = useState<number | null>(null);
   const [cfg, setCfg] = useState<Settings>(loadSettings);
   const [pageW, setPageW] = useState(BASE_WIDTH);
   const [busy, setBusy] = useState(false);
@@ -130,6 +145,8 @@ export default function App() {
   const savedView = useRef<{ page: number; pageW: number } | null>(null);
 
   const { key, clef, notation, showKey, scale, color, lang, instrument, tempo, meter, voices } = cfg;
+  const { vol, vinst, vcol, vsize, solo, metro, countIn, repeats } = cfg;
+  const voiceOn = useCallback((v: number) => (solo >= 0 ? v === solo : voices[v] ?? true), [solo, voices]);
   const L = STR[lang] ?? STR.en;
   const patchCfg = (p: Partial<Settings>) => setCfg((c) => ({ ...c, ...p }));
   const colorCss = COLORS[color]?.css ?? COLORS.azul.css;
@@ -143,6 +160,7 @@ export default function App() {
   const undoStack = useRef<Snapshot[]>([]);
   const redoStack = useRef<Snapshot[]>([]);
   const nextId = useRef(1);
+  const pendingProj = useRef<{ pages: Record<number, PageData> } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const data: PageData | undefined = pages[page];
@@ -162,8 +180,20 @@ export default function App() {
   // ------------------------------------------------------------------ carga
   const ensurePage = useCallback((d: PdfDoc, n: number): Promise<PageData> => {
     const cached = pagesRef.current[n];
-    if (cached) return Promise.resolve(cached);
+    if (cached && rendered.current.has(n)) return Promise.resolve(cached);
     let p = pending.current.get(n);
+    if (!p && cached) {
+      // página cargada desde un proyecto: solo falta dibujarla
+      p = (async () => {
+        const r = await renderPage(d, n);
+        rendered.current.set(n, r.canvas);
+        const pd: PageData = { ...pagesRef.current[n] };
+        pagesRef.current = { ...pagesRef.current, [n]: pd };
+        setPages(pagesRef.current);
+        return pd;
+      })().finally(() => pending.current.delete(n));
+      pending.current.set(n, p);
+    }
     if (!p) {
       p = (async () => {
         const r = await renderPage(d, n);
@@ -201,12 +231,12 @@ export default function App() {
         const d = await loadPdf(b64);
         rendered.current.clear();
         pending.current.clear();
-        pagesRef.current = {};
+        pagesRef.current = pendingProj.current?.pages ?? {};
         undoStack.current = [];
         redoStack.current = [];
         setUndoCount(0);
         setRedoCount(0);
-        setPages({});
+        setPages(pagesRef.current);
         setSelected(null);
         setMode("select");
         setPath(p);
@@ -244,6 +274,85 @@ export default function App() {
     }
   };
 
+  // ------------------------------------------------------------ proyecto
+  const saveProject = async () => {
+    if (!doc || !path) return;
+    try {
+      const dst = await pickProjectPath(path.replace(/\.pdf$/i, "") + ".nlproj", true);
+      if (!dst) return;
+      const proj = { format: "note-labeler-project", v: 1, pdf: path, cfg, page, pages: pagesRef.current };
+      await writeFileB64(dst, bytesToB64(new TextEncoder().encode(JSON.stringify(proj))));
+      notify(L.projSaved(baseName(dst)), "ok");
+    } catch (e) { notify(String(e), "error"); }
+  };
+  const openProjectFile = useCallback(async (file: string) => {
+    try {
+      const b = atob(await readFileB64(file));
+      const proj = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, (c) => c.charCodeAt(0))));
+      if (proj.format !== "note-labeler-project") throw new Error("?");
+      let pdf: string = proj.pdf;
+      try { await readFileB64(pdf); } catch { const q = await pickPdf(); if (!q) return; pdf = q; }
+      const pages = proj.pages as Record<number, PageData>;
+      let mx = 0;
+      Object.values(pages).forEach((pg) => pg.notes.forEach((n) => { mx = Math.max(mx, n.id); }));
+      nextId.current = mx + 1;
+      pendingProj.current = { pages };
+      setCfg((c) => ({ ...c, ...proj.cfg, open: c.open }));
+      await openPath(pdf);
+      pendingProj.current = null;
+      if (proj.page >= 1) setPage(proj.page);
+      notify(L.projOpened(baseName(file)), "ok");
+    } catch (e) { pendingProj.current = null; notify(L.projFail(String(e)), "error"); }
+  }, [openPath, notify, L]);
+  const openProject = async () => { const f = await pickProjectPath("", false); if (f) await openProjectFile(f); };
+
+  // Exportar varias partituras de una vez, con los ajustes actuales
+  const batchExport = async () => {
+    try {
+      const files = await pickPdfs();
+      if (!files.length) return;
+      setBusy(true);
+      let done = 0;
+      const failed: string[] = [];
+      for (const f of files) {
+        try {
+          setBusyText(L.batchFile(baseName(f), done + 1, files.length));
+          setBusyFrac(done / files.length);
+          const d = await loadPdf(await readFileB64(f));
+          const out: PageLabels[] = [];
+          for (let n = 1; n <= d.numPages; n++) {
+            const r = await renderPage(d, n);
+            if (r.rotate !== 0) continue;
+            const an = await analyzePage(canvasToPngB64(r.canvas));
+            const notes: NoteState[] = an.notes.map((rn, i) => ({ ...rn, id: i + 1, acc: (rn.acc ?? "auto") as Acc }));
+            const res = resolveNames(notes, an.staves, { key, clef, notation, showKey });
+            const lb = styleLabels(buildLabels(res, an.staves), notes, an.staves);
+            out.push({ page: n, view: r.view, dpi: DPI, font_px: 1.2 * (an.staves[0]?.sp ?? 16.6) * scale, labels: lb });
+          }
+          await exportPdf(f, f.replace(/\.pdf$/i, "") + L.suffix, out, COLORS[color].rgb);
+        } catch { failed.push(baseName(f)); }
+        done++;
+      }
+      notify(failed.length ? L.batchPartial(files.length - failed.length, files.length, failed.join(", ")) : L.batchDone(files.length), failed.length ? "error" : "ok");
+    } catch (e) { notify(String(e), "error"); }
+    finally { setBusy(false); setBusyFrac(null); }
+  };
+
+  /** Color y tamaño propios de cada voz en el PDF exportado. */
+  const styleLabels = (lb: Label[], notes: NoteState[], staves: Staff[]): Label[] => {
+    const st = sysTable(staves);
+    const byId = new Map(notes.map((n) => [n.id, n.staff]));
+    return lb.map((l) => {
+      const si = l.id !== undefined ? byId.get(l.id) : undefined;
+      const v = si !== undefined ? st[si]?.voice ?? 0 : 0;
+      const c = vcol[v];
+      const out: Label = { ...l };
+      if (c && COLORS[c as ColorKey]) out.color = COLORS[c as ColorKey].rgb as [number, number, number];
+      if (vsize[v] && vsize[v] !== 1) out.size = vsize[v];
+      return out;
+    });
+  };
+
   // Arrastrar un PDF a la ventana
   useEffect(() => {
     let un: (() => void) | undefined;
@@ -255,8 +364,10 @@ export default function App() {
           else if (t === "leave") setDragOver(false);
           else if (t === "drop") {
             setDragOver(false);
+            const pj = e.payload.paths.find((x) => /\.nlproj$/i.test(x));
             const f = e.payload.paths.find((x) => /\.pdf$/i.test(x));
-            if (f) void openPath(f);
+            if (pj) void openProjectFile(pj);
+            else if (f) void openPath(f);
             else notify(L.onlyPdf, "error");
           }
         })
@@ -264,7 +375,7 @@ export default function App() {
         .catch(() => { /* fuera de Tauri */ });
     } catch { /* fuera de Tauri */ }
     return () => { un?.(); };
-  }, [openPath, notify, L]);
+  }, [openPath, openProjectFile, notify, L]);
 
   // Al cambiar de página: analizar si hace falta
   useEffect(() => {
@@ -348,10 +459,17 @@ export default function App() {
         resolved.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff, x: r.note.x, dur: durOf(r.note), tied: r.note.tied })),
         (data?.analysis.rests ?? []).map((r) => ({ staff: r.staff, x: r.x, dur: restDur(r) })),
         (si) => data?.analysis.staves[si]?.sp ?? 16,
-        { sysOf: (si) => sysT[si], enabled: (v) => voices[v] ?? true }
+        { sysOf: (si) => sysT[si], enabled: voiceOn, repeats }
       ),
-    [resolved, data, sysT, voices]
+    [resolved, data, sysT, voiceOn, repeats]
   );
+  const volRef = useRef(vol); volRef.current = vol;
+  const vinstRef = useRef(vinst); vinstRef.current = vinst;
+  const metroRef = useRef(metro); metroRef.current = metro;
+  const countRef = useRef(countIn); countRef.current = countIn;
+  const beatsRef = useRef(4);
+  const beatU = useRef(4);
+  { const mm = METERS.find((x) => x.id === meter); beatU.current = mm && mm.den === 8 ? 6 : 4; beatsRef.current = mm ? (mm.den === 8 ? mm.num / 3 : mm.num) : 4; }
   const slotsRef = useRef(slots);
   slotsRef.current = slots;
   const tempoRef = useRef(tempo);
@@ -379,6 +497,7 @@ export default function App() {
   const loopRef = useRef(loop);
   loopRef.current = loop;
   const seekRef = useRef(0);
+  useEffect(() => { vinst.forEach((id) => { if (id) void loadInstrument(id).catch(() => undefined); }); }, [vinst]);
   const totalT = useMemo(() => endOf(slots), [slots]);
 
   const playFrom = useCallback((t: number) => {
@@ -397,7 +516,8 @@ export default function App() {
         setPlayIds([]);
         if (loopRef.current) loopTimer.current = window.setTimeout(() => playFromRef.current(startT), 150);
         else setPos(0);
-      }
+      },
+      { vol: volRef.current, inst: vinstRef.current, metronome: metroRef.current, countIn: countRef.current ? 1 : 0, beat: beatU.current, beats: beatsRef.current }
     );
     setPlaying(ok);
   }, []);
@@ -447,7 +567,7 @@ export default function App() {
     (fn: (n: NoteState[]) => NoteState[]) => {
       const cur = pagesRef.current[page];
       if (!cur) return;
-      undoStack.current.push({ page, notes: cur.notes });
+      undoStack.current.push({ page, notes: cur.notes, rests: cur.analysis.rests });
       if (undoStack.current.length > HISTORY_MAX) undoStack.current.shift();
       redoStack.current = [];
       setUndoCount(undoStack.current.length);
@@ -463,8 +583,8 @@ export default function App() {
     if (!snap) return;
     const cur = pagesRef.current[snap.page];
     if (!cur) return;
-    to.push({ page: snap.page, notes: cur.notes });
-    pagesRef.current = { ...pagesRef.current, [snap.page]: { ...cur, notes: snap.notes } };
+    to.push({ page: snap.page, notes: cur.notes, rests: cur.analysis.rests });
+    pagesRef.current = { ...pagesRef.current, [snap.page]: { ...cur, notes: snap.notes, analysis: { ...cur.analysis, rests: snap.rests } } };
     setPages(pagesRef.current);
     setPage(snap.page);
     setSelected(null);
@@ -474,54 +594,72 @@ export default function App() {
   const undo = useCallback(() => swap(undoStack.current, redoStack.current), [swap]);
   const redo = useCallback(() => swap(redoStack.current, undoStack.current), [swap]);
 
+  const selSet = useMemo(() => new Set(multi.length > 1 ? multi : selected !== null ? [selected] : []), [multi, selected]);
   const setAcc = useCallback(
     (a: Acc) => {
-      if (selected === null) return;
-      updateNotes((ns) => ns.map((n) => (n.id === selected ? { ...n, acc: a } : n)));
+      if (!selSet.size) return;
+      updateNotes((ns) => ns.map((n) => (selSet.has(n.id) ? { ...n, acc: a } : n)));
     },
-    [selected, updateNotes]
+    [selSet, updateNotes]
   );
 
   const setKind = useCallback(
     (k: DurKind) => {
-      if (selected === null) return;
-      updateNotes((ns) => ns.map((n) => (n.id === selected ? { ...n, ...withKind(k) } : n)));
+      if (!selSet.size) return;
+      updateNotes((ns) => ns.map((n) => (selSet.has(n.id) ? { ...n, ...withKind(k) } : n)));
     },
-    [selected, updateNotes]
+    [selSet, updateNotes]
   );
   const toggleDot = useCallback(() => {
-    if (selected === null) return;
-    updateNotes((ns) => ns.map((n) => (n.id === selected ? { ...n, dots: n.dots ? 0 : 1 } : n)));
-  }, [selected, updateNotes]);
+    if (!selSet.size) return;
+    updateNotes((ns) => ns.map((n) => (selSet.has(n.id) ? { ...n, dots: (n.dots + 1) % 3 } : n)));
+  }, [selSet, updateNotes]);
+
+  const updateRests = useCallback(
+    (fn: (r: Rest[]) => Rest[]) => {
+      const cur = pagesRef.current[page];
+      if (!cur) return;
+      undoStack.current.push({ page, notes: cur.notes, rests: cur.analysis.rests });
+      if (undoStack.current.length > HISTORY_MAX) undoStack.current.shift();
+      redoStack.current = [];
+      setUndoCount(undoStack.current.length);
+      setRedoCount(0);
+      pagesRef.current = { ...pagesRef.current, [page]: { ...cur, analysis: { ...cur.analysis, rests: fn(cur.analysis.rests) } } };
+      setPages(pagesRef.current);
+    },
+    [page]
+  );
+  const patchRest = (p: Partial<Rest>) => { if (selRest === null) return; updateRests((rs) => rs.map((r, i) => (i === selRest ? { ...r, ...p } : r))); };
+  const deleteRest = () => { if (selRest === null) return; updateRests((rs) => rs.filter((_, i) => i !== selRest)); setSelRest(null); };
 
   const toggleTied = useCallback(() => {
-    if (selected === null) return;
-    updateNotes((ns) => ns.map((n) => (n.id === selected ? { ...n, tied: !n.tied } : n)));
-  }, [selected, updateNotes]);
+    if (!selSet.size) return;
+    updateNotes((ns) => ns.map((n) => (selSet.has(n.id) ? { ...n, tied: !n.tied } : n)));
+  }, [selSet, updateNotes]);
   const toggleTuplet = useCallback(() => {
-    if (selected === null) return;
-    updateNotes((ns) => ns.map((n) => (n.id === selected ? { ...n, tuplet: n.tuplet ? 0 : 3 } : n)));
-  }, [selected, updateNotes]);
+    if (!selSet.size) return;
+    updateNotes((ns) => ns.map((n) => (selSet.has(n.id) ? { ...n, tuplet: nextTup(n.tuplet) } : n)));
+  }, [selSet, updateNotes]);
 
   const shiftPitch = useCallback(
     (d: 1 | -1) => {
-      if (selected === null || !data) return;
+      if (!selSet.size || !data) return;
       updateNotes((ns) =>
         ns.map((n) => {
-          if (n.id !== selected) return n;
+          if (!selSet.has(n.id)) return n;
           const sp = data.analysis.staves[n.staff]?.sp ?? 0;
           return { ...n, step: n.step + d, y: n.y - d * sp / 2 };
         })
       );
     },
-    [selected, data, updateNotes]
+    [selSet, data, updateNotes]
   );
 
   const deleteSelected = useCallback(() => {
-    if (selected === null) return;
-    updateNotes((ns) => ns.filter((n) => n.id !== selected));
+    if (!selSet.size) return;
+    updateNotes((ns) => ns.filter((n) => !selSet.has(n.id)));
     setSelected(null);
-  }, [selected, updateNotes]);
+  }, [selSet, updateNotes]);
 
   const ordered = useMemo(
     () => (data ? [...data.notes].sort((a, b) => a.staff - b.staff || a.x - b.x || b.step - a.step) : []),
@@ -550,7 +688,7 @@ export default function App() {
     sums.forEach((v) => count.set(v.sum, (count.get(v.sum) ?? 0) + 1));
     const meterSum = meter === "auto" ? null : (METERS.find((m) => m.id === meter)?.sixteenths ?? null);
     const plausible = new Set(METERS.map((m) => m.sixteenths as number));
-    const valid = (s: number) => (meterSum !== null ? s === meterSum : plausible.has(s) && (count.get(s) ?? 0) >= 3);
+    const valid = (s: number, si = -1, b = -1) => (meterSum !== null ? s === meterSum : plausible.has(s) && ((count.get(s) ?? 0) >= 3 || sums.get(`${si}|${b - 1}`)?.sum === s || sums.get(`${si}|${b + 1}`)?.sum === s));
     let expected = meterSum ?? 0;
     if (!expected) { let bn = 0; count.forEach((n, s) => { if (plausible.has(s) && n > bn) { bn = n; expected = s; } }); }
     const out: Warn[] = [];
@@ -563,7 +701,7 @@ export default function App() {
     });
     sums.forEach((v, k) => {
       const [si, b] = k.split("|").map(Number);
-      if (valid(v.sum) || !expected) return;
+      if (valid(v.sum, si, b) || !expected) return;
       // el primer y el último compás de una línea pueden ser incompletos (anacrusis, repeticiones)
       if (v.sum < expected && (b === firstBar.get(si) || b === lastBar.get(si))) return;
       const s = st[si];
@@ -571,6 +709,52 @@ export default function App() {
     });
     return out.sort((p, q) => p.staff - q.staff || p.x0 - q.x0);
   }, [data, resolved, meter]);
+
+  /** Propuestas para cuadrar el compás del aviso actual: cambiar la figura de un acorde/nota (o de dos) para que sume lo esperado. */
+  const fixes = useMemo(() => {
+    const w = warns[warnIdx];
+    if (!w || !data) return [] as { ids: number[]; label: string; changes: { ids: number[]; kind: DurKind; dots: number }[] }[];
+    const sp = data.analysis.staves[w.staff].sp;
+    const inBar = data.notes.filter((n) => n.staff === w.staff && n.x > w.x0 && n.x <= w.x1).sort((p, q) => p.x - q.x);
+    const groups: NoteState[][] = [];
+    for (const n of inBar) {
+      const g = groups[groups.length - 1];
+      if (g && Math.abs(g[0].x - n.x) < 0.8 * sp) g.push(n); else groups.push([n]);
+    }
+    const restSum = data.analysis.rests.filter((r) => r.staff === w.staff && r.x > w.x0 && r.x <= w.x1).reduce((s, r) => s + restDur(r), 0);
+    const cur = groups.map((g) => durOf(g[0]));
+    const base = cur.reduce((s, d) => s + d, 0) + restSum;
+    const opts = (g: NoteState[]) => {
+      const o: { kind: DurKind; dots: number; d: number }[] = [];
+      for (const kind of DUR_KINDS) for (const dots of [0, 1, 2]) o.push({ kind, dots, d: durOf({ ...g[0], ...withKind(kind), dots }) });
+      return o;
+    };
+    const names = (k: DurKind, d: number) => L.durNames[k].toLowerCase() + (d === 1 ? " ·" : d >= 2 ? " ··" : "");
+    const out: { ids: number[]; label: string; changes: { ids: number[]; kind: DurKind; dots: number }[]; cost: number }[] = [];
+    const eps = 1e-6;
+    groups.forEach((g, i) => {
+      for (const o of opts(g)) {
+        if (Math.abs(base - cur[i] + o.d - w.expected) < eps && Math.abs(o.d - cur[i]) > eps)
+          out.push({ ids: g.map((n) => n.id), label: `#${i + 1}: ${names(kindOf(g[0]), g[0].dots)} → ${names(o.kind, o.dots)}`, changes: [{ ids: g.map((n) => n.id), kind: o.kind, dots: o.dots }], cost: Math.abs(o.d - cur[i]) });
+      }
+    });
+    if (!out.length && groups.length <= 14) {
+      for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
+        const rest = base - cur[i] - cur[j];
+        for (const a of opts(groups[i])) for (const b of opts(groups[j])) {
+          if (Math.abs(rest + a.d + b.d - w.expected) < eps && (a.d !== cur[i] || b.d !== cur[j]))
+            out.push({ ids: [...groups[i], ...groups[j]].map((n) => n.id), label: `#${i + 1}: ${names(a.kind, a.dots)} · #${j + 1}: ${names(b.kind, b.dots)}`, changes: [{ ids: groups[i].map((n) => n.id), kind: a.kind, dots: a.dots }, { ids: groups[j].map((n) => n.id), kind: b.kind, dots: b.dots }], cost: Math.abs(a.d - cur[i]) + Math.abs(b.d - cur[j]) });
+        }
+      }
+    }
+    return out.sort((p, q) => p.cost - q.cost).slice(0, 5);
+  }, [warns, warnIdx, data, L]);
+  const applyFix = (f: { changes: { ids: number[]; kind: DurKind; dots: number }[] }) => {
+    updateNotes((ns) => ns.map((n) => {
+      const c = f.changes.find((x) => x.ids.includes(n.id));
+      return c ? { ...n, ...withKind(c.kind), dots: c.dots } : n;
+    }));
+  };
 
   const goWarn = useCallback((dir: 1 | -1) => {
     if (!warns.length) return;
@@ -634,6 +818,7 @@ export default function App() {
         case "PageUp": setPage((p) => Math.max(1, p - 1)); break;
         case "+": case "=": setMode("add"); break;
         case "v": setMode("select"); break;
+        case "r": setMode("rest"); break;
         case "?": setHelp((h) => !h); break;
         case "F1": e.preventDefault(); setManual((v) => !v); break;
         case "Escape": setSelected(null); setMode("select"); setHelp(false); setDonate(false); setManual(false); break;
@@ -646,7 +831,8 @@ export default function App() {
 
   const onSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!data || !svgRef.current) return;
-    if (mode !== "add") { setSelected(null); return; }
+    if (boxDrag.current) return;
+    if (mode === "select") { setSelected(null); setSelRest(null); return; }
     const pt = svgRef.current.createSVGPoint();
     pt.x = e.clientX;
     pt.y = e.clientY;
@@ -660,6 +846,13 @@ export default function App() {
     });
     if (best < 0) { notify(L.clickInStaff, "info"); return; }
     const s = data.analysis.staves[best];
+    if (mode === "rest") {
+      const r: Rest = { staff: best, x: p.x, y: (s.top + s.bottom) / 2, kind: "quarter", dots: 0, tuplet: 0 };
+      updateRests((rs) => [...rs, r]);
+      setSelected(null);
+      setSelRest(data.analysis.rests.length);
+      return;
+    }
     const step = Math.round((s.bottom - p.y) / (s.sp / 2));
     const n: NoteState = { id: nextId.current++, staff: best, x: p.x, y: s.bottom - (step * s.sp) / 2, step, acc: "auto", hollow: false, stem: true, beams: 0, dots: 0, tied: false, tuplet: 0 };
     updateNotes((ns) => [...ns, n]);
@@ -671,6 +864,8 @@ export default function App() {
   const gatherTimeline = async () => {
     if (!doc) return null;
     const all: Slot[] = [];
+    const play: Slot[] = [];
+    let tOffP = 0;
     const xmlPages: XmlPage[] = [];
     const bl: Record<number, number[]> = {};
     let staffBase = 0;
@@ -688,16 +883,46 @@ export default function App() {
         res.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff + staffBase, x: r.note.x, dur: durOf(r.note), tied: r.note.tied })),
         pd.analysis.rests.map((r) => ({ staff: r.staff + staffBase, x: r.x, dur: restDur(r) })),
         (si) => pd.analysis.staves[si - staffBase]?.sp ?? 16,
-        { sysOf: (si) => sysAll[si], enabled: (v) => voices[v] ?? true, startAt: tOff }
+        { sysOf: (si) => sysAll[si], enabled: voiceOn, startAt: tOff, repeats: false }
       );
       all.push(...sl);
+      const sp2 = repeats ? buildSlots(
+        res.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff + staffBase, x: r.note.x, dur: durOf(r.note), tied: r.note.tied })),
+        pd.analysis.rests.map((r) => ({ staff: r.staff + staffBase, x: r.x, dur: restDur(r) })),
+        (si) => pd.analysis.staves[si - staffBase]?.sp ?? 16,
+        { sysOf: (si) => sysAll[si], enabled: voiceOn, startAt: tOffP, repeats: true }
+      ) : sl;
+      play.push(...sp2);
+      tOffP = Math.max(tOffP, endOf(sp2));
       tOff = Math.max(tOff, endOf(sl));
       pd.analysis.staves.forEach((st, si) => { bl[si + staffBase] = st.barlines; });
       xmlPages.push({ staves: pd.analysis.staves, notes: pd.notes, rests: pd.analysis.rests, resolved: res, setup: effectiveStaffSetup(pd.analysis.staves, key, clef) });
       staffBase += pd.analysis.staves.length;
     }
     const m: MeterId = meter === "auto" ? guessMeter(barSums(all, bl)) : meter;
-    return { all, xmlPages, m };
+    return { all, play, xmlPages, m };
+  };
+
+  const doAudio = async (mp3: boolean) => {
+    if (!doc || !path) return;
+    try {
+      const dst = await pickAudioPath(path.replace(/\.pdf$/i, "") + (mp3 ? ".mp3" : ".wav"), mp3);
+      if (!dst) return;
+      setBusy(true);
+      const tl = await gatherTimeline();
+      if (!tl || !tl.play.some((s) => s.notes.length)) { notify(L.noNotes, "info"); return; }
+      setBusyText(L.rendering);
+      const mm = METERS.find((q) => q.id === tl.m);
+      const buf = await renderAudio(tl.play, tempo, instrument, { vol, inst: vinst, metronome: metro, countIn: countIn ? 1 : 0, beat: mm && mm.den === 8 ? 6 : 4, beats: mm ? (mm.den === 8 ? mm.num / 3 : mm.num) : 4 });
+      const bytes = mp3 ? await encodeMp3(buf) : encodeWav(buf);
+      await writeFileB64(dst, bytesToB64(bytes));
+      notify(L.audioSaved(baseName(dst)), "ok");
+    } catch (e) {
+      notify(String(e), "error");
+    } finally {
+      setBusy(false);
+      setBusyFrac(null);
+    }
   };
 
   const doMidi = async () => {
@@ -707,8 +932,8 @@ export default function App() {
       if (!dst) return;
       setBusy(true);
       const tl = await gatherTimeline();
-      if (!tl || !tl.all.some((s) => s.notes.length)) { notify(L.noNotes, "info"); return; }
-      const bytes = buildMidi(tl.all, tempo, MIDI_PROGRAM[instrument] ?? 0, tl.m);
+      if (!tl || !tl.play.some((s) => s.notes.length)) { notify(L.noNotes, "info"); return; }
+      const bytes = buildMidi(tl.play, tempo, MIDI_PROGRAM[instrument] ?? 0, tl.m);
       let bin = "";
       bytes.forEach((b) => (bin += String.fromCharCode(b)));
       await writeFileB64(dst, btoa(bin));
@@ -756,7 +981,7 @@ export default function App() {
         setBusyFrac((n - 1) / doc.numPages);
         const pd = await ensurePage(doc, n);
         const res = resolveNames(pd.notes, pd.analysis.staves, { key, clef, notation, showKey });
-        const lb = buildLabels(res, pd.analysis.staves);
+        const lb = styleLabels(buildLabels(res, pd.analysis.staves), pd.notes, pd.analysis.staves);
         const fsp = pd.analysis.staves[0]?.sp ?? 16.6;
         out.push({ page: n, view: pd.view, dpi: DPI, font_px: 1.2 * fsp * scale, labels: lb });
       }
@@ -782,9 +1007,55 @@ export default function App() {
   const total = data?.notes.length ?? 0;
   const marked = data?.notes.filter((n) => n.acc !== "auto").length ?? 0;
   const select = (id: number) => (e: React.MouseEvent) => {
-    if (mode === "add") return;
+    if (mode !== "select") return;
     e.stopPropagation();
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      const cur = selSet.has(id) ? [...selSet].filter((x) => x !== id) : [...selSet, id];
+      setSelectedRaw(cur.length === 1 ? cur[0] : cur[cur.length - 1] ?? null);
+      setMulti(cur);
+      return;
+    }
     setSelected(id);
+  };
+  const svgPoint = (e: React.MouseEvent) => {
+    const pt = svgRef.current!.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    return pt.matrixTransform(svgRef.current!.getScreenCTM()!.inverse());
+  };
+  const onBoxDown = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (mode !== "select" || !data || e.button !== 0 || !svgRef.current) return;
+    if ((e.target as Element).closest("[data-note],.rest-mark")) return;
+    const p = svgPoint(e);
+    boxDrag.current = false;
+    setBox({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+  };
+  const onBoxMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!box || !svgRef.current) return;
+    const p = svgPoint(e);
+    if (Math.abs(p.x - box.x0) + Math.abs(p.y - box.y0) > 12) boxDrag.current = true;
+    setBox({ ...box, x1: p.x, y1: p.y });
+  };
+  const onBoxUp = () => {
+    if (!box || !data) { setBox(null); return; }
+    if (boxDrag.current) {
+      const [xa, xb] = [Math.min(box.x0, box.x1), Math.max(box.x0, box.x1)];
+      const [ya, yb] = [Math.min(box.y0, box.y1), Math.max(box.y0, box.y1)];
+      const ids = data.notes.filter((n) => n.x >= xa && n.x <= xb && n.y >= ya && n.y <= yb).map((n) => n.id);
+      setSelRest(null);
+      setSelectedRaw(ids.length ? ids[ids.length - 1] : null);
+      setMulti(ids);
+      window.setTimeout(() => { boxDrag.current = false; }, 0);
+    }
+    setBox(null);
+  };
+  /** Selecciona todas las notas de la página con la misma figura (duración, puntillo y grupo) que la seleccionada. */
+  const selectSimilar = () => {
+    if (!data || !selNote) return;
+    const k = kindOf(selNote);
+    const ids = data.notes.filter((n) => kindOf(n) === k && n.dots === selNote.dots && n.tuplet === selNote.tuplet).map((n) => n.id);
+    setSelectedRaw(selNote.id);
+    setMulti(ids);
+    notify(L.similarN(ids.length), "info");
   };
   const toggleSect = (id: string) => setCfg((c) => ({ ...c, open: { ...c.open, [id]: c.open[id] === false } }));
   const sym = (r: { text: string; shown: "b" | "n" | "#" | null }) => r.text + (r.shown ? ACC_SYMBOL[r.shown] : "");
@@ -823,6 +1094,12 @@ export default function App() {
           <button className="btn" onClick={doMidi} disabled={!doc || busy} title={L.midiTip}>
             <Icon name="download" /> MIDI
           </button>
+          <button className="btn" onClick={() => doAudio(false)} disabled={!doc || busy} title={L.audioTip}>
+            <Icon name="download" /> WAV
+          </button>
+          <button className="btn" onClick={() => doAudio(true)} disabled={!doc || busy} title={L.audioTip}>
+            <Icon name="download" /> MP3
+          </button>
           <button className="btn" onClick={doXml} disabled={!doc || busy} title={L.xmlTip}>
             <Icon name="download" /> MusicXML
           </button>
@@ -836,6 +1113,11 @@ export default function App() {
         {/* ---------------------------------------------------- panel de ajustes */}
         <aside className="panel left">
           <Section id="score" title={L.score} open={cfg.open.score !== false} onToggle={toggleSect}>
+            <div className="row">
+              <button className="btn" onClick={openProject} disabled={busy} title={L.openProjTip}>{L.openProj}</button>
+              <button className="btn" onClick={saveProject} disabled={!doc || busy} title={L.saveProjTip}>{L.saveProj}</button>
+            </div>
+            <button className="btn" onClick={batchExport} disabled={busy} title={L.batchTip}>{L.batch}</button>
             <label className="field">
               <span>{L.keySig}</span>
               <select value={key} onChange={(e) => patchCfg({ key: e.target.value === "auto" ? "auto" : Number(e.target.value) })}>
@@ -885,6 +1167,44 @@ export default function App() {
               </div>
             </div>
           </Section>
+
+          {nVoices > 0 && (
+            <Section id="mix" title={L.mixer} open={cfg.open.mix !== false} onToggle={toggleSect}>
+              {Array.from({ length: nVoices }, (_, v) => (
+                <div className="mixcard" key={v}>
+                  <div className="mixrow">
+                  <span className="mixname">{L.voiceN(v + 1)}</span>
+                  {nVoices > 1 && <button className={"chip" + (solo === v ? " on" : "")} onClick={() => patchCfg({ solo: solo === v ? -1 : v })} title={L.soloTip}>S</button>}
+                  <select value={vinst[v] ?? ""} onChange={(e) => patchCfg({ vinst: vinst.map((x, i) => (i === v ? (e.target.value as Instrument | "") : x)) })} title={L.instrument}>
+                    <option value="">{L.sameInst}</option>
+                    {INSTRUMENT_IDS.map((id) => <option key={id} value={id}>{L.instNames[id]}</option>)}
+                  </select>
+                  </div>
+                  <input className="vol" type="range" min={0} max={1.5} step={0.1} value={vol[v] ?? 1} onChange={(e) => patchCfg({ vol: vol.map((x, i) => (i === v ? Number(e.target.value) : x)) })} title={L.volume} />
+                </div>
+              ))}
+              {nVoices > 1 && (
+                <>
+                  <div className="muted small">{L.pdfStyle}</div>
+                  {Array.from({ length: nVoices }, (_, v) => (
+                    <div className="mixrow" key={"p" + v}>
+                      <span className="mixname">{L.voiceN(v + 1)}</span>
+                      <select value={vcol[v] ?? ""} onChange={(e) => patchCfg({ vcol: vcol.map((x, i) => (i === v ? e.target.value : x)) })}>
+                        <option value="">{L.sameColor}</option>
+                        {(Object.keys(COLORS) as ColorKey[]).map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      <select value={vsize[v] ?? 1} onChange={(e) => patchCfg({ vsize: vsize.map((x, i) => (i === v ? Number(e.target.value) : x)) })}>
+                        <option value={0.8}>80%</option><option value={1}>100%</option><option value={1.2}>120%</option><option value={1.4}>140%</option>
+                      </select>
+                    </div>
+                  ))}
+                </>
+              )}
+              <label className="chk"><input type="checkbox" checked={repeats} onChange={(e) => patchCfg({ repeats: e.target.checked })} /> {L.useRepeats}</label>
+              <label className="chk"><input type="checkbox" checked={metro} onChange={(e) => patchCfg({ metro: e.target.checked })} /> {L.metronome}</label>
+              <label className="chk"><input type="checkbox" checked={countIn} onChange={(e) => patchCfg({ countIn: e.target.checked })} /> {L.countIn}</label>
+            </Section>
+          )}
 
           <Section id="exp" title={L.exportSect} open={cfg.open.exp !== false} onToggle={toggleSect}>
             <label className="field">
@@ -940,7 +1260,11 @@ export default function App() {
                     ref={svgRef}
                     viewBox={`0 0 ${data.analysis.width} ${data.analysis.height}`}
                     onClick={onSvgClick}
-                    style={{ cursor: mode === "add" ? "crosshair" : "default" }}
+                    onMouseDown={onBoxDown}
+                    onMouseMove={onBoxMove}
+                    onMouseUp={onBoxUp}
+                    onMouseLeave={() => setBox(null)}
+                    style={{ cursor: mode !== "select" ? "crosshair" : "default" }}
                   >
                     {labels.map((l, i) => (
                       <text
@@ -959,6 +1283,7 @@ export default function App() {
                         {l.acc ? ACC_SYMBOL[l.acc] : ""}
                       </text>
                     ))}
+                    {box && boxDrag.current && <rect className="boxsel" x={Math.min(box.x0, box.x1)} y={Math.min(box.y0, box.y1)} width={Math.abs(box.x1 - box.x0)} height={Math.abs(box.y1 - box.y0)} />}
                     {warns.map((w, i) => (
                       <rect
                         key={"w" + i}
@@ -974,7 +1299,7 @@ export default function App() {
                       </rect>
                     ))}
                     {data.analysis.rests.map((r, i) => (
-                      <rect key={"r" + i} className="rest-mark" x={r.x - 0.6 * sp} y={r.y - 1.4 * sp} width={1.2 * sp} height={2.8 * sp} rx={3}>
+                      <rect key={"r" + i} className={"rest-mark" + (i === selRest ? " sel" : "")} style={{ cursor: "pointer", pointerEvents: "all" }} onClick={(e) => { if (mode !== "select") return; e.stopPropagation(); setSelRest(i); setSelected(null); }} x={r.x - 0.6 * sp} y={r.y - 1.4 * sp} width={1.2 * sp} height={2.8 * sp} rx={3}>
                         <title>{L.restNames[r.kind]}</title>
                       </rect>
                     ))}
@@ -982,7 +1307,7 @@ export default function App() {
                       <circle
                         key={n.id}
                         data-note={n.id}
-                        className={"hit" + (n.id === selected ? " sel" : n.acc !== "auto" ? " marked" : "") + (playIds.includes(n.id) ? " now" : "")}
+                        className={"hit" + (n.id === selected || selSet.has(n.id) ? " sel" : n.acc !== "auto" ? " marked" : "") + (playIds.includes(n.id) ? " now" : "")}
                         cx={n.x}
                         cy={n.y}
                         r={0.8 * sp}
@@ -1002,6 +1327,7 @@ export default function App() {
               <button className={"ic" + (mode === "select" ? " on" : "")} onClick={() => setMode("select")} title={L.select}>
                 <Icon name="cursor" />
               </button>
+              <button className={"ic" + (mode === "rest" ? " on" : "")} onClick={() => setMode("rest")} disabled={!data} title={L.addRest}><span style={{ fontWeight: 700, fontSize: 13 }}>R</span></button>
               <button className={"ic" + (mode === "add" ? " on" : "")} onClick={() => setMode("add")} disabled={!data} title={L.add}>
                 <Icon name="plus" />
               </button>
@@ -1063,7 +1389,41 @@ export default function App() {
 
         {/* -------------------------------------------------------- panel de nota */}
         <aside className="panel right">
-          {selNote && selRes ? (
+          {multi.length > 1 ? (
+            <>
+              <h3>{L.multiSel(multi.length)}</h3>
+              <div className="field">
+                <span>{L.accidental}</span>
+                <div className="seg">
+                  <button onClick={() => setAcc("auto")}>A</button>
+                  <button onClick={() => setAcc("b")}>♭</button>
+                  <button onClick={() => setAcc("n")}>♮</button>
+                  <button onClick={() => setAcc("#")}>♯</button>
+                </div>
+              </div>
+              <div className="field">
+                <span>{L.pitch}</span>
+                <div className="seg">
+                  <button onClick={() => shiftPitch(1)}>▲</button>
+                  <button onClick={() => shiftPitch(-1)}>▼</button>
+                </div>
+              </div>
+              <div className="field">
+                <span>{L.duration}</span>
+                <div className="seg five">
+                  {DUR_KINDS.map((k) => (
+                    <button key={k} onClick={() => setKind(k)} title={L.durNames[k]}>{DUR_SYM[k]}</button>
+                  ))}
+                </div>
+                <div className="row">
+                  <button className="btn" onClick={toggleDot}>{L.dot} ·</button>
+                  <button className="btn" onClick={toggleTied}>{L.tie}</button>
+                  <button className="btn" onClick={toggleTuplet}>{L.tuplet}</button>
+                </div>
+              </div>
+              <button className="btn danger" onClick={deleteSelected}><Icon name="trash" /> {L.delete}</button>
+            </>
+          ) : selNote && selRes ? (
             <>
               <h3>{L.selectedNote}</h3>
               <div className="bignote" style={{ color: colorCss }}>{sym(selRes)}</div>
@@ -1095,9 +1455,9 @@ export default function App() {
                   ))}
                 </div>
                 <div className="row">
-                  <button className={"btn" + (selNote.dots ? " primary" : "")} onClick={toggleDot} title={L.dotTip}>{L.dot} ·</button>
+                  <button className={"btn" + (selNote.dots ? " primary" : "")} onClick={toggleDot} title={L.dotTip}>{L.dot} {"·".repeat(selNote.dots || 1)}</button>
                   <button className={"btn" + (selNote.tied ? " primary" : "")} onClick={toggleTied} title={L.tieTip}>{L.tie}</button>
-                  <button className={"btn" + (selNote.tuplet ? " primary" : "")} onClick={toggleTuplet} title={L.tupletTip}>{L.tuplet}</button>
+                  <button className={"btn" + (selNote.tuplet ? " primary" : "")} onClick={toggleTuplet} title={L.tupletTip}>{selNote.tuplet ? L.tupletN(selNote.tuplet) : L.tuplet}</button>
                 </div>
               </div>
 
@@ -1105,7 +1465,25 @@ export default function App() {
                 <button className="btn" onClick={() => moveSelection(-1)}><Icon name="left" /> {L.prev}</button>
                 <button className="btn" onClick={() => moveSelection(1)}>{L.next} <Icon name="right" /></button>
               </div>
+              <button className="btn" onClick={selectSimilar} title={L.similarTip}>{L.similar}</button>
               <button className="btn danger" onClick={deleteSelected}><Icon name="trash" /> {L.delete}</button>
+            </>
+          ) : selRest !== null && data?.analysis.rests[selRest] ? (
+            <>
+              <h3>{L.rest}</h3>
+              <div className="field">
+                <span>{L.duration}</span>
+                <div className="seg five">
+                  {(["whole", "half", "quarter", "eighth", "sixteenth"] as const).map((k) => (
+                    <button key={k} className={data.analysis.rests[selRest].kind === k ? "on" : ""} onClick={() => patchRest({ kind: k })} title={L.restNames[k]}>{({ whole: "1", half: "1/2", quarter: "1/4", eighth: "1/8", sixteenth: "1/16" } as Record<string, string>)[k]}</button>
+                  ))}
+                </div>
+                <div className="row">
+                  <button className={"btn" + (data.analysis.rests[selRest].dots ? " primary" : "")} onClick={() => patchRest({ dots: (data.analysis.rests[selRest].dots + 1) % 3 })}>{L.dot} {"·".repeat(data.analysis.rests[selRest].dots || 1)}</button>
+                  <button className={"btn" + (data.analysis.rests[selRest].tuplet ? " primary" : "")} onClick={() => patchRest({ tuplet: nextTup(data.analysis.rests[selRest].tuplet) })}>{data.analysis.rests[selRest].tuplet ? L.tupletN(data.analysis.rests[selRest].tuplet) : L.tuplet}</button>
+                </div>
+              </div>
+              <button className="btn danger" onClick={deleteRest}><Icon name="trash" /> {L.delete}</button>
             </>
           ) : (
             <>
@@ -1146,6 +1524,18 @@ export default function App() {
                     <button className="btn" onClick={() => goWarn(1)} title={L.nextWarn + " ( . )"}>{L.next} <Icon name="right" /></button>
                   </div>
                   <p className="muted small">{L.warnHint}</p>
+                  {warnIdx >= 0 && (
+                    <>
+                      <h3>{L.fixBar}</h3>
+                      {fixes.length === 0 ? <p className="muted small">{L.fixNone}</p> : (
+                        <div className="fixes">
+                          {fixes.map((f, i) => (
+                            <button key={i} className="btn" onClick={() => applyFix(f)} onMouseEnter={() => { setSelectedRaw(f.ids[0]); setMulti(f.ids); }}>{f.label}</button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
                 </>
               )}
             </>
@@ -1240,7 +1630,7 @@ export default function App() {
               <h2>{L.manual}</h2>
               <button className="ic" onClick={() => setManual(false)} title={L.close}><Icon name="x" /></button>
             </div>
-            <iframe className="manual-frame" title={L.manual} src={`manual.html?v=${__APP_VERSION__}`} />
+            <iframe className="manual-frame" title={L.manual} src={`${lang === "en" ? "manual.en.html" : "manual.html"}?v=${__APP_VERSION__}`} />
           </div>
         </div>
       )}

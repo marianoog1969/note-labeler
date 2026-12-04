@@ -11,6 +11,10 @@ export interface Staff {
   key?: number | null;
   /** unido al pentagrama siguiente (mismo sistema: voces simultáneas) */
   joined?: boolean;
+  /** signos de repetición: [x de la barra, "start" | "end"] */
+  repeats?: [number, "start" | "end"][];
+  /** corchetes de casilla [x0, x1] */
+  voltas?: [number, number][];
 }
 
 export interface RawNote {
@@ -68,4 +72,6 @@ export interface Label {
   y: number;
   text: string;
   acc: "b" | "n" | "#" | null;
+  color?: [number, number, number];
+  size?: number;
 }

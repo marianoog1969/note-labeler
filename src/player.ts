@@ -1,18 +1,18 @@
 // Reproducción de las notas detectadas: una nota tras otra a un tempo fijo; los acordes suenan a la vez.
 import { Bank, DEFAULT_INSTRUMENT, Instrument, getBank, loadInstrument, pickSample } from "./sampler";
 
-function voice(ctx: AudioContext, bank: Bank, midi: number, t: number, dur: number) {
+export function voice(ctx: AudioContext, bank: Bank, midi: number, t: number, dur: number, vol = 1, out?: AudioNode) {
   const s = pickSample(bank, midi);
   if (!s) return;
   const g = ctx.createGain();
-  g.connect(ctx.destination);
+  g.connect(out ?? ctx.destination);
   const end = t + dur;
   const src = ctx.createBufferSource();
   src.buffer = s.buf;
   src.playbackRate.value = s.rate;
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.linearRampToValueAtTime(0.9, t + 0.004);
-  g.gain.setValueAtTime(0.9, Math.max(t + 0.01, end - 0.01));
+  g.gain.linearRampToValueAtTime(0.9 * vol, t + 0.004);
+  g.gain.setValueAtTime(0.9 * vol, Math.max(t + 0.01, end - 0.01));
   g.gain.linearRampToValueAtTime(0.0001, end + 0.14);
   src.connect(g);
   src.start(t);
@@ -22,15 +22,50 @@ function voice(ctx: AudioContext, bank: Bank, midi: number, t: number, dur: numb
 export interface PlayNote { id: number; midi: number; staff: number; x: number; dur: number; tied: boolean }
 export interface PlayRest { staff: number; x: number; dur: number }
 /** dur y t en semicorcheas (1 negra = 4); `notes[].len` es lo que suena (más si está ligada); t = instante de inicio */
-export interface Slot { ids: number[]; notes: { midi: number; len: number }[]; dur: number; staff: number; x: number; t: number }
+export interface Slot { ids: number[]; notes: { midi: number; len: number }[]; dur: number; staff: number; x: number; t: number; voice?: number }
 
 export interface VoiceOpts {
   /** sistema y voz de cada pentagrama (si falta: cada pentagrama es su propio sistema) */
-  sysOf?: (staff: number) => { sys: number; voice: number; bars: number[] } | undefined;
+  sysOf?: (staff: number) => { sys: number; voice: number; bars: number[]; starts?: number[]; ends?: number[]; voltas?: { b0: number; b1: number; n: number }[] } | undefined;
+  /** respetar repeticiones y casillas (por defecto sí) */
+  repeats?: boolean;
   /** voces que suenan (por defecto todas) */
   enabled?: (voice: number) => boolean;
   /** instante inicial (para encadenar páginas) */
   startAt?: number;
+}
+
+interface Seg { t0: number; len: number; slots: Slot[]; start: boolean; end: boolean; volta: number }
+
+/**
+ * Orden de lectura con repeticiones: |: ... :| se toca dos veces; las casillas 1 y 2 se tocan solo en su pasada;
+ * un :| sin |: previo vuelve al principio. Devuelve los instantes (copias con el tiempo nuevo) ordenados.
+ */
+export function expandRepeats(segs: Seg[], startAt: number): Slot[] {
+  const out: Slot[] = [];
+  let cursor = startAt;
+  let repStart = 0;
+  let pass = 1;
+  const done = new Set<number>();
+  let jumped = -1;
+  let guard = 0;
+  for (let i = 0; i < segs.length && guard++ < 5000; i++) {
+    const sg = segs[i];
+    if (sg.start && jumped !== i) { repStart = i; pass = 1; }
+    jumped = -1;
+    if (sg.volta && sg.volta !== pass && !(sg.volta > 2 && pass >= 2)) continue;
+    for (const s of sg.slots) out.push({ ...s, t: cursor + (s.t - sg.t0) });
+    cursor += sg.len;
+    if (sg.end && !done.has(i)) {
+      done.add(i);
+      i = repStart - 1;
+      jumped = repStart;
+      pass = 2;
+    } else if (sg.end) {
+      pass = 1;
+    }
+  }
+  return out.sort((a, b) => a.t - b.t || a.staff - b.staff || a.x - b.x);
 }
 
 /** Final (en semicorcheas) de una lista de instantes. */
@@ -92,21 +127,24 @@ export function buildSlots(notes: PlayNote[], rests: PlayRest[], sp: (staff: num
   // tiempos: por pentagrama desde 0; por sistema todos juntos
   const enabled = opts.enabled ?? (() => true);
   const info = (st: number) => opts.sysOf?.(st) ?? { sys: -1 - st, voice: 0, bars: [] as number[] };
-  const bySys = new Map<number, { bars: number[]; staves: Map<number, Slot[]> }>();
+  const bySys = new Map<number, { bars: number[]; staves: Map<number, Slot[]>; inf: ReturnType<typeof info> }>();
   const order: number[] = [];
   for (const s of slots) {
-    const { sys, voice, bars } = info(s.staff);
+    const inf = info(s.staff);
+    const { sys, voice, bars } = inf;
+    s.voice = voice;
     if (!enabled(voice)) continue;
-    if (!bySys.has(sys)) { bySys.set(sys, { bars, staves: new Map() }); order.push(sys); }
+    if (!bySys.has(sys)) { bySys.set(sys, { bars, staves: new Map(), inf }); order.push(sys); }
     const m = bySys.get(sys)!.staves;
     if (!m.has(s.staff)) m.set(s.staff, []);
     m.get(s.staff)!.push(s);
   }
   const out: Slot[] = [];
+  const segs: Seg[] = [];
   let t0 = opts.startAt ?? 0;
   for (const sys of order) {
     // los compases de todas las voces del sistema se alinean por barra: un error en un compás no desplaza el resto
-    const { bars, staves } = bySys.get(sys)!;
+    const { bars, staves, inf } = bySys.get(sys)!;
     const perBar = new Map<number, Slot[][]>();
     staves.forEach((list) => {
       const mine = new Map<number, Slot[]>();
@@ -119,15 +157,45 @@ export function buildSlots(notes: PlayNote[], rests: PlayRest[], sp: (staff: num
     });
     for (const b of [...perBar.keys()].sort((x, y) => x - y)) {
       let len = 0;
+      const mine: Slot[] = [];
       for (const l of perBar.get(b)!) {
         let acc = 0;
-        for (const s of l) { s.t = t0 + acc; acc += s.dur; out.push(s); }
+        for (const s of l) { s.t = t0 + acc; acc += s.dur; out.push(s); mine.push(s); }
         len = Math.max(len, acc);
       }
+      segs.push({ t0, len, slots: mine, start: !!inf.starts?.includes(b), end: !!inf.ends?.includes(b), volta: inf.voltas?.find((v) => b >= v.b0 && b <= v.b1)?.n ?? 0 });
       t0 += len;
     }
   }
-  return out.sort((a, b) => a.t - b.t || a.staff - b.staff || a.x - b.x);
+  const sorted = out.sort((a, b) => a.t - b.t || a.staff - b.staff || a.x - b.x);
+  if (opts.repeats === false || !segs.some((s) => s.start || s.end || s.volta)) return sorted;
+  return expandRepeats(segs, opts.startAt ?? 0);
+}
+
+export interface PlayOpts {
+  /** volumen por voz (0..1.5) */
+  vol?: number[];
+  /** instrumento por voz (si falta, el general) */
+  inst?: (Instrument | "")[];
+  metronome?: boolean;
+  /** compases de cuenta atrás antes de empezar (0 = ninguno) */
+  countIn?: number;
+  /** semicorcheas por pulso y pulsos por compás */
+  beat?: number;
+  beats?: number;
+}
+
+export function click(ctx: AudioContext, t: number, accent: boolean) {
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.frequency.value = accent ? 1500 : 1000;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(accent ? 0.5 : 0.3, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+  o.connect(g);
+  g.connect(ctx.destination);
+  o.start(t);
+  o.stop(t + 0.07);
 }
 
 export class Player {
@@ -165,13 +233,15 @@ export class Player {
   }
 
   /** Reproduce desde el instante `from`. Devuelve false si no hay nada que sonar o el instrumento no está cargado. */
-  play(slots: Slot[], from: number, bpm: number, onNote: (ids: number[] | null) => void, onEnd: () => void): boolean {
+  play(slots: Slot[], from: number, bpm: number, onNote: (ids: number[] | null) => void, onEnd: () => void, o: PlayOpts = {}): boolean {
     const bank = getBank(this.instrument);
     if (!slots.length || !bank) return false;
     this.stop();
     const ctx = this.ensure();
     const unit = 60 / bpm / 4; // segundos por semicorchea (bpm = negras por minuto)
-    const t0 = ctx.currentTime + 0.08;
+    const beat = o.beat ?? 4, beats = o.beats ?? 4;
+    const lead = (o.countIn ?? 0) * beats * beat * unit;
+    const t0 = ctx.currentTime + 0.08 + lead;
     this.playing = true;
     const start = Math.min(Math.max(0, from), slots.length - 1);
     const base = slots[start].t;
@@ -181,7 +251,10 @@ export class Player {
     let endT = 0;
     for (let i = start; i < slots.length; i++) {
       const t = t0 + (slots[i].t - base) * unit;
-      slots[i].notes.forEach((q) => { const l = q.len * unit; voice(ctx, bank, q.midi, t, Math.max(0.05, Math.min(l * 0.95, l - 0.03))); });
+      const vi = slots[i].voice ?? 0;
+      const vol = o.vol?.[vi] ?? 1;
+      const vb = (o.inst?.[vi] ? getBank(o.inst[vi] as Instrument) : null) ?? bank;
+      if (vol > 0) slots[i].notes.forEach((q) => { const l = q.len * unit; voice(ctx, vb, q.midi, t, Math.max(0.05, Math.min(l * 0.95, l - 0.03)), vol); });
       endT = Math.max(endT, slots[i].t + slots[i].dur - base);
     }
     const byT = new Map<number, number[]>();
@@ -194,6 +267,8 @@ export class Player {
       this.timers.push(window.setTimeout(() => onNote(ids), Math.max(0, (t - ctx.currentTime) * 1000)));
     });
     const totalSec = endT * unit;
+    if (o.countIn) for (let k = 0; k < o.countIn * beats; k++) click(ctx, t0 - lead + k * beat * unit, k % beats === 0);
+    if (o.metronome) for (let k = 0; k * beat < endT; k++) click(ctx, t0 + k * beat * unit, k % beats === 0);
     this.timers.push(
       window.setTimeout(() => {
         this.playing = false;

@@ -2,17 +2,30 @@
 import type { NoteState } from "./types";
 import type { Slot } from "./player";
 
-/** Duración en semicorcheas: redonda 16, blanca 8, negra 4, corchea 2, semicorchea 1; el puntillo suma la mitad. */
+/** Cifras de grupo especial que se reconocen: 3 (tresillo), 5 (quintillo), 6 (seisillo) y 7 (septillo). */
+export const TUPLETS = [3, 5, 6, 7] as const;
+/** Notas reales / notas normales: 3:2, 5:4, 6:4, 7:4. */
+export function tupRatio(t: number): { actual: number; normal: number } {
+  if (t === 3) return { actual: 3, normal: 2 };
+  if (t === 5) return { actual: 5, normal: 4 };
+  if (t === 6) return { actual: 6, normal: 4 };
+  if (t === 7) return { actual: 7, normal: 4 };
+  return { actual: 1, normal: 1 };
+}
+const tupFactor = (t: number) => { const q = tupRatio(t); return q.normal / q.actual; };
+const dotFactor = (d: number) => (d >= 2 ? 1.75 : d === 1 ? 1.5 : 1);
+
+/** Duración en semicorcheas: redonda 16, blanca 8, negra 4, corchea 2, semicorchea 1; el puntillo suma la mitad (el doble, tres cuartos más). */
 export function durOf(n: Pick<NoteState, "hollow" | "stem" | "beams" | "dots" | "tuplet">): number {
   let base: number;
   if (n.hollow) base = n.stem ? 8 : 16;
   else base = [4, 2, 1, 1][Math.min(Math.max(n.beams, 0), 3)];
-  return (n.dots ? base * 1.5 : base) * (n.tuplet ? 2 / 3 : 1);
+  return base * dotFactor(n.dots) * tupFactor(n.tuplet);
 }
 
 const REST_BASE: Record<string, number> = { whole: 16, half: 8, quarter: 4, eighth: 2, sixteenth: 1 };
 export function restDur(r: { kind: string; dots: number; tuplet: number }): number {
-  return REST_BASE[r.kind] * (r.dots ? 1.5 : 1) * (r.tuplet ? 2 / 3 : 1);
+  return REST_BASE[r.kind] * dotFactor(r.dots) * tupFactor(r.tuplet);
 }
 
 export type DurKind = "whole" | "half" | "quarter" | "eighth" | "sixteenth";

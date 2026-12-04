@@ -1,5 +1,5 @@
 // Exportación a MusicXML (score-partwise 3.1): una parte, un compás por cada compás de la partitura.
-import { METERS, durOf, kindOf, restDur, type MeterId } from "./rhythm";
+import { METERS, durOf, kindOf, restDur, tupRatio, type MeterId } from "./rhythm";
 import type { Resolved } from "./names";
 import type { NoteState, Rest, Staff } from "./types";
 import { groupSystems } from "./systems";
@@ -15,6 +15,8 @@ export interface XmlPage {
 const TYPE: Record<string, string> = { whole: "whole", half: "half", quarter: "quarter", eighth: "eighth", sixteenth: "16th" };
 const STEP = ["C", "D", "E", "F", "G", "A", "B"];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const dotsXml = (d: number) => (d >= 2 ? "<dot/><dot/>" : d === 1 ? "<dot/>" : "");
+const tupXml = (t: number) => { if (!t) return ""; const q = tupRatio(t); return `<time-modification><actual-notes>${q.actual}</actual-notes><normal-notes>${q.normal}</normal-notes></time-modification>`; };
 const DIV = 12; // divisiones por negra (1 semicorchea = 3)
 
 interface Item {
@@ -110,7 +112,7 @@ export function buildMusicXml(pages: XmlPage[], title: string, bpm: number, mete
           for (const it of items) {
             const ticks = Math.max(1, Math.round(it.dur * (DIV / 4)));
             if (it.rest) {
-              out += `<note><rest/><duration>${ticks}</duration><type>${TYPE[it.rest.kind]}</type>${it.rest.dots ? "<dot/>" : ""}${it.rest.tuplet ? "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>" : ""}</note>\n`;
+              out += `<note><rest/><duration>${ticks}</duration><type>${TYPE[it.rest.kind]}</type>${dotsXml(it.rest.dots)}${tupXml(it.rest.tuplet)}</note>\n`;
               continue;
             }
             const nextPending = new Set<number>();
@@ -121,7 +123,7 @@ export function buildMusicXml(pages: XmlPage[], title: string, bpm: number, mete
               out += `<note>${k > 0 ? "<chord/>" : ""}<pitch><step>${STEP[r.letter]}</step>${r.alter ? `<alter>${r.alter}</alter>` : ""}<octave>${r.octave}</octave></pitch><duration>${ticks}</duration>`;
               if (stop) out += `<tie type="stop"/>`;
               if (n.tied) out += `<tie type="start"/>`;
-              out += `<type>${TYPE[kind]}</type>${n.dots ? "<dot/>" : ""}${n.tuplet ? "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>" : ""}`;
+              out += `<type>${TYPE[kind]}</type>${dotsXml(n.dots)}${tupXml(n.tuplet)}`;
               if (stop || n.tied) out += `<notations>${stop ? `<tied type="stop"/>` : ""}${n.tied ? `<tied type="start"/>` : ""}</notations>`;
               out += `</note>\n`;
             });

@@ -3,6 +3,20 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 1.6.0
+- Nuevo: repeticiones (|: :|) y casillas 1.ª/2.ª: se detectan y se tocan en el orden correcto (también en MIDI y audio).
+- Nuevo: selección múltiple (Mayús/Ctrl+clic y rectángulo), «Seleccionar iguales» y propuestas de «Arreglar compás» desde el aviso ámbar.
+- Nuevo: silencios editables (duración, puntillo, grupo, borrar y añadir con la tecla R).
+- Nuevo: doble puntillo y grupos de 3, 5, 6 y 7 notas (reconocimiento, reproducción, MIDI y MusicXML).
+- Nuevo: mezclador por voz (solo, volumen, instrumento propio), metrónomo y cuenta atrás de un compás.
+- Nuevo: exportar audio WAV y MP3.
+- Nuevo: archivos de proyecto `.nlproj` (guardar y abrir con todas las correcciones) y exportar varios PDF de una vez.
+- Nuevo: color y tamaño distintos por voz en el PDF exportado.
+- Nuevo: manual y ayuda en inglés (`manual.en.html`), según el idioma de la aplicación.
+- Mejora del detector (probado con un banco de 30 partituras generadas con solución conocida, `tools/bench`): cabezas huecas pegadas a una línea, anillo de cabezas finas y cifras de grupo falsas (clave de octava, cabezas huecas).
+- Un compás distinto del vecino (cambio de compás de un solo compás) sigue avisándose en ámbar; varios compases seguidos con la misma suma se aceptan.
+- Las ligaduras de expresión no se interpretan (no cambian el sonido).
+
 ## 1.5.1
 - Corrección: al reproducir varias voces, en pantalla solo se marcaban las notas de la voz de abajo. Ahora se marcan las de todas las voces que suenan (el sonido ya era correcto).
 

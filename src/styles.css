@@ -142,7 +142,8 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border: 1px soli
 .seg.five{display:grid;grid-template-columns:repeat(5,1fr)}
 .seg.five button{font-size:18px;padding:4px 0}
 
-.rest-mark{fill:rgba(34,160,80,.10);stroke:rgba(34,160,80,.8);stroke-width:1.5;pointer-events:none}
+.rest-mark{fill:rgba(34,160,80,.10);stroke:rgba(34,160,80,.8);stroke-width:1.5;pointer-events:all}
+.rest-mark.sel{fill:rgba(34,160,80,.35);stroke-width:3}
 
 .voices { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 4px; }
 .voices .chk { display: flex; align-items: center; gap: 6px; cursor: pointer; }
@@ -203,3 +204,7 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border: 1px soli
 
 .hit.now { fill: rgba(31, 79, 184, .30); stroke: var(--accent); stroke-width: 3; }
 .hit.sel.now { fill: rgba(214, 51, 108, .30); stroke: #d6336c; }
+.boxsel{fill:rgba(37,99,235,.12);stroke:#2563eb;stroke-width:2;stroke-dasharray:8 5;pointer-events:none}
+.fixes{display:flex;flex-direction:column;gap:6px}
+.mixrow{display:flex;align-items:center;gap:6px;margin:4px 0}.mixrow input[type=range]{flex:1;min-width:0}.mixname{width:44px;font-size:12px}.mixrow select{max-width:92px;font-size:12px}.chk{display:flex;gap:6px;align-items:center;font-size:13px;margin:4px 0}
+.mixcard{margin:6px 0}.mixrow select{flex:1;min-width:0;max-width:none}.vol{width:100%;margin:2px 0}

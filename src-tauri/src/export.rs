@@ -15,6 +15,12 @@ pub struct Label {
     pub text: String,
     /// "b" bemol, "n" becuadro, "#" sostenido.
     pub acc: Option<String>,
+    /// color propio (por voz); si falta, el general
+    #[serde(default)]
+    pub color: Option<[f32; 3]>,
+    /// factor de tamaño propio (por voz)
+    #[serde(default)]
+    pub size: Option<f32>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -134,12 +140,15 @@ fn acc_ops(kind: &str, ox: f32, oy: f32, fs: f32) -> String {
 
 fn build_content(pg: &PageLabels, color: [f32; 3]) -> Vec<u8> {
     let k = 72.0 / pg.dpi;
-    let fs = pg.font_px * k;
+    let fs0 = pg.font_px * k;
     let mut s = String::new();
     // Se cierra el estado gráfico abierto por el flujo "q" inicial y se parte de la CTM por defecto.
     s.push_str("Q\nq\n");
     s.push_str(&format!("{:.3} {:.3} {:.3} rg\n{:.3} {:.3} {:.3} RG\n1 J 1 j\n", color[0], color[1], color[2], color[0], color[1], color[2]));
     for l in &pg.labels {
+        let fs = fs0 * l.size.unwrap_or(1.0);
+        let c = l.color.unwrap_or(color);
+        s.push_str(&format!("{:.3} {:.3} {:.3} rg\n{:.3} {:.3} {:.3} RG\n", c[0], c[1], c[2], c[0], c[1], c[2]));
         let x = pg.view[0] + l.x * k;
         let y = pg.view[3] - l.y * k;
         let tw = text_width(&l.text, fs);

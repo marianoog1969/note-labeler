@@ -1,0 +1,260 @@
+
+<div class="layout">
+<nav aria-label="Índice">
+  <div class="logo">♪ Note Labeler</div>
+  <div class="ver">Manual de usuario · v<span class="appver">1.5.1</span></div>
+  <div class="search"><input id="q" type="search" placeholder="Buscar en el manual…  ( / )" aria-label="Buscar en el manual" autocomplete="off"><button id="qx" title="Borrar (Esc)" aria-label="Borrar búsqueda">×</button></div>
+  <div class="sinfo" id="qi"></div>
+  <div class="snav" id="qn"><button id="qp">▲ Anterior</button><button id="qnx">Siguiente ▼</button></div>
+  <ol style="margin-top:12px">
+    <li><a href="#que-es">Qué es</a></li>
+    <li><a href="#primeros-pasos">Primeros pasos</a></li>
+    <li><a href="#pantalla">La pantalla</a></li>
+    <li><a href="#ajustes">Ajustes de la partitura</a></li>
+    <li><a href="#corregir">Revisar y corregir</a></li>
+    <li><a href="#paginas">Varias páginas</a></li>
+    <li><a href="#exportar">Exportar el PDF</a></li>
+    <li><a href="#atajos">Atajos de teclado</a></li>
+    <li><a href="#reglas">Cómo se nombran las notas</a></li>
+    <li><a href="#limites">Límites</a></li>
+    <li><a href="#problemas">Problemas frecuentes</a></li>
+    <li><a href="#donar">Apoyar el proyecto</a></li>
+    <li><a href="#sonido">Escuchar y exportar</a></li>
+    <li><a href="#version">Aviso de nueva versión</a></li>
+    <li><a href="#manual-app">Este manual en la aplicación</a></li>
+  </ol>
+</nav>
+<main>
+<header>
+  <h1>Note Labeler</h1>
+  <p class="lead">Escribe el nombre de cada nota (Do, Re, Mi…) debajo de la nota en una partitura en PDF.</p>
+</header>
+
+<section id="que-es">
+<h2>1. Qué es</h2>
+<p>Es una aplicación de escritorio. Abres una partitura en PDF, el programa <strong>detecta las notas</strong> y escribe su nombre debajo de cada una. Tú revisas lo que haga falta y <strong>exportas una copia nueva</strong> del PDF. El archivo original no se modifica.</p>
+<p>Sirve para materiales de aula, clases particulares o cualquier persona que esté aprendiendo a leer música y quiera ver el nombre de las notas sobre la partitura.</p>
+<figure><img src="{{img:old1.jpg}}" alt="Pantalla principal de la aplicación con una partitura y los nombres de las notas"><figcaption>Pantalla principal: partitura en el centro, ajustes a la izquierda y panel de nota a la derecha.</figcaption></figure>
+</section>
+
+<section id="primeros-pasos">
+<h2>2. Primeros pasos</h2>
+<p>Con tres pasos tienes la partitura rotulada:</p>
+<ol class="steps">
+<li><strong>Abre el PDF.</strong> Pulsa <em>Abrir</em>, arrastra el archivo a la ventana o elige uno de la lista de <em>Recientes</em>. La página se analiza sola (unos segundos).</li>
+<li><strong>Elige la armadura</strong> en el panel izquierdo. Es el único dato que el programa no puede adivinar: si la partitura tiene 3 bemoles, elige «3 ♭ · Mi♭ M / Do m».</li>
+<li><strong>Pulsa «Exportar PDF»</strong> y elige dónde guardar la copia. Por defecto se llama igual que el original con <code>_notas</code> al final.</li>
+</ol>
+<figure><img src="{{img:old2.jpg}}" alt="Pantalla de inicio con zona para arrastrar el PDF y archivos recientes"><figcaption>Pantalla de inicio: arrastra aquí el PDF o abre uno de los recientes.</figcaption></figure>
+<div class="warn box"><b>Antes de exportar, echa un vistazo</b>La detección es muy buena pero no infalible. Dedica un minuto a la revisión (apartado 5): es rápido porque puedes saltar directamente de una alteración a otra.</div>
+</section>
+
+<section id="pantalla">
+<h2>3. La pantalla</h2>
+<table>
+<tr><th>Zona</th><th>Qué contiene</th></tr>
+<tr><td><strong>Cabecera</strong></td><td>Nombre del archivo abierto y los botones <strong>Manual</strong>, <strong>Ayuda</strong>, <strong>Abrir</strong>, <strong>MIDI</strong>, <strong>MusicXML</strong> y <strong>Exportar PDF</strong>.</td></tr>
+<tr><td><strong>Panel izquierdo</strong></td><td>Ajustes en secciones plegables: Partitura (armadura y clave), Texto (notación, tamaño y color) y Exportar (compás para el MIDI), y un resumen del documento.</td></tr>
+<tr><td><strong>Centro</strong></td><td>La partitura con los nombres en color. Encima, una barra flotante de herramientas; sobre la partitura, el selector de páginas (si hay más de una); y debajo de todo, el reproductor.</td></tr>
+<tr><td><strong>Panel derecho</strong></td><td>La nota seleccionada (nombre grande y alteración) y la <em>revisión</em> de la página: cuántas notas hay y cuántas tienen alteración.</td></tr>
+</table>
+<h3>Barra flotante de herramientas</h3>
+<table>
+<tr><th>Botón</th><th>Función</th></tr>
+<tr><td>Flecha</td><td><em>Seleccionar</em>: haz clic en una nota para corregirla (modo por defecto).</td></tr>
+<tr><td>+</td><td><em>Añadir nota</em>: haz clic en el pentagrama para añadir una nota que no se haya detectado.</td></tr>
+<tr><td>↶ ↷</td><td>Deshacer y rehacer.</td></tr>
+<tr><td>Lupas</td><td>Alejar y acercar. También con <kbd>Ctrl</kbd> + rueda del ratón.</td></tr>
+<tr><td>Marco</td><td>Ajustar la página al ancho de la ventana.</td></tr>
+</table>
+</section>
+
+<section id="ajustes">
+<h2>4. Ajustes de la partitura</h2>
+<p>Los ajustes se aplican a todo el documento y <strong>se recuerdan</strong> la próxima vez que abras el programa.</p>
+<table>
+<tr><th>Ajuste</th><th>Para qué sirve</th></tr>
+<tr><td><strong>Armadura</strong></td><td>Por defecto es <em>Automática</em>: el programa lee la armadura de cada pentagrama. Si se equivoca, elige una a mano (se aplica a todo el documento). Determina qué notas se muestran como Mi♭, La♭, Si♭, Fa♯…</td></tr>
+<tr><td><strong>Clave</strong></td><td><em>Auto</em> (detecta Sol o Fa en 4.ª en cada pentagrama), <em>Sol</em> o <em>Fa en 4.ª</em>. Cambia el nombre que corresponde a cada altura.</td></tr>
+<tr><td><strong>Mostrar ♭/♯ de la armadura</strong></td><td>Si está activado, las notas afectadas por la armadura llevan el signo (Mi♭). Si lo desactivas, solo se escribe el nombre (Mi) y únicamente verás los signos accidentales.</td></tr>
+<tr><td><strong>Idioma</strong></td><td>El botón <em>EN / ES</em> de la parte superior cambia la interfaz entre inglés y español. Por defecto usa el idioma del sistema.</td></tr>
+<tr><td><strong>Notación</strong></td><td><em>Do Re Mi</em> (latina) o <em>C D E</em> (anglosajona).</td></tr>
+<tr><td><strong>Tamaño</strong></td><td>Entre 70 % y 160 %. Se ve al instante y se aplica también al PDF exportado.</td></tr>
+<tr><td><strong>Color</strong></td><td>
+<span class="swatch" style="background:#1a40bf"></span>azul,
+<span class="swatch" style="background:#111"></span>negro,
+<span class="swatch" style="background:#c0262d"></span>rojo o
+<span class="swatch" style="background:#1b7f3b"></span>verde. El azul se distingue bien de la partitura impresa en negro.</td></tr>
+</table>
+<div class="note box"><b>Si el texto queda muy apretado</b>Baja el tamaño: en pasajes de notas muy seguidas los nombres se pueden tocar. Con la notación <em>C D E</em> el texto es más corto.</div>
+</section>
+
+<section id="corregir">
+<h2>5. Revisar y corregir</h2>
+<h3>Qué detecta el programa solo</h3>
+<ul>
+<li>Los pentagramas y todas las notas con plica.</li>
+<li>Las barras de compás.</li>
+<li>Los signos de alteración (<strong>♭ ♮ ♯</strong>) escritos delante de una nota. Esas notas se marcan con un <strong>círculo naranja</strong>.</li>
+</ul>
+<h3>Revisión rápida</h3>
+<ol class="steps">
+<li>Pulsa <kbd>↓</kbd>: se selecciona la primera nota con alteración. La vista se desplaza hasta ella.</li>
+<li>Comprueba que el signo que ves en la partitura coincide con el nombre del panel derecho (por ejemplo, «Si♮»).</li>
+<li>Si es correcto, pulsa <kbd>↓</kbd> para pasar a la siguiente. Si no, corrígela (abajo).</li>
+</ol>
+<figure><img src="{{img:old3.jpg}}" alt="Nota seleccionada Si becuadro con el panel de revisión"><figcaption>Nota seleccionada (rosa) y alteraciones detectadas (círculos naranjas). A la derecha, el panel de la nota y la revisión de la página.</figcaption></figure>
+<h3>Corregir una nota</h3>
+<p>Haz clic en la nota <em>o en su nombre</em>. En el panel derecho elige la alteración:</p>
+<table>
+<tr><th>Botón</th><th>Tecla</th><th>Efecto</th></tr>
+<tr><td><strong>Auto</strong></td><td><kbd>A</kbd></td><td>Sin marca propia: usa la armadura y lo que venga arrastrado en el compás.</td></tr>
+<tr><td><strong>♭</strong></td><td><kbd>B</kbd></td><td>Bemol.</td></tr>
+<tr><td><strong>♮</strong></td><td><kbd>N</kbd></td><td>Becuadro.</td></tr>
+<tr><td><strong>♯</strong></td><td><kbd>S</kbd></td><td>Sostenido.</td></tr>
+</table>
+<p>Una alteración marcada se <strong>arrastra hasta la siguiente barra de compás</strong> a las notas de la misma altura, igual que en una partitura. Así solo hace falta marcar la primera.</p>
+<h3>Cambiar la altura de una nota</h3>
+<p>Si el programa colocó una nota en una línea o espacio equivocado, selecciónala y usa los botones <strong>▲ ▼</strong> de <em>Altura</em> en el panel derecho, o <kbd>Mayús</kbd>+<kbd>↑</kbd> / <kbd>Mayús</kbd>+<kbd>↓</kbd>. Cada pulsación sube o baja un grado y el nombre se actualiza solo.</p>
+<h3>Añadir o eliminar notas</h3>
+<ul>
+<li><strong>Añadir:</strong> pulsa <kbd>+</kbd> (o el botón +), haz clic en la altura del pentagrama donde está la nota y vuelve a <kbd>V</kbd> (seleccionar). Útil para notas sin plica (redondas) que no se detectan solas.</li>
+<li><strong>Eliminar:</strong> selecciona la nota y pulsa <kbd>Supr</kbd> o el botón <em>Eliminar nota</em>.</li>
+</ul>
+<h3>Deshacer</h3>
+<p><kbd>Ctrl</kbd>+<kbd>Z</kbd> deshace (hasta 100 cambios) y <kbd>Ctrl</kbd>+<kbd>Y</kbd> rehace. También hay botones en la barra flotante.</p>
+</section>
+
+<section id="paginas">
+<h2>6. Varias páginas</h2>
+<p>Si el PDF tiene más de una página aparece un selector en la parte inferior del centro. Úsalo con las flechas, escribiendo el número de página, o con <kbd>Re Pág</kbd> / <kbd>Av Pág</kbd>.</p>
+<ul>
+<li>Cada página se analiza <strong>la primera vez que la visitas</strong>.</li>
+<li>Tus correcciones <strong>se conservan</strong> al ir y volver entre páginas.</li>
+<li>Al exportar, las páginas que no hayas abierto se analizan en ese momento, <strong>sin revisión</strong>. Si quieres revisarlas, visítalas antes.</li>
+<li>La armadura, la clave y la notación son <strong>comunes a todo el documento</strong>.</li>
+</ul>
+</section>
+
+<section id="exportar">
+<h2>7. Exportar el PDF</h2>
+<ol class="steps">
+<li>Pulsa <strong>Exportar PDF</strong> (arriba a la derecha).</li>
+<li>Elige carpeta y nombre del archivo nuevo.</li>
+<li>Aparece un aviso verde cuando termina: «PDF guardado».</li>
+</ol>
+<figure><img src="{{img:old4.jpg}}" alt="Aviso de PDF guardado tras exportar"><figcaption>Aviso al terminar la exportación.</figcaption></figure>
+<p>El PDF resultante es el original con los nombres añadidos encima. Los nombres son texto del PDF y las alteraciones se dibujan como trazos vectoriales, así que se ven nítidos a cualquier zoom y al imprimir. No se pierde calidad en la partitura.</p>
+</section>
+
+<section id="atajos">
+<h2>8. Atajos de teclado</h2>
+<p>Pulsa <kbd>?</kbd> dentro del programa para ver esta lista.</p>
+<figure><img src="{{img:old5.jpg}}" alt="Ventana de atajos de teclado"><figcaption>Ventana de ayuda con los atajos.</figcaption></figure>
+<table>
+<tr><th>Teclas</th><th>Acción</th></tr>
+<tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Nota anterior / siguiente</td></tr>
+<tr><td><kbd>Espacio</kbd></td><td>Reproducir / parar</td></tr>
+<tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Alteración anterior / siguiente</td></tr>
+<tr><td><kbd>Mayús</kbd>+<kbd>↑</kbd> <kbd>↓</kbd></td><td>Subir / bajar la altura de la nota seleccionada</td></tr>
+<tr><td><kbd>B</kbd> <kbd>N</kbd> <kbd>S</kbd></td><td>Bemol, becuadro, sostenido</td></tr>
+<tr><td><kbd>A</kbd></td><td>Alteración automática</td></tr>
+<tr><td><kbd>Supr</kbd></td><td>Eliminar la nota seleccionada</td></tr>
+<tr><td><kbd>+</kbd> / <kbd>V</kbd></td><td>Modo añadir nota / modo seleccionar</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Deshacer / rehacer</td></tr>
+<tr><td><kbd>Ctrl</kbd> + rueda</td><td>Zoom</td></tr>
+<tr><td><kbd>Re Pág</kbd> <kbd>Av Pág</kbd></td><td>Cambiar de página</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Deseleccionar y volver al modo seleccionar</td></tr>
+<tr><td><kbd>?</kbd></td><td>Mostrar / ocultar la ayuda</td></tr>
+</table>
+</section>
+
+<section id="reglas">
+<h2>9. Cómo se nombran las notas</h2>
+<table>
+<tr><th>Situación</th><th>Qué hace el programa</th></tr>
+<tr><td>Nota afectada por la armadura</td><td>Escribe el nombre con su signo (<span class="sample">Mi♭</span>), si <em>Mostrar ♭/♯ de la armadura</em> está activado.</td></tr>
+<tr><td>Nota con becuadro o sostenido delante</td><td>Escribe <span class="sample">Si♮</span>, <span class="sample">Fa♯</span>… y repite el signo en las notas de la misma altura hasta la siguiente barra de compás.</td></tr>
+<tr><td>Notas ligadas</td><td>Las dos notas llevan nombre.</td></tr>
+<tr><td>Acordes y dos voces en la misma columna</td><td>Los nombres se apilan hacia abajo: primero la nota más aguda.</td></tr>
+<tr><td>Pentagramas dobles (piano, dos voces)</td><td>Cada pentagrama lleva sus nombres debajo.</td></tr>
+</table>
+</section>
+
+<section id="limites">
+<h2>10. Límites</h2>
+<ul>
+<li>La clave (Sol y Fa en 4.ª) y la armadura se detectan al principio de cada pentagrama. Las claves de Do y los cambios de clave o armadura a mitad de un pentagrama no se reconocen; en ese caso elige el ajuste a mano.</li>
+<li>Las <strong>notas huecas</strong> (blancas y redondas) se detectan, pero con menos fiabilidad que las negras, sobre todo sobre líneas adicionales o junto a alteraciones. Revisa siempre las páginas y añade a mano lo que falte con el modo <em>Añadir nota</em>.</li>
+<li>Funciona mejor con <strong>PDF «limpios»</strong> exportados desde un editor de partituras (Finale, MuseScore, Sibelius…). Los escaneos torcidos o de baja calidad pueden dar resultados pobres.</li>
+<li>Las páginas <strong>rotadas</strong> no están soportadas.</li>
+<li>Los becuadros y sostenidos están comprobados con partituras reales. Los <strong>bemoles accidentales</strong> aún no se han probado tanto: revisa estos con especial atención.</li>
+<li>No reconoce ritmos ni escribe música: solo rotula la partitura que ya existe.</li>
+</ul>
+</section>
+
+<section id="problemas">
+<h2>11. Problemas frecuentes</h2>
+<h3>Hay notas sin nombre</h3>
+<p>Probablemente no se detectaron (por ejemplo, una redonda). Usa <kbd>+</kbd> y haz clic en el pentagrama.</p>
+<h3>Una nota tiene la alteración equivocada</h3>
+<p>Selecciónala y pulsa <kbd>B</kbd>, <kbd>N</kbd>, <kbd>S</kbd> o <kbd>A</kbd> (automático).</p>
+<h3>Todos los nombres con bemol están mal</h3>
+<p>Comprueba la <em>armadura</em> del panel izquierdo: no coincide con la de la partitura.</p>
+<h3>Los nombres no corresponden a las notas</h3>
+<p>Comprueba la <em>clave</em> (Sol / Fa en 4.ª).</p>
+<h3>Los nombres se tocan entre sí</h3>
+<p>Reduce el <em>tamaño</em> del texto o usa la notación <em>C D E</em>.</p>
+<h3>Sale «La página N está rotada»</h3>
+<p>Gira la página con otra herramienta de PDF antes de abrirla aquí.</p>
+<h3>El archivo no se puede abrir</h3>
+<p>Comprueba que es un PDF válido y que no está protegido con contraseña. Si estaba en <em>Recientes</em> y lo moviste de sitio, la entrada se elimina sola al fallar.</p>
+<h3>Tengo otra duda sobre un detalle</h3>
+<p>Pulsa <kbd>?</kbd> en el programa para recordar los atajos.</p>
+</section>
+
+<section id="donar">
+<h2>12. Apoyar el proyecto</h2>
+<p>Note Labeler es gratuito. Si te resulta útil, el botón <b>Donar</b> de la parte superior abre una ventana con un enlace de donación voluntaria por PayPal para el creador. No es obligatorio y el programa funciona igual sin donar.</p>
+</section>
+
+<section id="sonido">
+<h2>13. Escuchar y exportar</h2>
+<p>El botón <strong>▶</strong> de la barra del reproductor (o <kbd>Espacio</kbd>) reproduce las notas de la página <strong>desde la nota seleccionada</strong>, o desde el principio si no hay ninguna. Mientras suena, la nota que se toca se va seleccionando. Vuelve a pulsarlo para parar.</p>
+<p>Abajo, en la <strong>barra del reproductor</strong>, tienes todo lo de la reproducción: ▶/■, el botón de <strong>bucle</strong> (<kbd>L</kbd>), la <strong>barra de progreso</strong> (pulsa o arrastra para saltar a otro punto), las casillas de <strong>voz</strong>, el <strong>tempo</strong> en negras por minuto y el <strong>instrumento</strong> (<em>Piano, Saxo, Clarinete, Gaita gallega</em>). El compás para el MIDI está en el panel izquierdo, sección <strong>Exportar</strong>.</p>
+<figure><img src="{{img:old6.jpg}}" alt="Barra del reproductor con progreso, bucle, voces, tempo e instrumento"><figcaption>Reproductor inferior: ▶, bucle, progreso, voces, tempo e instrumento.</figcaption></figure>
+<h3>Varias voces (sistemas de 2 o más pentagramas)</h3>
+<p>Cuando varios pentagramas están unidos por la barra de compás (por ejemplo, dos gaitas), el programa los trata como un <strong>sistema</strong>: todos los pentagramas de un sistema suenan <strong>a la vez</strong>, y el siguiente sistema empieza cuando acaba el anterior. El pentagrama de arriba es la <strong>Voz 1</strong>, el de abajo la <strong>Voz 2</strong>, y así sucesivamente.</p>
+<p>En la barra del reproductor marcas qué <strong>voces</strong> se oyen: una sola, varias o todas. Esa elección vale también para el <strong>MIDI</strong> (solo suenan las voces marcadas) y para el <strong>MusicXML</strong> (una parte por voz marcada). Mientras suena, se marcan las notas de <strong>todas</strong> las voces que se están tocando en ese instante. Las voces de un sistema se alinean compás a compás, así que un error de duración en un compás no desplaza el resto de la línea.</p>
+<h3>Avisos de compases</h3>
+<figure><img src="{{img:old7.jpg}}" alt="Compases marcados en ámbar con el panel de avisos"><figcaption>Compases que no suman bien, marcados en ámbar (aquí, las casillas 1 y 2 del ejemplo).</figcaption></figure>
+
+<p>Los compases cuya suma de duraciones no cuadra con el compás se marcan en <strong>ámbar</strong> sobre la partitura, y el panel derecho muestra cuántos hay. Los botones <strong>Anterior / Siguiente</strong> (o las teclas <kbd>,</kbd> y <kbd>.</kbd>) te llevan de uno a otro. Normalmente es una nota con la duración mal leída. El primer y el último compás de cada línea pueden ser incompletos (anacrusis, repeticiones) y no se avisan.</p>
+<h3>Duración de las notas</h3>
+<p>El programa lee la duración de cada nota: cabeza hueca o rellena, plica, barras o corchetes y puntillos. Si una nota está mal, selecciónala y cámbiala en <strong>Duración</strong> (redonda, blanca, negra, corchea, semicorchea) y con el botón <strong>Puntillo</strong>.</p>
+<h3>Silencios, ligaduras y tresillos</h3>
+<ul>
+<li><strong>Silencios:</strong> se detectan y se marcan con un recuadro verde. Cuentan en el tiempo al reproducir y exportar.</li>
+<li><strong>Ligaduras:</strong> si dos notas de la misma altura están unidas por un arco, la segunda no se vuelve a tocar y alarga a la primera. Puedes activarlo o quitarlo con el botón <strong>Ligada</strong> de la nota.</li>
+<li><strong>Tresillos:</strong> se reconocen por la cifra «3» sobre o bajo el grupo: sus tres notas duran dos tercios. Se corrigen con el botón <strong>Tresillo</strong>.</li>
+</ul>
+<h3>Exportar MIDI y MusicXML</h3>
+<p>El botón <strong>MIDI</strong> guarda un archivo <code>.mid</code> con el instrumento, el tempo y el compás elegidos (si el compás está en <em>Auto</em>, se deduce de la partitura).</p>
+<p>El botón <strong>MusicXML</strong> guarda un archivo <code>.musicxml</code> que abren MuseScore, Finale, Sibelius y otros programas, con compases, silencios, ligaduras, tresillos, armadura y clave.</p>
+<div class="warn box"><b>Límites</b>La lectura del ritmo no es perfecta: en las partituras de prueba, alrededor del 97 % de los compases suman exactamente (los demás se marcan en ámbar como avisos). Fallan sobre todo las barras complejas con semicorcheas mezcladas con corcheas. No se detectan silencios dentro de un tresillo con corchete, ni dobles puntillos, ni cambios de compás. Los pentagramas unidos suenan a la vez; los sistemas, uno detrás de otro, y no se interpretan los signos de repetición ni las casillas 1 y 2. No se transpone para el saxo. Conviene revisar y corregir las duraciones dudosas.</div>
+<p>Sonidos: FluidR3_GM (licencia CC BY 3.0).</p>
+</section>
+
+<section id="version">
+<h2>14. Aviso de nueva versión</h2>
+<p>Al arrancar, el programa consulta en GitHub si hay una versión más reciente. Si la hay, aparece un aviso arriba con el botón <strong>Descargar</strong>, que abre la página de la versión. Si no hay conexión a internet no pasa nada y no se muestra ningún aviso.</p>
+</section>
+
+<section id="manual-app">
+<h2>15. Este manual dentro de la aplicación</h2>
+<p>El botón <strong>Manual</strong> de la cabecera abre este mismo documento sin salir del programa, siempre de la versión que tienes instalada. También se puede abrir con el navegador desde <code>public/manual.html</code> del código fuente.</p>
+</section>
+
+<footer>Note Labeler · Manual de usuario · versión <span class="appver">1.5.1</span></footer>
+</main>
+</div>

@@ -7,11 +7,25 @@ export const pickPdf = async (): Promise<string | null> => {
   return typeof r === "string" ? r : null;
 };
 
+export const pickPdfs = async (): Promise<string[]> => {
+  const r = await open({ multiple: true, filters: [{ name: "PDF", extensions: ["pdf"] }] });
+  return Array.isArray(r) ? r : typeof r === "string" ? [r] : [];
+};
+
+export const pickProjectPath = async (defaultPath: string, saving: boolean): Promise<string | null> => {
+  if (saving) return save({ defaultPath, filters: [{ name: "Note Labeler", extensions: ["nlproj"] }] });
+  const r = await open({ multiple: false, filters: [{ name: "Note Labeler", extensions: ["nlproj"] }] });
+  return typeof r === "string" ? r : null;
+};
+
 export const pickSavePath = (defaultPath: string): Promise<string | null> =>
   save({ defaultPath, filters: [{ name: "PDF", extensions: ["pdf"] }] });
 
 export const pickMidiPath = (defaultPath: string): Promise<string | null> =>
   save({ defaultPath, filters: [{ name: "MIDI", extensions: ["mid"] }] });
+
+export const pickAudioPath = (defaultPath: string, mp3: boolean): Promise<string | null> =>
+  save({ defaultPath, filters: [mp3 ? { name: "MP3", extensions: ["mp3"] } : { name: "WAV", extensions: ["wav"] }] });
 
 export const pickXmlPath = (defaultPath: string): Promise<string | null> =>
   save({ defaultPath, filters: [{ name: "MusicXML", extensions: ["musicxml", "xml"] }] });
