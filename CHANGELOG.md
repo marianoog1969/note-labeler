@@ -3,6 +3,11 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 1.9.0
+- Detector: las barras de corcheas y semicorcheas se cuentan sin las líneas del pentagrama. Cuando una barra caía sobre una línea, una corchea se leía como semicorchea.
+- Detector: silencios de negra y de redonda/blanca de otros programas (LilyPond) que no se reconocían. Los bemoles de la armadura no se confunden con silencios.
+- Nuevo banco de pruebas con 34 particellas reales del Mutopia Project (`tools/bench/bench_mutopia.py`): compases que cuadran del 68,1 % al 76,7 %. Banco de verovio: altura y duración correctas del 88,7 % al 94,8 %. abcm2ps: duraciones del 84,3 % al 88,7 %. Las partituras de Finale de prueba no cambian.
+
 ## 1.8.0
 - Detector: las armaduras con varios sostenidos ya no se leen como notas (el cuadrado central del sostenido parecía una blanca y los sostenidos pegados no se reconocían como armadura).
 - Detector: la cabecera (clave y armadura) se mide bien aunque haya restos de las líneas antes de la clave o un corchete de casilla por encima.

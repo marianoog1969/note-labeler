@@ -197,7 +197,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
 
     for (i, s) in staves.iter_mut().enumerate() {
         let _ = i;
-        s.barlines = find_barlines(&bin, w, h, s, &head_boxes);
+        s.barlines = find_barlines(&bin, &bin_line, w, h, s, &head_boxes);
     }
 
     // Clave y armadura de cada pentagrama
@@ -245,7 +245,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         let sp_i = staves[notes[i].staff].sp;
         let (stem, beams) = *cache
             .entry((x0, x1, cy as i32))
-            .or_insert_with(|| stem_and_beams(&bin_line, &bin, w, h, x0, x1, cy, sp_i));
+            .or_insert_with(|| stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i));
         notes[i].stem = stem;
         notes[i].beams = if hollow { 0 } else { beams };
         notes[i].dots = count_dots(&clean0, w, h, x1, note_boxes[i].1, sp_i);
@@ -585,12 +585,13 @@ fn has_stem(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool 
 
 // ------------------------------------------------------------- barras de compás
 
-fn find_barlines(bin: &[u8], w: usize, h: usize, s: &Staff, heads: &[(usize, usize, usize, usize)]) -> Vec<f32> {
+fn find_barlines(bin: &[u8], line: &[u8], w: usize, h: usize, s: &Staff, heads: &[(usize, usize, usize, usize)]) -> Vec<f32> {
     let ya = s.top.round() as usize + 1;
     let yb = (s.bottom.round() as usize).saturating_sub(1).min(h - 1);
     let mut cols: Vec<usize> = Vec::new();
     for x in (s.x0 as usize)..=(s.x1 as usize).min(w - 1) {
-        let full = (ya..=yb).all(|y| bin[y * w + x] == 1);
+        // barra fina que cae entre dos columnas de píxeles (gris en ambas): se mira la columna y su vecina
+        let full = (ya..=yb).all(|y| bin[y * w + x] == 1 || (x + 1 < w && bin[y * w + x + 1] == 1 && line[y * w + x] == 1));
         if !full {
             continue;
         }
@@ -1581,7 +1582,7 @@ fn detect_rests(
         if near_head {
             continue;
         }
-        let kind = if (0.8..=1.8).contains(&wsp) && (0.25..=0.72).contains(&hsp) && fill >= 0.7 {
+        let kind = if (0.8..=1.8).contains(&wsp) && (0.25..=0.8).contains(&hsp) && fill >= 0.7 {
             // redonda: cuelga de la 2.ª línea; blanca: se apoya en la 3.ª
             let rel = (cy - s.top) / sp;
             if (0.9..=1.55).contains(&rel) {
@@ -1618,7 +1619,9 @@ fn detect_rests(
                     }
                 }
             }
-            if longest as f32 >= 1.7 * sp {
+            // ...pero sólo es alteración si tiene una nota justo a la derecha (algunos silencios de negra tienen un trazo casi vertical)
+            let acc_like = notes.iter().any(|n| n.staff == si && n.x > c.x1 as f32 && n.x - (c.x1 as f32) < 2.0 * sp && (n.y - cy).abs() < 2.0 * sp);
+            if longest as f32 >= 2.25 * sp || (longest as f32 >= 1.7 * sp && acc_like) {
                 continue;
             }
         }
