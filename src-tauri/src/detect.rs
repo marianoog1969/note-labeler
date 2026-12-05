@@ -157,7 +157,14 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
 
     // Cabezas huecas (blancas y redondas)
     let clean0 = remove_staff_lines(&bin, w, h, &staves);
-    let mut header_ends: Vec<Option<usize>> = staves.iter().map(|st| header_end(&clean0, w, h, st)).collect();
+    // el cuadrado central de un sostenido es un hueco cerrado: no es una blanca
+    let hollows: Vec<Hollow> = detect_hollow(&bin_h, &bin_line, w, h, &staves, sp)
+        .into_iter()
+        .filter(|hh| !sharp_like(&bin, w, h, &Comp { x0: hh.x0, y0: hh.y0, x1: hh.x1, y1: hh.y1, area: 0, sx: 0.0, sy: 0.0, wide_scan: false }, hh.cy, sp))
+        .collect();
+    // cabezas ya vistas (macizas y huecas): un grupo ancho de la cabecera que tenga una no es armadura
+    let heads_xy: Vec<(f32, f32)> = notes.iter().map(|n| (n.x, n.y)).chain(hollows.iter().map(|hh| (hh.cx, hh.cy))).collect();
+    let mut header_ends: Vec<Option<usize>> = staves.iter().map(|st| header_end(&clean0, w, h, st, &heads_xy)).collect();
     // si en un pentagrama no se pudo medir el encabezado, se usa el de otro con el mismo margen izquierdo
     for i in 0..header_ends.len() {
         if header_ends[i].is_none() {
@@ -166,7 +173,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
                 .find_map(|j| header_ends[j]);
         }
     }
-    for hh in detect_hollow(&bin_h, &bin_line, w, h, &staves, sp) {
+    for hh in hollows {
         let Some(si) = staff_of(&staves, hh.cx, hh.cy) else { continue };
         let s = &staves[si];
         let step = ((s.bottom - hh.cy) / (s.sp / 2.0)).round() as i32;
@@ -263,6 +270,8 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     {
         let inside = |si: usize, x: f32| staves[si].meters.iter().any(|&(a, b)| x >= a - 0.2 * staves[si].sp && x <= b + 0.2 * staves[si].sp);
         notes.retain(|n| !inside(n.staff, n.x));
+        // clave y armadura: sus signos (un sostenido tiene «plica») no son notas
+        notes.retain(|n| header_ends[n.staff].map_or(true, |hx| n.x > hx as f32 + 0.3 * staves[n.staff].sp));
     }
     let mut rests = detect_rests(&comps0, &clean0, w, h, &staves, &head_boxes, &header_ends, &notes);
     rests.retain(|r| !staves[r.staff].meters.iter().any(|&(a, b)| r.x >= a - 0.2 * staves[r.staff].sp && r.x <= b + 0.2 * staves[r.staff].sp));
@@ -791,6 +800,29 @@ fn detect_hollow(bin: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
     out
 }
 
+/// Un sostenido abierto morfológicamente parece una cabeza con plica, pero tiene dos trazos verticales,
+/// uno a cada lado, que sobresalen por arriba y por abajo del bloque central.
+fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool {
+    let yc = (cy.round() as usize).min(h - 1);
+    let ext = (1.1 * sp) as usize;
+    // la racha vertical (tolera huecos de 1 px) que pasa por (x, yc) sobresale por arriba y por abajo
+    let both = |x: usize| -> bool {
+        let ok = |y: usize| bin[y * w + x] == 1;
+        if !ok(yc) { return false; }
+        let mut a = yc;
+        while a > 1 && (ok(a - 1) || ok(a - 2)) { a -= 1; }
+        let mut b = yc;
+        while b + 2 < h && (ok(b + 1) || ok(b + 2)) { b += 1; }
+        let _ = ext;
+        b - a + 1 >= (1.8 * sp) as usize
+    };
+    let span = c.x1 - c.x0 + 1;
+    let third = (span / 3).max(1);
+    let left = (c.x0.saturating_sub(2)..c.x0 + third).filter(|&x| x < w).any(both);
+    let right = (c.x1 + 1 - third..=(c.x1 + 2).min(w - 1)).any(both);
+    left && right
+}
+
 /// Indicación de compás: una cifra (o dos, «12») en la mitad de arriba del pentagrama y otra justo debajo en la de abajo,
 /// cada una de unos 2 espacios de alto. Devuelve (x0, x1) de cada una.
 fn find_meters(clean: &[u8], w: usize, comps: &[Comp], s: &Staff) -> Vec<(f32, f32)> {
@@ -1247,7 +1279,7 @@ fn has_ledger(bin: &[u8], w: usize, h: usize, st: &Staff, step: i32, cx: f32) ->
 }
 
 /// x donde termina el encabezado del pentagrama (clave, armadura y compás), o None.
-fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff) -> Option<usize> {
+fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f32)]) -> Option<usize> {
     let sp = st.sp;
     let ya = ((st.top - 3.6 * sp).max(0.0)) as usize;
     let yb = (((st.bottom + 3.6 * sp) as usize).min(h - 1)).max(ya);
@@ -1291,8 +1323,10 @@ fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff) -> Option<usize> {
         (y0, y1)
     };
     let mut it = groups.into_iter().filter(|&(a, b)| (b - a + 1) as f32 >= 0.45 * sp || rows((a, b)).1.saturating_sub(rows((a, b)).0) as f32 <= 3.0 * sp);
-    let clef = it.next()?;
-    if ((clef.1 - clef.0 + 1) as f32) < 0.8 * sp {
+    // restos de 1–2 px (extremo de las líneas del pentagrama) antes de la clave no cuentan
+    let clef = it.by_ref().find(|&(a, b)| (b - a + 1) as f32 >= 0.3 * sp)?;
+    // demasiado estrecho para ser una clave, o tan ancho que se ha unido a otras cosas (corchete de casilla, ligadura)
+    if ((clef.1 - clef.0 + 1) as f32) < 0.8 * sp || ((clef.1 - clef.0 + 1) as f32) > 4.0 * sp {
         return None;
     }
     let mut end = clef.1;
@@ -1312,7 +1346,13 @@ fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff) -> Option<usize> {
             end = g.1;
             break;
         }
-        if (1.7..=4.6).contains(&height) && width < 1.8 {
+        // armadura: alteraciones sueltas o pegadas (dos sostenidos juntos forman un solo grupo más ancho)
+        // un grupo ancho (alteraciones pegadas) sólo es armadura si no contiene ninguna cabeza de nota
+        let has_head = heads.iter().any(|&(x, y)| x >= g.0 as f32 && x <= g.1 as f32 && y > st.top - 4.0 * sp && y < st.bottom + 4.0 * sp);
+        if has_head {
+            break; // primera nota
+        }
+        if (1.7..=4.6).contains(&height) && width < 8.0 {
             end = g.1;
             prev = g.1;
             continue;
@@ -1762,7 +1802,7 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], w: usize, staves: &[Staff], 
         };
         let sp = staves[si].sp;
         // cifras de la cabecera (clave de octava «8», compás) no son grupos especiales
-        if let Some(he) = header_end(clean, w, h_of(clean, w), &staves[si]) {
+        if let Some(he) = header_end(clean, w, h_of(clean, w), &staves[si], &[]) {
             if cx < he as f32 + 0.5 * sp {
                 continue;
             }
