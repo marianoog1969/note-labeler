@@ -15,11 +15,11 @@ export function tupRatio(t: number): { actual: number; normal: number } {
 const tupFactor = (t: number) => { const q = tupRatio(t); return q.normal / q.actual; };
 const dotFactor = (d: number) => (d >= 2 ? 1.75 : d === 1 ? 1.5 : 1);
 
-/** Duración en semicorcheas: redonda 16, blanca 8, negra 4, corchea 2, semicorchea 1; el puntillo suma la mitad (el doble, tres cuartos más). */
+/** Duración en semicorcheas: redonda 16, blanca 8, negra 4, corchea 2, semicorchea 1, fusa 0,5; el puntillo suma la mitad (el doble, tres cuartos más). */
 export function durOf(n: Pick<NoteState, "hollow" | "stem" | "beams" | "dots" | "tuplet">): number {
   let base: number;
   if (n.hollow) base = n.stem ? 8 : 16;
-  else base = [4, 2, 1, 1][Math.min(Math.max(n.beams, 0), 3)];
+  else base = [4, 2, 1, 0.5][Math.min(Math.max(n.beams, 0), 3)]; // 3 barras: fusa
   return base * dotFactor(n.dots) * tupFactor(n.tuplet);
 }
 
@@ -28,12 +28,12 @@ export function restDur(r: { kind: string; dots: number; tuplet: number }): numb
   return REST_BASE[r.kind] * dotFactor(r.dots) * tupFactor(r.tuplet);
 }
 
-export type DurKind = "whole" | "half" | "quarter" | "eighth" | "sixteenth";
-export const DUR_KINDS: DurKind[] = ["whole", "half", "quarter", "eighth", "sixteenth"];
+export type DurKind = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond";
+export const DUR_KINDS: DurKind[] = ["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"];
 
 export function kindOf(n: Pick<NoteState, "hollow" | "stem" | "beams">): DurKind {
   if (n.hollow) return n.stem ? "half" : "whole";
-  return n.beams >= 2 ? "sixteenth" : n.beams === 1 ? "eighth" : "quarter";
+  return n.beams >= 3 ? "thirtysecond" : n.beams === 2 ? "sixteenth" : n.beams === 1 ? "eighth" : "quarter";
 }
 
 export function withKind(k: DurKind): Pick<NoteState, "hollow" | "stem" | "beams"> {
@@ -42,7 +42,8 @@ export function withKind(k: DurKind): Pick<NoteState, "hollow" | "stem" | "beams
     case "half": return { hollow: true, stem: true, beams: 0 };
     case "quarter": return { hollow: false, stem: true, beams: 0 };
     case "eighth": return { hollow: false, stem: true, beams: 1 };
-    default: return { hollow: false, stem: true, beams: 2 };
+    case "sixteenth": return { hollow: false, stem: true, beams: 2 };
+    default: return { hollow: false, stem: true, beams: 3 };
   }
 }
 

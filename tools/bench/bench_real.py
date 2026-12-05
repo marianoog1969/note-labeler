@@ -24,7 +24,7 @@ REST = {'whole': 16, 'half': 8, 'quarter': 4, 'eighth': 2, 'sixteenth': 1}
 TF = {3: 2/3, 5: 4/5, 6: 4/6, 7: 4/7}
 def df(d): return 1.75 if d >= 2 else 1.5 if d == 1 else 1
 def ndur(n):
-    b = (8 if n['stem'] else 16) if n['hollow'] else [4, 2, 1, 1][min(max(n['beams'], 0), 3)]
+    b = (8 if n['stem'] else 16) if n['hollow'] else [4, 2, 1, 0.5][min(max(n["beams"], 0), 3)]
     return b * df(n['dots']) * TF.get(n['tuplet'], 1)
 def render(p, name):
     """PNG de la 1.ª página a 200 ppp, en gris."""

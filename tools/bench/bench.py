@@ -23,7 +23,7 @@ def gt_tokens(part):
         out.append((n.pitch.diatonicNoteNum-31, d, n.tie is not None and n.tie.type in('start','continue')))
     return out
 def det_dur(n):
-    base=(8 if n['stem'] else 16) if n['hollow'] else [4,2,1,1][min(max(n['beams'],0),3)]
+    base=(8 if n['stem'] else 16) if n['hollow'] else [4,2,1,0.5][min(max(n["beams"],0),3)]
     f=1.5 if n['dots']==1 else 1.75 if n['dots']>=2 else 1
     t=2/3 if n['tuplet']==3 else 1
     return round(base*f*t/4,4)

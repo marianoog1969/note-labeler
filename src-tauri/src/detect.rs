@@ -1438,6 +1438,29 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                     }
                 }
             }
+            // fusas: la 3.ª barra puede quedar fuera de la ventana; cuenta si va pegada a la 2.ª
+            if runs == 2 {
+                let tip = if up { s } else { e };
+                let at = |d: usize| -> bool {
+                    let y = if up { tip + d } else { tip.wrapping_sub(d) };
+                    (if up { y < h } else { d <= tip }) && dark[y * w + x] == 1
+                };
+                let mut last = None;
+                for d in 0..=win { if at(d) { last = Some(d); } }
+                if let Some(le) = last {
+                    if le + 2 < win {
+                        let win3 = (2.4 * sp) as usize;
+                        let mut d = le + 1;
+                        while d <= win3 && !at(d) { d += 1; }
+                        let st = d;
+                        while d <= win3 + 1 && at(d) { d += 1; }
+                        let l = d - st;
+                        if st <= win3 && (st - le) as f32 <= 0.45 * sp && l >= min_t.max(2) && (l as f32) < 0.9 * sp && d <= win3 {
+                            runs = 3;
+                        }
+                    }
+                }
+            }
             per.push(runs.min(3));
         }
         per.sort();
@@ -1827,7 +1850,7 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], w: usize, staves: &[Staff], 
         }) {
             continue;
         }
-        if !(0.7..=1.5).contains(&(ch / sp)) || !(0.4..=1.2).contains(&(cw / sp)) || cw / ch < 0.6 {
+        if !(0.7..=1.5).contains(&(ch / sp)) || !(0.4..=1.2).contains(&(cw / sp)) || cw / ch < 0.42 {
             continue;
         }
         // un punto justo a la derecha indica una numeración («1.», «2.») y no un tresillo
@@ -1867,14 +1890,29 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], w: usize, staves: &[Staff], 
         if items.len() < n {
             continue;
         }
-        let mut best = (f32::MAX, 0usize);
+        // ventana de n elementos más centrada bajo la cifra; se prefieren las de figuras iguales
+        // (un tresillo suele ser de notas del mismo valor) y sin barra de compás en medio
+        let beams_of = |it: &(f32, Vec<usize>, Vec<usize>)| -> i32 {
+            if let Some(&i) = it.1.first() { if notes[i].hollow { -1 } else { notes[i].beams as i32 } } else { -2 }
+        };
+        let bars = &staves[si].barlines;
+        let mut best = (f32::MAX, 0usize, f32::MAX);
         for k in 0..=items.len() - n {
             let d = (cx - (items[k].0 + items[k + n - 1].0) / 2.0).abs();
-            if d < best.0 {
-                best = (d, k);
+            if d > 1.3 * sp {
+                continue;
+            }
+            if bars.iter().any(|&b| b > items[k].0 && b < items[k + n - 1].0) {
+                continue;
+            }
+            let b0 = beams_of(&items[k]);
+            let same = (k..k + n).all(|j| beams_of(&items[j]) == b0);
+            let score = d + if same { 0.0 } else { 0.8 * sp };
+            if score < best.2 {
+                best = (d, k, score);
             }
         }
-        if best.0 > 1.0 * sp {
+        if best.0 > 1.3 * sp {
             continue;
         }
         for it in &items[best.1..best.1 + n] {

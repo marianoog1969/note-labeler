@@ -12,12 +12,12 @@ export interface XmlPage {
   setup: Array<{ key: number; clef: "treble" | "bass" }>;
 }
 
-const TYPE: Record<string, string> = { whole: "whole", half: "half", quarter: "quarter", eighth: "eighth", sixteenth: "16th" };
+const TYPE: Record<string, string> = { whole: "whole", half: "half", quarter: "quarter", eighth: "eighth", sixteenth: "16th", thirtysecond: "32nd" };
 const STEP = ["C", "D", "E", "F", "G", "A", "B"];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const dotsXml = (d: number) => (d >= 2 ? "<dot/><dot/>" : d === 1 ? "<dot/>" : "");
 const tupXml = (t: number) => { if (!t) return ""; const q = tupRatio(t); return `<time-modification><actual-notes>${q.actual}</actual-notes><normal-notes>${q.normal}</normal-notes></time-modification>`; };
-const DIV = 12; // divisiones por negra (1 semicorchea = 3)
+const DIV = 24; // divisiones por negra (1 semicorchea = 6, 1 fusa = 3)
 
 interface Item {
   x: number;

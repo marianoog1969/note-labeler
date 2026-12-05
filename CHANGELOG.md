@@ -3,6 +3,13 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 1.8.0
+- Detector: las armaduras con varios sostenidos ya no se leen como notas (el cuadrado central del sostenido parecía una blanca y los sostenidos pegados no se reconocían como armadura).
+- Detector: la cabecera (clave y armadura) se mide bien aunque haya restos de las líneas antes de la clave o un corchete de casilla por encima.
+- Detector: tresillos con un «3» estrecho (sin corchete) y mejor elección de las notas del tresillo (mismas figuras, sin cruzar barras de compás).
+- Nuevo: fusas (3 barras): se detecta la 3.ª barra y se pueden elegir como figura (también en MusicXML).
+- Nuevo banco de pruebas con partituras reales (`tools/bench/bench_real.py`): 24 melodías de violín del Ryan's Mammoth Collection (1883), grabadas con LilyPond y abcm2ps. Con LilyPond: notas bien leídas de 97,2 % a 99,1 % y duraciones de 96,2 % a 97,2 %. Con abcm2ps: de 92,7 % a 94,6 % y de 81,7 % a 84,3 %. En las partituras de Finale de prueba no empeora nada.
+
 ## 1.7.0
 - Detector: los dos puntos de una repetición `:|` ya no se toman como puntillo de la nota anterior.
 - Detector: reconoce muchas más repeticiones de Finale (puntos pegados a la barra, más pequeños que un puntillo), así que se tocan bien.
