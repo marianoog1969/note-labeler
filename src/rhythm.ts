@@ -117,7 +117,7 @@ export function barSums(slots: Slot[], barlines: Record<number, number[]>): numb
   const sums = new Map<string, number>();
   for (const s of slots) {
     const b = (barlines[s.staff] ?? []).filter((x) => x < s.x).length;
-    const k = `${s.staff}|${b}`;
+    const k = `${s.staff}|${b}|${s.lane ?? 0}`;
     sums.set(k, (sums.get(k) ?? 0) + s.dur);
   }
   return [...sums.values()];

@@ -1,2 +1,5 @@
 bench/
 coretest/target/
+bench_real/
+bench_mutopia/
+bench_synth/

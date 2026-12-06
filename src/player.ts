@@ -19,10 +19,10 @@ export function voice(ctx: AudioContext, bank: Bank, midi: number, t: number, du
   src.stop(end + 0.16);
 }
 
-export interface PlayNote { id: number; midi: number; staff: number; x: number; dur: number; tied: boolean }
-export interface PlayRest { staff: number; x: number; dur: number }
+export interface PlayNote { id: number; midi: number; staff: number; x: number; dur: number; tied: boolean; lane?: number }
+export interface PlayRest { staff: number; x: number; dur: number; lane?: number }
 /** dur y t en semicorcheas (1 negra = 4); `notes[].len` es lo que suena (más si está ligada); t = instante de inicio */
-export interface Slot { ids: number[]; notes: { midi: number; len: number }[]; dur: number; staff: number; x: number; t: number; voice?: number }
+export interface Slot { ids: number[]; notes: { midi: number; len: number }[]; dur: number; staff: number; x: number; t: number; voice?: number; lane?: number }
 
 export interface VoiceOpts {
   /** sistema y voz de cada pentagrama (si falta: cada pentagrama es su propio sistema) */
@@ -79,17 +79,18 @@ export function endOf(slots: Slot[]): number {
  * largo de los que suenan. Devuelve los instantes ordenados por tiempo.
  */
 export function buildSlots(notes: PlayNote[], rests: PlayRest[], sp: (staff: number) => number, opts: VoiceOpts = {}): Slot[] {
-  type It = { staff: number; x: number; note?: PlayNote; rest?: PlayRest };
+  // lane: voz dentro del pentagrama (dos voces en un compás); cada una lleva su propio tiempo
+  type It = { staff: number; lane: number; x: number; note?: PlayNote; rest?: PlayRest };
   const items: It[] = [
-    ...notes.map((n) => ({ staff: n.staff, x: n.x, note: n })),
-    ...rests.map((r) => ({ staff: r.staff, x: r.x, rest: r })),
-  ].sort((a, b) => a.staff - b.staff || a.x - b.x);
+    ...notes.map((n) => ({ staff: n.staff, lane: n.lane ?? 0, x: n.x, note: n })),
+    ...rests.map((r) => ({ staff: r.staff, lane: r.lane ?? 0, x: r.x, rest: r })),
+  ].sort((a, b) => a.staff - b.staff || a.lane - b.lane || a.x - b.x);
   const slots: Slot[] = [];
   const tiedFlags: boolean[][] = []; // por slot, por nota
   let last: It | null = null;
   for (const it of items) {
     const cur = slots[slots.length - 1];
-    if (last && cur && last.staff === it.staff && Math.abs(it.x - last.x) < 0.5 * sp(it.staff)) {
+    if (last && cur && last.staff === it.staff && last.lane === it.lane && Math.abs(it.x - last.x) < 0.5 * sp(it.staff)) {
       if (it.note) {
         cur.ids.push(it.note.id);
         cur.notes.push({ midi: it.note.midi, len: it.note.dur });
@@ -98,7 +99,7 @@ export function buildSlots(notes: PlayNote[], rests: PlayRest[], sp: (staff: num
       }
     } else {
       const d = it.note ? it.note.dur : it.rest!.dur;
-      slots.push({ ids: it.note ? [it.note.id] : [], notes: it.note ? [{ midi: it.note.midi, len: d }] : [], dur: d, staff: it.staff, x: it.x, t: 0 });
+      slots.push({ ids: it.note ? [it.note.id] : [], notes: it.note ? [{ midi: it.note.midi, len: d }] : [], dur: d, staff: it.staff, x: it.x, t: 0, lane: it.lane });
       tiedFlags.push(it.note ? [it.note.tied] : []);
     }
     last = it;
@@ -109,7 +110,7 @@ export function buildSlots(notes: PlayNote[], rests: PlayRest[], sp: (staff: num
       let cur = slots[i].notes[k];
       let ci = i;
       let tied = tiedFlags[i][k];
-      while (tied && ci + 1 < slots.length && slots[ci + 1].staff === slots[i].staff) {
+      while (tied && ci + 1 < slots.length && slots[ci + 1].staff === slots[i].staff && slots[ci + 1].lane === slots[i].lane) {
         const nx = slots[ci + 1];
         const j = nx.notes.findIndex((q) => q.midi === cur.midi);
         if (j < 0) break;
@@ -136,8 +137,9 @@ export function buildSlots(notes: PlayNote[], rests: PlayRest[], sp: (staff: num
     if (!enabled(voice)) continue;
     if (!bySys.has(sys)) { bySys.set(sys, { bars, staves: new Map(), inf }); order.push(sys); }
     const m = bySys.get(sys)!.staves;
-    if (!m.has(s.staff)) m.set(s.staff, []);
-    m.get(s.staff)!.push(s);
+    const key = s.staff * 4 + (s.lane ?? 0);
+    if (!m.has(key)) m.set(key, []);
+    m.get(key)!.push(s);
   }
   const out: Slot[] = [];
   const segs: Seg[] = [];

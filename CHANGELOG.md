@@ -3,6 +3,12 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 2.0.0
+- Nuevo: **dos voces en un mismo pentagrama**. En un compás con notas de plica arriba y de plica abajo a la vez, cada voz lleva su propio tiempo: suenan a la vez, los avisos ámbar suman cada voz por su lado y en MusicXML salen como voz 1 y voz 2. Una cabeza con plicas hacia arriba y hacia abajo (unísono o intervalo pegado) se reparte entre las dos voces, y la plica de la nota vecina ya no se toma como propia. Prueba sintética (`tools/bench/bench_voices.py`): compases que cuadran del 34 % al 95 %.
+- Detector: notas con 4, 5 y 6 líneas adicionales (muy graves o muy agudas) que no se detectaban. Prueba sintética (`bench_ledger.py`): notas encontradas del 90,6 % al 99,6 %, sin notas de más.
+- Detector: cambios de compás a «C» (compasillo) y «¢» (partido) a mitad de línea, y cifras de compás pegadas a las líneas que no se reconocían. Prueba sintética (`bench_meter.py`): de 21 a 65 de 69 indicaciones, sin falsos.
+- Las partituras de Finale de prueba no cambian (752 de 800 compases bien, mismas notas y figuras; ahora se ven 3 cambios de compás a mitad de línea más). Bancos de verovio, LilyPond, abcm2ps y Mutopia: igual (LilyPond: compases que cuadran del 80,1 % al 80,4 %).
+
 ## 1.9.0
 - Detector: las barras de corcheas y semicorcheas se cuentan sin las líneas del pentagrama. Cuando una barra caía sobre una línea, una corchea se leía como semicorchea.
 - Detector: silencios de negra y de redonda/blanca de otros programas (LilyPond) que no se reconocían. Los bemoles de la armadura no se confunden con silencios.

@@ -35,6 +35,10 @@ export interface RawNote {
   tied: boolean;
   /** 3 si es parte de un tresillo */
   tuplet: number;
+  /** plica arriba (1), abajo (-1) o sin plica (0) */
+  dir?: number;
+  /** voz dentro del pentagrama (1 = la de plicas abajo en un compás a dos voces) */
+  lane?: number;
 }
 
 export interface Rest {
@@ -44,6 +48,8 @@ export interface Rest {
   kind: "whole" | "half" | "quarter" | "eighth" | "sixteenth";
   dots: number;
   tuplet: number;
+  /** voz dentro del pentagrama */
+  lane?: number;
 }
 
 export interface Analysis {

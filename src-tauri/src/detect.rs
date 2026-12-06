@@ -53,6 +53,10 @@ pub struct Note {
     pub tied: bool,
     /// 3 si pertenece a un tresillo
     pub tuplet: u8,
+    /// plica hacia arriba (1), hacia abajo (-1) o sin plica (0)
+    pub dir: i8,
+    /// voz dentro del pentagrama: 0, o 1 para la voz de plicas abajo en un compás a dos voces
+    pub lane: u8,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -64,6 +68,8 @@ pub struct Rest {
     pub kind: String,
     pub dots: u8,
     pub tuplet: u8,
+    /// voz dentro del pentagrama (ver Note::lane)
+    pub lane: u8,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -117,8 +123,15 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
             if cx < s.x0 || cx > s.x1 {
                 continue;
             }
-            if cy < s.top - 4.0 * s.sp || cy > s.bottom + 4.0 * s.sp {
+            if cy < s.top - REACH * s.sp || cy > s.bottom + REACH * s.sp {
                 continue;
+            }
+            // más allá de 4 espacios sólo con línea adicional (descarta texto y dinámicas)
+            if cy < s.top - 4.0 * s.sp || cy > s.bottom + 4.0 * s.sp {
+                let st = ((s.bottom - cy) / (s.sp / 2.0)).round() as i32;
+                if !has_ledger(&bin, w, h, s, st, cx) {
+                    continue;
+                }
             }
             let d = (cy - (s.top + s.bottom) / 2.0).abs();
             if best.map_or(true, |(_, bd)| d < bd) {
@@ -148,7 +161,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
                 first + (last - first) * k as f32 / (n_heads - 1) as f32
             };
             let step = ((s.bottom - yy) / (s.sp / 2.0)).round() as i32;
-            notes.push(Note { staff: si, x: cx, y: s.bottom - step as f32 * s.sp / 2.0, step, acc: None, hollow: false, stem: true, beams: 0, dots: 0, tied: false, tuplet: 0 });
+            notes.push(Note { staff: si, x: cx, y: s.bottom - step as f32 * s.sp / 2.0, step, acc: None, hollow: false, stem: true, beams: 0, dots: 0, tied: false, tuplet: 0, dir: 0, lane: 0 });
             note_boxes.push((c.x0, yy));
             rhy_src.push((c.x0, c.x1, cy, false));
         }
@@ -189,7 +202,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
                 continue; // clave, armadura o compás: sus óvalos no son notas
             }
         }
-        notes.push(Note { staff: si, x: hh.cx, y: ny, step, acc: None, hollow: true, stem: false, beams: 0, dots: 0, tied: false, tuplet: 0 });
+        notes.push(Note { staff: si, x: hh.cx, y: ny, step, acc: None, hollow: true, stem: false, beams: 0, dots: 0, tied: false, tuplet: 0, dir: 0, lane: 0 });
         note_boxes.push((hh.x0, hh.cy));
         rhy_src.push((hh.x0, hh.x1, hh.cy, true));
         head_boxes.push((hh.x0, hh.y0, hh.x1, hh.y1));
@@ -239,14 +252,29 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     }
 
     // Ritmo: plica, barras/corchetes y puntillos de cada cabeza
-    let mut cache: std::collections::HashMap<(usize, usize, i32), (bool, u8)> = std::collections::HashMap::new();
+    let mut cache: std::collections::HashMap<(usize, usize, i32), (bool, u8, i8)> = std::collections::HashMap::new();
     for i in 0..notes.len() {
         let (x0, x1, cy, hollow) = rhy_src[i];
         let sp_i = staves[notes[i].staff].sp;
-        let (stem, beams) = *cache
+        let mut r = *cache
             .entry((x0, x1, cy as i32))
-            .or_insert_with(|| stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i));
+            .or_insert_with(|| stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 0));
+        // acorde de dos voces: una plica hacia arriba (voz de arriba) y otra hacia abajo (voz de abajo)
+        let mates: Vec<usize> = (0..notes.len()).filter(|&j| rhy_src[j] == rhy_src[i]).collect();
+        if !hollow && mates.len() >= 2 {
+            let up = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 1);
+            let dn = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, -1);
+            if up.0 && dn.0 {
+                let mut steps: Vec<i32> = mates.iter().map(|&j| notes[j].step).collect();
+                steps.sort();
+                let above = steps.iter().filter(|&&st| st > notes[i].step).count();
+                let below = steps.iter().filter(|&&st| st < notes[i].step).count();
+                r = if below >= above { up } else { dn };
+            }
+        }
+        let (stem, beams, dir) = r;
         notes[i].stem = stem;
+        notes[i].dir = dir;
         notes[i].beams = if hollow { 0 } else { beams };
         notes[i].dots = count_dots(&clean0, w, h, x1, note_boxes[i].1, sp_i);
         // los dos puntos de una repetición :| justo después de la nota no son un puntillo
@@ -278,6 +306,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
     detect_tuplets(&comps0, &clean0, w, &staves, &mut notes, &mut rests);
     mark_joined(&bin_line, w, h, &mut staves);
+    assign_lanes(&staves, &mut notes, &mut rests);
     Analysis { width: w as u32, height: h as u32, staves, notes, rests }
 }
 
@@ -734,10 +763,59 @@ struct Hollow {
     y1: usize,
 }
 
+/// Dos voces en un pentagrama: en un compás con una nota de plica arriba y otra de plica abajo a la vez
+/// (misma x, o desplazadas por una segunda), las de plica abajo pasan a la voz 1. Las redondas y los silencios
+/// de ese compás van a la voz de arriba o de abajo según su altura.
+fn assign_lanes(staves: &[Staff], notes: &mut [Note], rests: &mut [Rest]) {
+    for (si, s) in staves.iter().enumerate() {
+        let sp = s.sp;
+        let mut bars: Vec<f32> = s.barlines.clone();
+        bars.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let bar_of = |x: f32| bars.iter().filter(|&&b| b < x).count();
+        let idx: Vec<usize> = (0..notes.len()).filter(|&i| notes[i].staff == si).collect();
+        let mut two = std::collections::HashSet::new();
+        for &i in &idx {
+            if notes[i].dir != 1 {
+                continue;
+            }
+            for &j in &idx {
+                let (a, b) = (&notes[i], &notes[j]);
+                if b.dir != -1 || bar_of(a.x) != bar_of(b.x) || a.step < b.step - 1 {
+                    continue;
+                }
+                let dx = (a.x - b.x).abs();
+                if dx < 0.5 * sp || (dx < 1.6 * sp && (a.step - b.step).abs() <= 1) {
+                    two.insert(bar_of(a.x));
+                }
+            }
+        }
+        if two.is_empty() {
+            continue;
+        }
+        for &i in &idx {
+            if !two.contains(&bar_of(notes[i].x)) {
+                continue;
+            }
+            notes[i].lane = match notes[i].dir {
+                1 => 0,
+                -1 => 1,
+                _ => if notes[i].step >= 4 { 0 } else { 1 },
+            };
+        }
+        let mid = (s.top + s.bottom) / 2.0;
+        for r in rests.iter_mut().filter(|r| r.staff == si && two.contains(&bar_of(r.x))) {
+            r.lane = if r.y < mid { 0 } else { 1 };
+        }
+    }
+}
+
+/// Distancia máxima (en espacios) de una cabeza al pentagrama: hasta 6 líneas adicionales.
+const REACH: f32 = 6.1;
+
 fn staff_of(staves: &[Staff], cx: f32, cy: f32) -> Option<usize> {
     let mut best: Option<(usize, f32)> = None;
     for (i, s) in staves.iter().enumerate() {
-        if cx < s.x0 || cx > s.x1 || cy < s.top - 4.0 * s.sp || cy > s.bottom + 4.0 * s.sp {
+        if cx < s.x0 || cx > s.x1 || cy < s.top - REACH * s.sp || cy > s.bottom + REACH * s.sp {
             continue;
         }
         let d = (cy - (s.top + s.bottom) / 2.0).abs();
@@ -753,7 +831,7 @@ fn staff_of(staves: &[Staff], cx: f32, cy: f32) -> Option<usize> {
 fn remove_staff_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff]) -> Vec<u8> {
     let mut out = bin.to_vec();
     for s in staves {
-        // las 5 líneas del pentagrama y hasta 4 líneas adicionales por arriba y por abajo
+        // las 5 líneas del pentagrama y hasta 6 líneas adicionales por arriba y por abajo
         for k in -4i32..=8 {
             let ledger = !(0..=4).contains(&k);
             let tb = {
@@ -880,9 +958,57 @@ fn find_meters(clean: &[u8], w: usize, comps: &[Comp], s: &Staff) -> Vec<(f32, f
             out.push((t.0.min(b.0), t.2.max(b.2)));
         }
     }
+    // compasillo «C» y partido «¢»
+    for c in comps {
+        if (c.x0 as f32) > s.x0 + 2.5 * sp && (c.x1 as f32) < s.x1 && c_like(clean, w, c, mid, sp) {
+            out.push((c.x0 as f32, c.x1 as f32));
+        }
+    }
     out.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
     out.dedup_by(|a, b| a.0 <= b.1 && b.0 <= a.1);
     out
+}
+
+/// Signo de compasillo «C» (o partido «¢», con su raya vertical): arco grueso a la izquierda,
+/// abierto a la derecha en el centro, de unos 2 espacios de alto y centrado en la 3.ª línea.
+fn c_like(clean: &[u8], w: usize, c: &Comp, mid: f32, sp: f32) -> bool {
+    let (bw, bh) = ((c.x1 - c.x0 + 1) as f32, (c.y1 - c.y0 + 1) as f32);
+    if bw < 1.0 * sp || bw > 2.2 * sp || bh < 1.6 * sp || bh > 3.8 * sp {
+        return false;
+    }
+    let row = |y: usize| -> Vec<usize> { (c.x0..=c.x1).filter(|&x| clean[y * w + x] == 1).collect() };
+    // cuerpo del arco: filas con tinta a lo ancho (sin la raya fina del «¢»)
+    let body: Vec<usize> = (c.y0..=c.y1).filter(|&y| { let r = row(y); r.last().map_or(false, |&l| (l - r[0] + 1) as f32 >= 0.3 * bw) }).collect();
+    let (Some(&by0), Some(&by1)) = (body.first(), body.last()) else { return false };
+    let bh2 = (by1 - by0 + 1) as f32;
+    if bh2 < 1.6 * sp || bh2 > 2.5 * sp || ((by0 + by1) as f32 / 2.0 - mid).abs() > 0.4 * sp {
+        return false;
+    }
+    let ym = (by0 + by1) / 2;
+    let q = ((0.2 * sp) as usize).max(1);
+    let open_x = c.x0 as f32 + 0.7 * bw;
+    // cerca del centro (arriba a la derecha está el gancho, y la 3.ª línea puede dejar un resto): al menos dos filas
+    // con tinta sólo a la izquierda, abiertas a la derecha
+    let open = (ym.saturating_sub(q)..=ym + 2 * q)
+        .filter(|&y| { let r = row(y); !r.is_empty() && r[0] as f32 <= c.x0 as f32 + 0.25 * bw && r.iter().all(|&x| (x as f32) < open_x) })
+        .count();
+    if open < 2 {
+        return false;
+    }
+    // lado izquierdo grueso y continuo (un silencio de negra, en zigzag, no lo tiene)
+    let xl = c.x0 + ((0.35 * bw) as usize).max(1);
+    let left_run = (c.x0..=xl).map(|x| {
+        let (mut run, mut best) = (0usize, 0usize);
+        for y in by0..=by1 { if clean[y * w + x] == 1 { run += 1; best = best.max(run); } else { run = 0; } }
+        best
+    }).max().unwrap_or(0);
+    if (left_run as f32) < 0.5 * bh2 {
+        return false;
+    }
+    // arriba y abajo: el arco llega hasta la derecha
+    let reach = |a: usize, b: usize| (a..=b).any(|y| row(y).last().map_or(false, |&l| l as f32 >= c.x0 as f32 + 0.75 * bw));
+    let e = (0.5 * sp) as usize;
+    reach(by0, by0 + e) && reach(by1 - e, by1)
 }
 
 /// Dos cifras apiladas: sin trazos verticales largos (plicas, barras) y con tinta a lo ancho en la mayoría de filas de cada mitad.
@@ -901,7 +1027,7 @@ fn digit_like(clean: &[u8], w: usize, x0: usize, x1: usize, y0: usize, y1: usize
     let wide_frac = |ya: usize, yb: usize| -> f32 {
         let rows = (ya..yb).filter(|&y| {
             let xs: Vec<usize> = (x0..=x1).filter(|&x| clean[y * w + x] == 1).collect();
-            xs.last().map_or(0.0, |&l| (l - xs[0] + 1) as f32) >= 0.5 * bw
+            xs.last().map_or(0.0, |&l| (l - xs[0] + 1) as f32) >= 0.4 * bw
         }).count();
         rows as f32 / (yb - ya).max(1) as f32
     };
@@ -964,8 +1090,8 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
     let mut out = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
     for s in staves {
-        let ya = (s.top - 4.0 * s.sp).max(0.0) as usize;
-        let yb = ((s.bottom + 4.0 * s.sp) as usize).min(h - 1);
+        let ya = (s.top - REACH * s.sp).max(0.0) as usize;
+        let yb = ((s.bottom + REACH * s.sp) as usize).min(h - 1);
         let xa = s.x0 as usize;
         let xb = (s.x1 as usize).min(w - 1);
         for y0 in ya..=yb {
@@ -1368,13 +1494,15 @@ fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f32)]
 
 /// Busca la plica de una cabeza (columnas de sus bordes) y cuenta las barras o corchetes de su extremo.
 /// Devuelve (tiene plica, nº de barras).
-fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32) -> (bool, u8) {
+/// `want`: 0 = la plica que haya; 1 / -1 = sólo una plica hacia arriba / abajo.
+fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32, want: i8) -> (bool, u8, i8) {
     let need = (2.4 * sp) as usize;
     let reach = (8.0 * sp) as isize;
     let ya = (cy as isize - reach).max(0) as usize;
     let yb = ((cy as isize + reach) as usize).min(h - 1);
     // (columna, inicio, fin) de la racha vertical más larga que atraviesa la cabeza
     let mut best: Option<(usize, usize, usize)> = None;
+    let mut proper: Option<(usize, usize, usize)> = None;
     let cols: Vec<usize> = (0..3).map(|k| x0 + k).chain((0..4).map(|k| x1.saturating_sub(k))).chain([x1 + 1, x1 + 2]).collect();
     for x in cols {
         if x >= w {
@@ -1394,9 +1522,16 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                 gap += 1;
                 if gap > 2 || y > yb {
                     let run = e + 1 - s;
-                    if run >= need && (s as f32) <= cy + 0.75 * sp && (e as f32) >= cy - 0.75 * sp {
+                    let up_dir = if (cy - s as f32) > (e as f32 - cy) { 1 } else { -1 };
+                    if run >= need && (s as f32) <= cy + 0.75 * sp && (e as f32) >= cy - 0.75 * sp && (want == 0 || want == up_dir) {
                         if best.map_or(true, |(_, bs, be)| run > be + 1 - bs) {
                             best = Some((x, s, e));
+                        }
+                        // plica «propia»: hacia arriba por la derecha o hacia abajo por la izquierda. A dos voces, la
+                        // plica de la nota vecina (una segunda más allá) puede rozar el borde equivocado y ser más larga.
+                        let up_run = (cy - s as f32) > (e as f32 - cy);
+                        if (x > x0 + 2) == up_run && proper.map_or(true, |(_, bs, be)| run > be + 1 - bs) {
+                            proper = Some((x, s, e));
                         }
                     }
                     active = false;
@@ -1405,7 +1540,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             }
         }
     }
-    let Some((col, s, e)) = best else { return (false, 0) };
+    let Some((col, s, e)) = proper.or(best) else { return (false, 0, 0) };
     let up = (cy - s as f32) > (e as f32 - cy);
     let win = (1.6 * sp) as usize;
     let (wa, wb) = if up { (s, (s + win).min(h - 1)) } else { (e.saturating_sub(win), e) };
@@ -1469,7 +1604,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             most = most.max(per[per.len() / 2]);
         }
     }
-    (true, most)
+    (true, most, if up { 1 } else { -1 })
 }
 
 /// Cuenta un puntillo de aumento a la derecha de la cabeza (blob pequeño y aislado).
@@ -1630,7 +1765,7 @@ fn detect_rests(
             continue;
         }
         let dots = count_dots(clean, w, h, c.x1, cy - 0.2 * sp, sp);
-        out.push(Rest { staff: si, x: cx, y: cy, kind: kind.to_string(), dots, tuplet: 0 });
+        out.push(Rest { staff: si, x: cx, y: cy, kind: kind.to_string(), dots, tuplet: 0, lane: 0 });
     }
     out.sort_by(|a, b| a.staff.cmp(&b.staff).then(a.x.partial_cmp(&b.x).unwrap()));
     out

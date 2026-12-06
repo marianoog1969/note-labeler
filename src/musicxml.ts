@@ -26,29 +26,32 @@ interface Item {
   notes: Array<{ n: NoteState; r: Resolved }>;
 }
 
-/** Compases (con sus elementos) de un pentagrama. */
-function staffBars(pg: XmlPage, si: number): Item[][] {
+/** Compases de un pentagrama: cada uno con los elementos de su voz de arriba [0] y, a dos voces, de la de abajo [1]. */
+function staffBars(pg: XmlPage, si: number): Item[][][] {
   const st = pg.staves[si];
   const bl = [...st.barlines].sort((a, b) => a - b);
   const sp = st.sp;
-  const raw: Item[] = [];
-  const push = (x: number, dur: number, rest?: Rest, note?: { n: NoteState; r: Resolved }) => {
-    const last = raw[raw.length - 1];
-    if (last && Math.abs(last.x - x) < 0.5 * sp && !!note && last.notes.length > 0) {
-      last.notes.push(note);
-      last.dur = Math.min(last.dur, dur);
-    } else raw.push({ x, dur, rest, notes: note ? [note] : [] });
-  };
-  const merged: Array<{ x: number; dur: number; rest?: Rest; note?: { n: NoteState; r: Resolved } }> = [
-    ...pg.resolved.filter((r) => r.note.staff === si).map((r) => ({ x: r.note.x, dur: durOf(r.note), note: { n: r.note, r } })),
-    ...pg.rests.filter((r) => r.staff === si).map((r) => ({ x: r.x, dur: restDur(r), rest: r })),
-  ].sort((a, b) => a.x - b.x);
-  merged.forEach((q) => push(q.x, q.dur, q.rest, q.note));
-  const bars = new Map<number, Item[]>();
-  raw.forEach((it) => {
-    const b = bl.filter((x) => x < it.x).length;
-    bars.set(b, [...(bars.get(b) ?? []), it]);
-  });
+  const bars = new Map<number, Item[][]>();
+  for (const lane of [0, 1]) {
+    const raw: Item[] = [];
+    const push = (x: number, dur: number, rest?: Rest, note?: { n: NoteState; r: Resolved }) => {
+      const last = raw[raw.length - 1];
+      if (last && Math.abs(last.x - x) < 0.5 * sp && !!note && last.notes.length > 0) {
+        last.notes.push(note);
+        last.dur = Math.min(last.dur, dur);
+      } else raw.push({ x, dur, rest, notes: note ? [note] : [] });
+    };
+    const merged: Array<{ x: number; dur: number; rest?: Rest; note?: { n: NoteState; r: Resolved } }> = [
+      ...pg.resolved.filter((r) => r.note.staff === si && (r.note.lane ?? 0) === lane).map((r) => ({ x: r.note.x, dur: durOf(r.note), note: { n: r.note, r } })),
+      ...pg.rests.filter((r) => r.staff === si && (r.lane ?? 0) === lane).map((r) => ({ x: r.x, dur: restDur(r), rest: r })),
+    ].sort((a, b) => a.x - b.x);
+    merged.forEach((q) => push(q.x, q.dur, q.rest, q.note));
+    raw.forEach((it) => {
+      const b = bl.filter((x) => x < it.x).length;
+      if (!bars.has(b)) bars.set(b, [[], []]);
+      bars.get(b)![lane].push(it);
+    });
+  }
   return [...bars.keys()].sort((a, b) => a - b).map((k) => bars.get(k)!);
 }
 
@@ -67,7 +70,7 @@ export function buildMusicXml(pages: XmlPage[], title: string, bpm: number, mete
   out += `<part-list>${parts.map((v, k) => `<score-part id="P${k + 1}"><part-name>${maxV > 1 ? `Voz ${v + 1}` : "Melodía"}</part-name></score-part>`).join("")}</part-list>\n`;
 
   // compases de cada pentagrama, calculados una sola vez
-  const cache = new Map<string, Item[][]>();
+  const cache = new Map<string, Item[][][]>();
   const bars = (pi: number, si: number) => {
     const k = `${pi}|${si}`;
     if (!cache.has(k)) cache.set(k, staffBars(pages[pi], si));
@@ -80,7 +83,7 @@ export function buildMusicXml(pages: XmlPage[], title: string, bpm: number, mete
     let mnum = 0;
     let lastKey: number | null = null;
     let lastClef: string | null = null;
-    const tiePending = new Set<number>(); // alturas MIDI que llegan ligadas desde la nota anterior
+    const tiePendingL = [new Set<number>(), new Set<number>()]; // por voz: alturas MIDI que llegan ligadas desde la nota anterior
     pages.forEach((pg, pi) => {
       for (const grp of groupSystems(pg.staves)) {
         const nMeas = Math.max(1, ...grp.map((si) => bars(pi, si).length));
@@ -103,33 +106,44 @@ export function buildMusicXml(pages: XmlPage[], title: string, bpm: number, mete
             lastClef = setup.clef;
           }
           if (mnum === 1 && partIdx === 0) out += `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${bpm}</per-minute></metronome></direction-type><sound tempo="${bpm}"/></direction>\n`;
-          const items = own[bi];
-          if (!items) {
+          const lanes = own[bi];
+          if (!lanes) {
             out += `<note><rest measure="yes"/><duration>${barTicks}</duration></note>\n`;
             out += `</measure>\n`;
             continue;
           }
-          for (const it of items) {
-            const ticks = Math.max(1, Math.round(it.dur * (DIV / 4)));
-            if (it.rest) {
-              out += `<note><rest/><duration>${ticks}</duration><type>${TYPE[it.rest.kind]}</type>${dotsXml(it.rest.dots)}${tupXml(it.rest.tuplet)}</note>\n`;
-              continue;
+          const two = lanes[1].length > 0;
+          lanes.forEach((items, lane) => {
+            if (lane === 1 && !two) return;
+            const voiceXml = two ? `<voice>${lane + 1}</voice>` : "";
+            const tiePending = tiePendingL[lane];
+            if (lane === 1) {
+              // vuelve al principio del compás para escribir la 2.ª voz
+              const back = lanes[0].reduce((t, it) => t + Math.max(1, Math.round(it.dur * (DIV / 4))), 0);
+              if (back > 0) out += `<backup><duration>${back}</duration></backup>\n`;
             }
-            const nextPending = new Set<number>();
-            it.notes.forEach(({ n, r }, k) => {
-              const kind = kindOf(n);
-              const stop = tiePending.has(r.midi);
-              if (n.tied) nextPending.add(r.midi);
-              out += `<note>${k > 0 ? "<chord/>" : ""}<pitch><step>${STEP[r.letter]}</step>${r.alter ? `<alter>${r.alter}</alter>` : ""}<octave>${r.octave}</octave></pitch><duration>${ticks}</duration>`;
-              if (stop) out += `<tie type="stop"/>`;
-              if (n.tied) out += `<tie type="start"/>`;
-              out += `<type>${TYPE[kind]}</type>${dotsXml(n.dots)}${tupXml(n.tuplet)}`;
-              if (stop || n.tied) out += `<notations>${stop ? `<tied type="stop"/>` : ""}${n.tied ? `<tied type="start"/>` : ""}</notations>`;
-              out += `</note>\n`;
-            });
-            tiePending.clear();
-            nextPending.forEach((v2) => tiePending.add(v2));
-          }
+            for (const it of items) {
+              const ticks = Math.max(1, Math.round(it.dur * (DIV / 4)));
+              if (it.rest) {
+                out += `<note><rest/><duration>${ticks}</duration>${voiceXml}<type>${TYPE[it.rest.kind]}</type>${dotsXml(it.rest.dots)}${tupXml(it.rest.tuplet)}</note>\n`;
+                continue;
+              }
+              const nextPending = new Set<number>();
+              it.notes.forEach(({ n, r }, k) => {
+                const kind = kindOf(n);
+                const stop = tiePending.has(r.midi);
+                if (n.tied) nextPending.add(r.midi);
+                out += `<note>${k > 0 ? "<chord/>" : ""}<pitch><step>${STEP[r.letter]}</step>${r.alter ? `<alter>${r.alter}</alter>` : ""}<octave>${r.octave}</octave></pitch><duration>${ticks}</duration>`;
+                if (stop) out += `<tie type="stop"/>`;
+                if (n.tied) out += `<tie type="start"/>`;
+                out += `${voiceXml}<type>${TYPE[kind]}</type>${dotsXml(n.dots)}${tupXml(n.tuplet)}`;
+                if (stop || n.tied) out += `<notations>${stop ? `<tied type="stop"/>` : ""}${n.tied ? `<tied type="start"/>` : ""}</notations>`;
+                out += `</note>\n`;
+              });
+              tiePending.clear();
+              nextPending.forEach((v2) => tiePending.add(v2));
+            }
+          });
           out += `</measure>\n`;
         }
       }

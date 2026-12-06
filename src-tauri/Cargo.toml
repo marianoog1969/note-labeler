@@ -1,6 +1,6 @@
 [package]
 name = "note-labeler"
-version = "1.9.0"
+version = "2.0.0"
 description = "Escribe el nombre de las notas bajo cada nota de una partitura en PDF"
 edition = "2021"
 

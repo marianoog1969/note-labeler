@@ -2,7 +2,7 @@
 <div class="layout">
 <nav aria-label="Contents">
   <div class="logo">♪ Note Labeler</div>
-  <div class="ver">User manual · v<span class="appver">1.9.0</span></div>
+  <div class="ver">User manual · v<span class="appver">2.0.0</span></div>
   <div class="search"><input id="q" type="search" placeholder="%PLACEHOLDER%" aria-label="Search the manual" autocomplete="off"><button id="qx" title="Clear (Esc)" aria-label="Clear search">×</button></div>
   <div class="sinfo" id="qi"></div>
   <div class="snav" id="qn"><button id="qp">%PREV%</button><button id="qnx">%NEXT%</button></div>
@@ -239,7 +239,7 @@
 <p>In the player bar you choose which <strong>voices</strong> are heard: one, several or all. That choice also applies to <strong>MIDI</strong> (only the ticked voices sound) and to <strong>MusicXML</strong> (one part per ticked voice). While playing, the notes of <strong>all</strong> voices sounding at that moment are highlighted. The voices of a system are aligned bar by bar, so a duration error in one bar does not shift the rest of the line.</p>
 <h3>Measure warnings</h3>
 <figure><img src="{{img:old7.jpg}}" alt="Measures marked in amber with the warnings panel"><figcaption>Measures that do not add up, marked in amber (here, endings 1 and 2 of the example).</figcaption></figure>
-<p>Measures whose durations do not add up to the time signature are marked in <strong>amber</strong> on the score, and the right panel shows how many there are. The <strong>Previous / Next</strong> buttons (or the <kbd>,</kbd> and <kbd>.</kbd> keys) take you from one to another. Usually it is a note whose duration was misread. The first and last bar of each line may be incomplete (pickup, repeats) and are not flagged.</p>
+<p>Measures whose durations do not add up to the time signature are marked in <strong>amber</strong> on the score, and the right panel shows how many there are. The <strong>Previous / Next</strong> buttons (or the <kbd>,</kbd> and <kbd>.</kbd> keys) take you from one to another. Usually it is a note whose duration was misread. The first and last bar of each line may be incomplete (pickup, repeats) and are not flagged. If a measure has <strong>two voices on the same staff</strong> (stems up and stems down at the same time), each voice is added up on its own, they play together and they are exported to MusicXML as voice 1 and voice 2.</p>
 <h3>Note durations</h3>
 <p>The program reads each note's duration: hollow or filled head, stem, beams or flags and up to two dots. If a note is wrong, select it and change it under <strong>Duration</strong> (whole, half, quarter, eighth, sixteenth) and with the <strong>Dot</strong> button (press once for a dot, twice for a double dot, three times to remove it).</p>
 <h3>Rests, ties and tuplets</h3>
@@ -307,6 +307,6 @@
 <p>The <strong>Manual</strong> button in the header opens this same document without leaving the program, always for the version you have installed. It is shown in the application's language (English or Spanish). It can also be opened in a browser from <code>public/manual.en.html</code> (English) or <code>public/manual.html</code> (Spanish) in the source code.</p>
 </section>
 
-<footer>Note Labeler · User manual · version <span class="appver">1.9.0</span></footer>
+<footer>Note Labeler · User manual · version <span class="appver">2.0.0</span></footer>
 </main>
 </div>

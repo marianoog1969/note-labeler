@@ -456,8 +456,8 @@ export default function App() {
   const slots = useMemo(
     () =>
       buildSlots(
-        resolved.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff, x: r.note.x, dur: durOf(r.note), tied: r.note.tied })),
-        (data?.analysis.rests ?? []).map((r) => ({ staff: r.staff, x: r.x, dur: restDur(r) })),
+        resolved.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff, x: r.note.x, dur: durOf(r.note), tied: r.note.tied, lane: r.note.lane })),
+        (data?.analysis.rests ?? []).map((r) => ({ staff: r.staff, x: r.x, dur: restDur(r), lane: r.lane })),
         (si) => data?.analysis.staves[si]?.sp ?? 16,
         { sysOf: (si) => sysT[si], enabled: voiceOn, repeats }
       ),
@@ -667,20 +667,21 @@ export default function App() {
   );
 
   // ---------------------------------------------------------- avisos de compases
-  interface Warn { staff: number; x0: number; x1: number; top: number; bottom: number; sum: number; expected: number; noteId: number | null }
+  interface Warn { staff: number; lane: number; x0: number; x1: number; top: number; bottom: number; sum: number; expected: number; noteId: number | null }
   const warns = useMemo<Warn[]>(() => {
     if (!data) return [];
     const st = data.analysis.staves;
     const base = buildSlots(
-      resolved.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff, x: r.note.x, dur: durOf(r.note), tied: r.note.tied })),
-      data.analysis.rests.map((r) => ({ staff: r.staff, x: r.x, dur: restDur(r) })),
+      resolved.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff, x: r.note.x, dur: durOf(r.note), tied: r.note.tied, lane: r.note.lane })),
+      data.analysis.rests.map((r) => ({ staff: r.staff, x: r.x, dur: restDur(r), lane: r.lane })),
       (si) => st[si]?.sp ?? 16
     );
     const bars = st.map((s) => mergedBars(s));
     const sums = new Map<string, { sum: number; id: number | null }>();
     for (const s of base) {
       const b = bars[s.staff].filter((x) => x < s.x).length;
-      const k = `${s.staff}|${b}`;
+      // a dos voces, cada voz del compás suma por su lado
+      const k = `${s.staff}|${b}|${s.lane ?? 0}`;
       const cur = sums.get(k);
       sums.set(k, { sum: (cur?.sum ?? 0) + s.dur, id: cur?.id ?? (s.ids[0] ?? null) });
     }
@@ -691,17 +692,18 @@ export default function App() {
     const meterSum = meter === "auto" ? null : (METERS.find((m) => m.id === meter)?.sixteenths ?? null);
     const plausible = new Set(METERS.map((m) => m.sixteenths as number));
     // zonas entre indicaciones de compás: cada una tiene su suma esperada (la más repetida en ella)
-    const zones = meterZones(st, [...sums.keys()].map((k) => k.split("|").map(Number) as [number, number]));
+    const sb = (k: string) => k.split("|").slice(0, 2).join("|");
+    const zones = meterZones(st, [...new Set([...sums.keys()].map(sb))].map((k) => k.split("|").map(Number) as [number, number]));
     const zoneCount = new Map<number, Map<number, number>>();
     sums.forEach((v, k) => {
-      const z = zones.get(k) ?? 0;
+      const z = zones.get(sb(k)) ?? 0;
       const m = zoneCount.get(z) ?? new Map<number, number>();
       m.set(v.sum, (m.get(v.sum) ?? 0) + 1);
       zoneCount.set(z, m);
     });
     const zoneExpected = new Map<number, number>();
     zoneCount.forEach((m, z) => { let bn = 1, best = 0; m.forEach((n, s) => { if (plausible.has(s) && n > bn) { bn = n; best = s; } }); if (best) zoneExpected.set(z, best); });
-    const valid = (s: number, si = -1, b = -1) => (meterSum !== null ? s === meterSum : plausible.has(s) && (zoneExpected.get(zones.get(`${si}|${b}`) ?? -1) === s || (count.get(s) ?? 0) >= 3 || sums.get(`${si}|${b - 1}`)?.sum === s || sums.get(`${si}|${b + 1}`)?.sum === s));
+    const valid = (s: number, si = -1, b = -1) => (meterSum !== null ? s === meterSum : plausible.has(s) && (zoneExpected.get(zones.get(`${si}|${b}`) ?? -1) === s || (count.get(s) ?? 0) >= 3 || sums.get(`${si}|${b - 1}|0`)?.sum === s || sums.get(`${si}|${b + 1}|0`)?.sum === s));
     let expected = meterSum ?? 0;
     if (!expected) { let bn = 0; count.forEach((n, s) => { if (plausible.has(s) && n > bn) { bn = n; expected = s; } }); }
     const out: Warn[] = [];
@@ -713,13 +715,13 @@ export default function App() {
       firstBar.set(si, Math.min(firstBar.get(si) ?? 1e9, b));
     });
     sums.forEach((v, k) => {
-      const [si, b] = k.split("|").map(Number);
+      const [si, b, lane] = k.split("|").map(Number);
       if (valid(v.sum, si, b) || !expected) return;
-      const zExp = meterSum ?? zoneExpected.get(zones.get(k) ?? -1) ?? expected;
+      const zExp = meterSum ?? zoneExpected.get(zones.get(sb(k)) ?? -1) ?? expected;
       // el primer y el último compás de una línea pueden ser incompletos (anacrusis, repeticiones)
       if (v.sum < zExp && (b === firstBar.get(si) || b === lastBar.get(si))) return;
       const s = st[si];
-      out.push({ staff: si, x0: b > 0 ? bars[si][b - 1] : s.x0, x1: bars[si][b] ?? s.x1, top: s.top, bottom: s.bottom, sum: v.sum, expected: zExp, noteId: v.id });
+      out.push({ staff: si, lane, x0: b > 0 ? bars[si][b - 1] : s.x0, x1: bars[si][b] ?? s.x1, top: s.top, bottom: s.bottom, sum: v.sum, expected: zExp, noteId: v.id });
     });
     return out.sort((p, q) => p.staff - q.staff || p.x0 - q.x0);
   }, [data, resolved, meter]);
@@ -729,13 +731,13 @@ export default function App() {
     const w = warns[warnIdx];
     if (!w || !data) return [] as { ids: number[]; label: string; changes: { ids: number[]; kind: DurKind; dots: number }[] }[];
     const sp = data.analysis.staves[w.staff].sp;
-    const inBar = data.notes.filter((n) => n.staff === w.staff && n.x > w.x0 && n.x <= w.x1).sort((p, q) => p.x - q.x);
+    const inBar = data.notes.filter((n) => n.staff === w.staff && (n.lane ?? 0) === w.lane && n.x > w.x0 && n.x <= w.x1).sort((p, q) => p.x - q.x);
     const groups: NoteState[][] = [];
     for (const n of inBar) {
       const g = groups[groups.length - 1];
       if (g && Math.abs(g[0].x - n.x) < 0.8 * sp) g.push(n); else groups.push([n]);
     }
-    const restSum = data.analysis.rests.filter((r) => r.staff === w.staff && r.x > w.x0 && r.x <= w.x1).reduce((s, r) => s + restDur(r), 0);
+    const restSum = data.analysis.rests.filter((r) => r.staff === w.staff && (r.lane ?? 0) === w.lane && r.x > w.x0 && r.x <= w.x1).reduce((s, r) => s + restDur(r), 0);
     const cur = groups.map((g) => durOf(g[0]));
     const base = cur.reduce((s, d) => s + d, 0) + restSum;
     const opts = (g: NoteState[]) => {
@@ -894,15 +896,15 @@ export default function App() {
       Object.assign(sysAll, sysTable(pd.analysis.staves, staffBase, sysBase));
       sysBase += pd.analysis.staves.length;
       const sl = buildSlots(
-        res.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff + staffBase, x: r.note.x, dur: durOf(r.note), tied: r.note.tied })),
-        pd.analysis.rests.map((r) => ({ staff: r.staff + staffBase, x: r.x, dur: restDur(r) })),
+        res.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff + staffBase, x: r.note.x, dur: durOf(r.note), tied: r.note.tied, lane: r.note.lane })),
+        pd.analysis.rests.map((r) => ({ staff: r.staff + staffBase, x: r.x, dur: restDur(r), lane: r.lane })),
         (si) => pd.analysis.staves[si - staffBase]?.sp ?? 16,
         { sysOf: (si) => sysAll[si], enabled: voiceOn, startAt: tOff, repeats: false }
       );
       all.push(...sl);
       const sp2 = repeats ? buildSlots(
-        res.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff + staffBase, x: r.note.x, dur: durOf(r.note), tied: r.note.tied })),
-        pd.analysis.rests.map((r) => ({ staff: r.staff + staffBase, x: r.x, dur: restDur(r) })),
+        res.map((r) => ({ id: r.note.id, midi: r.midi, staff: r.note.staff + staffBase, x: r.note.x, dur: durOf(r.note), tied: r.note.tied, lane: r.note.lane })),
+        pd.analysis.rests.map((r) => ({ staff: r.staff + staffBase, x: r.x, dur: restDur(r), lane: r.lane })),
         (si) => pd.analysis.staves[si - staffBase]?.sp ?? 16,
         { sysOf: (si) => sysAll[si], enabled: voiceOn, startAt: tOffP, repeats: true }
       ) : sl;
