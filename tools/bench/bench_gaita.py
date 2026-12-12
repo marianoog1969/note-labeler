@@ -1,0 +1,166 @@
+"""Banco de gaitas.
+
+  escocesa  Melodías del Ryan's Mammoth Collection (1883, dominio público; corpus de music21) pasadas a la escala de la
+            gaita escocesa (Sol4..La5, sin armadura) y grabadas con el modo bagpipe de LilyPond, con adornos al azar
+            (\\grg, \\dblX, \\thrwd, \\taor...). La solución sale del propio ABC: los adornos no cuentan como notas.
+  gallega   Partituras de gaita gallega de github.com/nitomartinez/gaita (GPL-3, cada fichero lo dice en su cabecera),
+            grabadas con LilyPond. Sin solución conocida: se mide qué parte de los compases cuadra.
+
+Uso:
+  apt install lilypond; pip install music21
+  cd coretest && cargo build --release && cd ..
+  python3 bench_gaita.py escocesa N [carpeta_trabajo]
+  python3 bench_gaita.py gallega [carpeta_trabajo]     # clona el repositorio en carpeta_trabajo/gaita
+"""
+import subprocess, json, sys, os, glob, difflib, collections, random, shutil
+S = os.path.dirname(os.path.abspath(__file__))
+BIN = S + '/coretest/target/release/coretest'
+MODE = sys.argv[1] if len(sys.argv) > 1 else 'escocesa'
+TF = {3: 2/3, 5: 4/5, 6: 4/6, 7: 4/7}
+REST = {'whole': 16, 'half': 8, 'quarter': 4, 'eighth': 2, 'sixteenth': 1}
+def df(d): return 1.75 if d >= 2 else 1.5 if d == 1 else 1
+def ndur(n):
+    b = (8 if n['stem'] else 16) if n['hollow'] else [4, 2, 1, 0.5][min(max(n['beams'], 0), 3)]
+    return b * df(n['dots']) * TF.get(n['tuplet'], 1)
+
+def detect(png):
+    return json.loads(subprocess.run([BIN, png], capture_output=True, text=True).stdout)
+
+def bars(a):
+    """(compases que cuadran, compases): suma = la más repetida; el 1.º y el último de cada línea pueden ser incompletos."""
+    items = collections.defaultdict(list)
+    for n in a['notes']: items[n['staff']].append((n['x'], ndur(n)))
+    for r in a['rests']: items[r['staff']].append((r['x'], REST[r['kind']] * df(r['dots']) * TF.get(r['tuplet'], 1)))
+    ms = {}
+    for si, it in items.items():
+        st = a['staves'][si]; bl = []
+        for x in sorted(st['barlines']):
+            if not bl or x - bl[-1] > 1.2 * st['sp']: bl.append(x)
+        it.sort(); last = -1e9
+        for x, d in it:
+            if x - last < 0.6 * st['sp']: continue
+            last = x; k = (si, sum(b < x for b in bl)); ms[k] = ms.get(k, 0) + d
+    ms = {k: round(v, 3) for k, v in ms.items()}
+    mode = collections.Counter(ms.values()).most_common(1)[0][0] if ms else 0
+    fb, lb = {}, {}
+    for (si, b) in ms: fb[si] = min(fb.get(si, 1e9), b); lb[si] = max(lb.get(si, -1), b)
+    return sum(1 for (si, b), v in ms.items() if v == mode or (v < mode and b in (fb[si], lb[si]))), len(ms)
+
+def render_ly(ly, out, cwd):
+    """1.ª página del .ly a PNG gris de 200 ppp."""
+    tmp = out[:-4] + '_tmp'; shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
+    subprocess.run(['lilypond', '-dno-point-and-click', '-dresolution=200', '--png', '-dpixmap-format=pnggray',
+                    '-o', tmp + '/x', ly], cwd=cwd, capture_output=True, timeout=300)
+    pages = sorted(glob.glob(tmp + '/x*.png'))
+    if pages: os.rename(pages[0], out)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return os.path.exists(out)
+
+# ---------------------------------------------------------------- gaita gallega (partituras reales, GPL-3)
+if MODE == 'gallega':
+    W = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
+    R = W + '/gaita'
+    if not os.path.exists(R):
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/nitomartinez/gaita', R])
+    T = collections.Counter()
+    for ly in sorted(glob.glob(R + '/src/*.ly')):
+        if 'GNU General Public License' not in open(ly, encoding='utf-8', errors='replace').read(2000): continue
+        name = os.path.basename(ly)[:-3]; png = f'{W}/gallega_{name}.png'
+        if not os.path.exists(png) and not render_ly(os.path.basename(ly), png, os.path.dirname(ly)):
+            print('ERR', name); continue
+        a = detect(png); ok, n = bars(a)
+        T['bars'] += n; T['ok'] += ok; T['notes'] += len(a['notes'])
+        print(name[:40].ljust(40), 'notas', len(a['notes']), 'compases %d/%d' % (ok, n))
+    print('TOTAL gallega', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])))
+    sys.exit()
+
+# ---------------------------------------------------------------- gaita escocesa (sintética con solución)
+from music21 import corpus, converter, stream, note, chord
+N = int(sys.argv[2]) if len(sys.argv) > 2 else 20
+W = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
+PIPE = ['G', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'A']  # Sol4..La5; Sol4 = diatónico 33; Mi4 = 31 es la 1.ª línea
+LDUR = {4: '1', 3: '2.', 2: '2', 1.5: '4.', 1: '4', 0.75: '8.', 0.5: '8', 0.25: '16', 0.125: '32'}
+def graces(p, rnd):
+    """Adornos válidos antes de la nota p (índice en PIPE)."""
+    g = []
+    if p < 7: g.append('\\grg')
+    if p < 5: g.append('\\gre')
+    if p < 4: g.append('\\grd')
+    if p == 7: g.append('\\grA')
+    if 1 <= p <= 6: g.append('\\dbl' + PIPE[p])
+    if p == 4: g.append('\\thrwd')
+    if p == 5: g.append('\\taor')
+    return rnd.choice(g) if g else ''
+def tune(p, rnd):
+    """(texto .ly, solución [(paso desde Mi4, negras)]) o None si la melodía no cabe en la gaita."""
+    sc = converter.parse(p)
+    if isinstance(sc, stream.Opus): sc = sc.scores[0]
+    part = sc.parts[0] if sc.parts else sc
+    ms = list(part.getElementsByClass(stream.Measure))[:24]
+    ns = [n for m in ms for n in m.notesAndRests]
+    if not ns or any(isinstance(n, chord.Chord) or n.duration.tuplets or n.duration.isGrace for n in ns): return None
+    steps = [n.pitch.diatonicNoteNum for n in ns if isinstance(n, note.Note)]
+    if not steps or max(steps) - min(steps) > 8: return None
+    sh = 33 - min(steps) + rnd.randint(0, 8 - (max(steps) - min(steps)))  # 33 = Sol4
+    ts = ms[0].timeSignature or part.recurse().getElementsByClass('TimeSignature').first()
+    if ts is None: return None
+    full = ts.barDuration.quarterLength
+    body, gt = [], []
+    first = sum(float(n.duration.quarterLength) for n in ms[0].notesAndRests)
+    if 0 < first < full:
+        if first not in LDUR: return None
+        body.append('\\partial ' + LDUR[first])
+    for m in ms:
+        for n in m.notesAndRests:
+            ql = float(n.duration.quarterLength)
+            if ql not in LDUR: return None
+            if isinstance(n, note.Rest): body.append('r' + LDUR[ql]); continue
+            k = n.pitch.diatonicNoteNum + sh - 33
+            pre = graces(k, rnd) + ' ' if rnd.random() < 0.45 else ''
+            body.append(pre + PIPE[k] + LDUR[ql])
+            gt.append((n.pitch.diatonicNoteNum + sh - 31, ql))
+        body.append('|')
+    ly = ('\\version "2.24.0"\n\\include "bagpipe.ly"\n\\paper { tagline = ##f }\n'
+          '\\score { { \\bagpipeKey \\time %s %s } \\layout { } }\n' % (ts.ratioString, ' '.join(body)))
+    return ly, gt
+
+rnd = random.Random(7)
+ps = sorted(str(p) for p in corpus.corpora.CoreCorpus().getPaths() if 'ryansMammoth' in str(p))
+rnd.shuffle(ps)
+T = collections.Counter(); CONF = collections.Counter(); MISS = collections.Counter(); done = 0
+for p in ps:
+    if done >= N: break
+    name = os.path.basename(p)[:-4]
+    try:
+        r = tune(p, random.Random(name))
+        if not r: continue
+        ly, g = r
+        png = f'{W}/escocesa_{name}.png'
+        if not os.path.exists(png):
+            open(f'{W}/escocesa_{name}.ly', 'w').write(ly)
+            if not render_ly(f'escocesa_{name}.ly', png, W): print('ERR render', name); continue
+        done += 1
+        a = detect(png)
+        det = [(n['step'], ndur(n) / 4) for n in sorted(a['notes'], key=lambda n: (n['staff'], n['x']))]
+        g = g[:len(det) + 5]
+        sm = difflib.SequenceMatcher(None, [x[0] for x in det], [x[0] for x in g], autojunk=False)
+        pm = sum(b.size for b in sm.get_matching_blocks()); dm = 0
+        for b in sm.get_matching_blocks():
+            for k in range(b.size):
+                if abs(det[b.a + k][1] - g[b.b + k][1]) < 1e-3: dm += 1
+                else: CONF[(g[b.b + k][1], round(det[b.a + k][1], 3))] += 1
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            if tag in ('delete', 'replace'):
+                for x in det[i1:i2]: MISS[('sobra', x[0])] += 1
+            if tag in ('insert', 'replace'):
+                for x in g[j1:j2]: MISS[('falta', x[0])] += 1
+        ok, nb = bars(a)
+        T['gt'] += min(len(g), len(det)); T['det'] += len(det); T['pitch'] += pm; T['dur'] += dm; T['bars'] += nb; T['bars_ok'] += ok
+        print(name[:28].ljust(28), 'gt', len(g), 'det', len(det), 'altura %.0f%%' % (100 * pm / max(1, len(det))),
+              'dur %.0f%%' % (100 * dm / max(1, pm)), 'compases %d/%d' % (ok, nb))
+    except Exception as e:
+        print('ERR', name, repr(e)[:120])
+print('TOTAL escocesa', dict(T), 'altura ok/det %.1f%%' % (100 * T['pitch'] / max(1, T['det'])),
+      'dur ok/altura ok %.1f%%' % (100 * T['dur'] / max(1, T['pitch'])), 'compases %.1f%%' % (100 * T['bars_ok'] / max(1, T['bars'])))
+print('duración (correcta -> leída), las más frecuentes:', CONF.most_common(10))
+print('notas que faltan/sobran por paso (0 = 1.ª línea):', MISS.most_common(12))
