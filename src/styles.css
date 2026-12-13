@@ -208,12 +208,3 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border: 1px soli
 .fixes{display:flex;flex-direction:column;gap:6px}
 .mixrow{display:flex;align-items:center;gap:6px;margin:4px 0}.mixrow input[type=range]{flex:1;min-width:0}.mixname{width:44px;font-size:12px}.mixrow select{max-width:92px;font-size:12px}.chk{display:flex;gap:6px;align-items:center;font-size:13px;margin:4px 0}
 .mixcard{margin:6px 0}.mixrow select{flex:1;min-width:0;max-width:none}.vol{width:100%;margin:2px 0}
-
-/* ---------------------------------------------------------- splash */
-.splash { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: var(--bg); cursor: default; transition: opacity .4s ease; animation: splash-in .35s ease; }
-.splash.fading { opacity: 0; pointer-events: none; }
-.splash img { width: 128px; height: 128px; margin-bottom: 8px; filter: drop-shadow(0 8px 20px rgba(20, 30, 60, .18)); }
-.splash-name { font-size: 34px; font-weight: 700; color: var(--text); letter-spacing: .3px; }
-.splash-tag { font-size: 15px; color: var(--muted); }
-.splash-ver { font-size: 12.5px; color: #8a94a6; margin-top: 6px; }
-@keyframes splash-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }

@@ -11,7 +11,6 @@ import { Player, buildSlots, endOf } from "./player";
 import { renderAudio, encodeWav, encodeMp3, bytesToB64 } from "./audio";
 import { sysTable, maxVoices, mergedBars, meterZones, type SysInfo } from "./systems";
 import { DEFAULT_INSTRUMENT, INSTRUMENT_IDS, Instrument, isInstrument, loadInstrument } from "./sampler";
-import appIcon from "./assets/app-icon.png";
 import { DONATE_URL, DONATE_CONFIGURED, DONATE_QR } from "./donate";
 import { ACC_SYMBOL, buildLabels, effectiveStaffSetup, resolveNames, type Clef, type Notation } from "./names";
 import { DPI, canvasToPngB64, loadPdf, renderPage, type PdfDoc } from "./pdf";
@@ -130,12 +129,6 @@ export default function App() {
   const [busyText, setBusyText] = useState("");
   const [toast, setToast] = useState<Toast>(null);
   const [newVer, setNewVer] = useState<string | null>(null);
-  // Splash de bienvenida: 3 s al abrir, luego se desvanece; un clic lo cierra antes.
-  const [splash, setSplash] = useState<"on" | "fading" | "off">("on");
-  useEffect(() => {
-    if (splash === "on") { const t = setTimeout(() => setSplash("fading"), 3000); return () => clearTimeout(t); }
-    if (splash === "fading") { const t = setTimeout(() => setSplash("off"), 400); return () => clearTimeout(t); }
-  }, [splash]);
   useEffect(() => { void checkUpdate(__APP_VERSION__).then(setNewVer); }, []);
   const [undoCount, setUndoCount] = useState(0);
   const [redoCount, setRedoCount] = useState(0);
@@ -1085,14 +1078,6 @@ export default function App() {
 
   return (
     <div className="shell">
-      {splash !== "off" && (
-        <div className={"splash" + (splash === "fading" ? " fading" : "")} onClick={() => setSplash("fading")}>
-          <img src={appIcon} alt="" width={128} height={128} />
-          <div className="splash-name">Note Labeler</div>
-          <div className="splash-tag">{L.tagline}</div>
-          <div className="splash-ver">v{__APP_VERSION__}</div>
-        </div>
-      )}
       {/* ---------------------------------------------------------- cabecera */}
       <header className="top">
         <div className="brand">

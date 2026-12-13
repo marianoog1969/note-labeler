@@ -17,7 +17,22 @@
         "width": 1440,
         "height": 900,
         "minWidth": 1100,
-        "minHeight": 640
+        "minHeight": 640,
+        "visible": false,
+        "center": true
+      },
+      {
+        "label": "splashscreen",
+        "url": "splash.html",
+        "title": "Note Labeler",
+        "width": 440,
+        "height": 340,
+        "resizable": false,
+        "decorations": false,
+        "center": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "backgroundColor": "#13233a"
       }
     ],
     "security": { "csp": null }
