@@ -22,7 +22,7 @@ const KEYS_EN: Array<[number, string]> = [
 
 const es = {
   keys: KEYS_ES,
-  tagline: "Pon nombre a las notas de un PDF",
+  tagline: "Tus partituras, nota a nota",
   newVersion: "Hay una versión nueva:", download: "Descargar",
   donate: "Donar", donateTip: "Apoyar el proyecto",
   manual: "Manual", manualTip: "Abrir el manual de usuario (F1)", help: "Ayuda", helpTip: "Atajos de teclado (?)",
