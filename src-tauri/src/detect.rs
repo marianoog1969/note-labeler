@@ -1543,7 +1543,15 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     let Some((col, s, e)) = proper.or(best) else { return (false, 0, 0) };
     let up = (cy - s as f32) > (e as f32 - cy);
     let win = (1.6 * sp) as usize;
-    let (wa, wb) = if up { (s, (s + win).min(h - 1)) } else { (e.saturating_sub(win), e) };
+    // Ventana de búsqueda desde la punta de la plica. Los corchetes sueltos de una semicorchea con plica corta
+    // (gaita, LilyPond) y la 2.ª/3.ª barra de un grupo pueden quedar a más de 1,6 espacios de la punta: se mira
+    // hasta 2,3 espacios, sin acercarse a menos de 0,7 espacios del centro de la cabeza.
+    let win2 = (2.3 * sp) as usize;
+    let (wa, wb) = if up {
+        (s, (s + win2).min((cy - 0.7 * sp) as usize).max(s + win).min(h - 1))
+    } else {
+        (e.saturating_sub(win2).max((cy + 0.7 * sp) as usize).min(e.saturating_sub(win)), e)
+    };
     let mut most = 0u8;
     for side in [-1isize, 1] {
         let mut per: Vec<u8> = Vec::new();
@@ -1566,8 +1574,9 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                     gap += 1;
                     if gap > 1 || y > wb {
                         if len >= min_t.max(2) {
-                            // dos barras casi pegadas se funden en una sola racha gruesa
-                            runs += if len + 1 >= wb - wa { 0 } else if len as f32 >= 1.45 * sp { 3 } else if len as f32 >= 0.9 * sp { 2 } else { 1 };
+                            // dos barras casi pegadas se funden en una sola racha gruesa (abcm2ps: dos barras gruesas
+                            // con 1 px de hueco miden ~1,5 espacios; tres barras miden 2 o más)
+                            runs += if len + 1 >= wb - wa { 0 } else if len as f32 >= 1.65 * sp { 3 } else if len as f32 >= 0.9 * sp { 2 } else { 1 };
                         }
                         len = 0;
                         gap = 0;
