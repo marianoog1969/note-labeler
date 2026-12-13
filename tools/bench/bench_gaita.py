@@ -121,7 +121,7 @@ def tune(p, rnd):
             gt.append((n.pitch.diatonicNoteNum + sh - 31, ql))
         body.append('|')
     ly = ('\\version "2.24.0"\n\\include "bagpipe.ly"\n\\paper { tagline = ##f }\n'
-          '\\score { { \\bagpipeKey \\time %s %s } \\layout { } }\n' % (ts.ratioString, ' '.join(body)))
+          '\\score { { \\hideKeySignature \\time %s %s } \\layout { } }\n' % (ts.ratioString, ' '.join(body)))
     return ly, gt
 
 rnd = random.Random(7)
