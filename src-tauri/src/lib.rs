@@ -2,6 +2,8 @@ mod detect;
 mod export;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager, State};
 
 /// Lee un fichero y lo devuelve en base64 (para pasarlo a pdf.js).
 #[tauri::command]
@@ -38,12 +40,50 @@ async fn export_pdf(req: export::ExportReq) -> Result<(), String> {
         .map_err(|e| e.to_string())?
 }
 
+/// Tiempo que se muestra la pantalla de inicio.
+const SPLASH_MIN: Duration = Duration::from_millis(3000);
+/// Si la interfaz no avisa a tiempo, se muestra la ventana principal igualmente.
+const SPLASH_MAX: Duration = Duration::from_secs(8);
+
+/// Momento en que arrancó la app, para medir cuánto lleva el splash en pantalla.
+struct Started(Instant);
+
+/// Cierra la pantalla de inicio y muestra la ventana principal.
+fn finish_splash(app: &AppHandle) {
+    if let Some(splash) = app.get_webview_window("splashscreen") {
+        let _ = splash.close();
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+}
+
+/// La interfaz llama a este comando cuando ha terminado de cargar.
+#[tauri::command]
+fn app_ready(app: AppHandle, started: State<'_, Started>) {
+    let rest = SPLASH_MIN.saturating_sub(started.0.elapsed());
+    std::thread::spawn(move || {
+        std::thread::sleep(rest);
+        finish_splash(&app);
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![read_file_b64, write_file_b64, analyze_page, export_pdf])
+        .manage(Started(Instant::now()))
+        .setup(|app| {
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(SPLASH_MAX);
+                finish_splash(&handle);
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![app_ready, read_file_b64, write_file_b64, analyze_page, export_pdf])
         .run(tauri::generate_context!())
         .expect("error al iniciar la aplicación");
 }
