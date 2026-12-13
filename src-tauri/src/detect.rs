@@ -840,7 +840,53 @@ fn remove_staff_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff]) -> Vec<u
             };
             let off = tb + 1;
             let yc = (s.top + k as f32 * s.sp).round() as isize;
+            // LilyPond dibuja las líneas adicionales más gruesas que las del pentagrama (grosor de línea + 0.1 sp):
+            // con el margen fijo no se borran y parten en dos el hueco de la blanca atravesada (Do4, La3, La5...).
+            // Para las adicionales se busca el tramo oscuro vertical real que cruza la línea y se borra si es fino.
+            // tope: grosor de línea + 0.1 sp + 1 px de antialias; una barra de corchea (~0.5 sp) no cabe
+            let cap = ((s.line_px + 0.1 * s.sp + 1.0).round() as isize).min((0.4 * s.sp).round() as isize);
+            let run_at = |x: usize| -> Option<(isize, isize)> {
+                let dark = |y: isize| y >= 0 && y < h as isize && bin[y as usize * w + x] == 1;
+                let ys = (yc - tb..=yc + tb).find(|&y| dark(y))?;
+                let (mut r0, mut r1) = (ys, ys);
+                while dark(r0 - 1) && r1 - r0 <= cap { r0 -= 1; }
+                while dark(r1 + 1) && r1 - r0 <= cap { r1 += 1; }
+                Some((r0, r1))
+            };
+            // grosor real de las adicionales de esta fila: el tramo más repetido (las cabezas y plicas dan tramos largos)
+            let lmax = if ledger {
+                let mut hist = vec![0usize; cap as usize + 2];
+                for x in (s.x0.max(0.0) as usize)..(s.x1 as usize).min(w) {
+                    if let Some((r0, r1)) = run_at(x) { if r1 - r0 + 1 <= cap { hist[(r1 - r0 + 1) as usize] += 1; } }
+                }
+                let (l0, n) = hist.iter().enumerate().max_by_key(|&(_, &n)| n).map(|(l, &n)| (l as isize, n)).unwrap();
+                if n >= 6 { (l0.max(2 * tb + 1) + 1).min((0.4 * s.sp).round() as isize) } else { 0 }
+            } else { 0 };
+            let thick = ledger && lmax > 2 * tb + 2;
+            let runs: Vec<Option<(isize, isize)>> = if thick { (0..w).map(|x| run_at(x)).collect() } else { Vec::new() };
             for x in 0..w {
+                if thick {
+                    let Some((r0, r1)) = runs[x] else { continue };
+                    // tramo demasiado largo: plica, cabeza rellena o trazo que pasa por aquí
+                    if r1 - r0 + 1 > lmax || r0 < 1 || r1 + 1 >= h as isize - 1 { continue; }
+                    // una línea es horizontal y acaba en seco: el mismo tramo (±1 px) se repite en las columnas vecinas
+                    // y a cada lado termina en blanco o en un trazo largo (la cabeza que atraviesa). El vértice de una
+                    // ligadura o el trazo de un corchete también cruzan la fila, pero van cambiando de altura poco a poco.
+                    let short = |c: usize| matches!(runs[c], Some((a, b)) if b - a + 1 <= lmax && (a - r0).abs() <= 1 && (b - r1).abs() <= 1);
+                    let stop = |c: usize| match runs[c] { None => true, Some((a, b)) => b - a + 1 > lmax };
+                    let (mut l, mut r) = (x, x);
+                    while l > 0 && short(l - 1) { l -= 1; }
+                    while r + 1 < w && short(r + 1) { r += 1; }
+                    if !(l > 0 && r + 1 < w && stop(l - 1) && stop(r + 1)) { continue; }
+                    let enclosed = |row: isize| {
+                        let r = row as usize * w;
+                        x >= 5 && x + 5 < w && (x - 4..x).any(|xx| bin[r + xx] == 1) && (x + 1..=x + 4).any(|xx| bin[r + xx] == 1)
+                    };
+                    // cabeza pegada a la adicional por un solo lado: se conserva (cierra su hueco); atravesada: se borra
+                    if enclosed(r0 - 1) != enclosed(r1 + 1) { continue; }
+                    for y in r0..=r1 { out[y as usize * w + x] = 0; }
+                    continue;
+                }
                 let ya = yc - off;
                 let yb = yc + off;
                 if ya < 0 || yb >= h as isize {

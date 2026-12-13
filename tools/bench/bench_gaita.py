@@ -62,9 +62,16 @@ if MODE == 'gallega':
     R = W + '/gaita'
     if not os.path.exists(R):
         subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/nitomartinez/gaita', R])
+    # Las fuentes son de LilyPond 2.8/2.16: \\relative sin nota de partida era relative c' y en 2.24 es relative f,
+    # así que sin convert-ly todo sale una octava (o más) por debajo, con muchas líneas adicionales que la gaita no tiene.
+    C = W + '/gaita_conv'
+    if not os.path.exists(C):
+        shutil.copytree(R + '/src', C)
+        for ly in glob.glob(C + '/*.ly'): subprocess.run(['convert-ly', '-e', ly], capture_output=True)
     T = collections.Counter()
-    for ly in sorted(glob.glob(R + '/src/*.ly')):
-        if 'GNU General Public License' not in open(ly, encoding='utf-8', errors='replace').read(2000): continue
+    for ly in sorted(glob.glob(C + '/*.ly')):
+        head = open(ly, encoding='utf-8', errors='replace').read()
+        if 'GNU General Public License' not in head[:2500] or '\\score' not in head: continue
         name = os.path.basename(ly)[:-3]; png = f'{W}/gallega_{name}.png'
         if not os.path.exists(png) and not render_ly(os.path.basename(ly), png, os.path.dirname(ly)):
             print('ERR', name); continue
