@@ -42,10 +42,11 @@
 
 <section id="primeros-pasos">
 <h2>2. Primeros pasos</h2>
+<p>Al abrir el programa aparece durante unos <strong>3 segundos</strong> una pantalla de inicio con el icono, el nombre, el lema «Tus partituras, nota a nota» y la versión instalada. Después se abre la ventana principal.</p>
 <p>Con tres pasos tienes la partitura rotulada:</p>
 <ol class="steps">
 <li><strong>Abre el PDF.</strong> Pulsa <em>Abrir</em>, arrastra el archivo a la ventana o elige uno de la lista de <em>Recientes</em>. La página se analiza sola (unos segundos).</li>
-<li><strong>Elige la armadura</strong> en el panel izquierdo. Es el único dato que el programa no puede adivinar: si la partitura tiene 3 bemoles, elige «3 ♭ · Mi♭ M / Do m».</li>
+<li><strong>Revisa la armadura</strong> en el panel izquierdo. Por defecto se lee sola en cada pentagrama (<em>Automática</em>); si se equivoca, elígela a mano: si la partitura tiene 3 bemoles, «3 ♭ · Mi♭ M / Do m».</li>
 <li><strong>Pulsa «Exportar PDF»</strong> y elige dónde guardar la copia. Por defecto se llama igual que el original con <code>_notas</code> al final.</li>
 </ol>
 <figure><img src="{{img:old2.jpg}}" alt="Pantalla de inicio con zona para arrastrar el PDF y archivos recientes"><figcaption>Pantalla de inicio: arrastra aquí el PDF o abre uno de los recientes.</figcaption></figure>
@@ -97,8 +98,11 @@
 <h2>5. Revisar y corregir</h2>
 <h3>Qué detecta el programa solo</h3>
 <ul>
-<li>Los pentagramas y todas las notas con plica.</li>
-<li>Las barras de compás.</li>
+<li>Los pentagramas y todas las notas con plica, también las muy graves o muy agudas con <strong>4, 5 o 6 líneas adicionales</strong>.</li>
+<li>La clave y la <strong>armadura</strong> de cada pentagrama, también con varios sostenidos.</li>
+<li>Las barras de compás y las <strong>indicaciones de compás</strong> (cifras, «C» y «¢»), también cuando cambian a mitad de línea.</li>
+<li>La figura de cada nota, de la redonda a la <strong>fusa</strong>, los puntillos, los silencios y los <strong>tresillos</strong> y otros grupos por su cifra, con o sin corchete.</li>
+<li><strong>Dos voces en un mismo pentagrama</strong> (plicas hacia arriba y hacia abajo en el mismo compás): cada voz lleva su propio tiempo.</li>
 <li>Los signos de alteración (<strong>♭ ♮ ♯</strong>) escritos delante de una nota. Esas notas se marcan con un <strong>círculo naranja</strong>.</li>
 </ul>
 <h3>Revisión rápida</h3>
@@ -185,6 +189,7 @@
 <tr><td>Notas ligadas</td><td>Las dos notas llevan nombre.</td></tr>
 <tr><td>Acordes y dos voces en la misma columna</td><td>Los nombres se apilan hacia abajo: primero la nota más aguda.</td></tr>
 <tr><td>Pentagramas dobles (piano, dos voces)</td><td>Cada pentagrama lleva sus nombres debajo.</td></tr>
+<tr><td>Dos voces en un mismo pentagrama</td><td>Todas las notas llevan nombre. Una cabeza con plica hacia arriba y hacia abajo a la vez cuenta para las dos voces.</td></tr>
 </table>
 </section>
 
@@ -192,7 +197,7 @@
 <h2>10. Límites</h2>
 <ul>
 <li>La clave (Sol y Fa en 4.ª) y la armadura se detectan al principio de cada pentagrama. Las claves de Do y los cambios de clave o armadura a mitad de un pentagrama no se reconocen; en ese caso elige el ajuste a mano.</li>
-<li>Las <strong>notas huecas</strong> (blancas y redondas) se detectan, pero con menos fiabilidad que las negras, sobre todo sobre líneas adicionales o junto a alteraciones. Revisa siempre las páginas y añade a mano lo que falte con el modo <em>Añadir nota</em>.</li>
+<li>Las <strong>notas huecas</strong> (blancas y redondas) se detectan, pero con menos fiabilidad que las negras, sobre todo junto a alteraciones. Las que tienen muchas líneas adicionales se leen mucho mejor que antes, pero conviene revisarlas. Revisa siempre las páginas y añade a mano lo que falte con el modo <em>Añadir nota</em>.</li>
 <li>Funciona mejor con <strong>PDF «limpios»</strong> exportados desde un editor de partituras (Finale, MuseScore, Sibelius…). Los escaneos torcidos o de baja calidad pueden dar resultados pobres.</li>
 <li>Las páginas <strong>rotadas</strong> no están soportadas.</li>
 <li>Los becuadros y sostenidos están comprobados con partituras reales. Los <strong>bemoles accidentales</strong> aún no se han probado tanto: revisa estos con especial atención.</li>
@@ -239,7 +244,7 @@
 
 <p>Los compases cuya suma de duraciones no cuadra con el compás se marcan en <strong>ámbar</strong> sobre la partitura, y el panel derecho muestra cuántos hay. Los botones <strong>Anterior / Siguiente</strong> (o las teclas <kbd>,</kbd> y <kbd>.</kbd>) te llevan de uno a otro. Normalmente es una nota con la duración mal leída. El primer y el último compás de cada línea pueden ser incompletos (anacrusis, repeticiones) y no se avisan. Si un compás tiene <strong>dos voces en el mismo pentagrama</strong> (plicas hacia arriba y hacia abajo a la vez), cada voz suma por su lado, suenan a la vez y en MusicXML salen como voz 1 y voz 2.</p>
 <h3>Duración de las notas</h3>
-<p>El programa lee la duración de cada nota: cabeza hueca o rellena, plica, barras o corchetes y hasta dos puntillos. Si una nota está mal, selecciónala y cámbiala en <strong>Duración</strong> (redonda, blanca, negra, corchea, semicorchea) y con el botón <strong>Puntillo</strong> (pulsa una vez para puntillo, dos para doble puntillo, tres para quitarlo).</p>
+<p>El programa lee la duración de cada nota: cabeza hueca o rellena, plica, barras o corchetes y hasta dos puntillos. Si una nota está mal, selecciónala y cámbiala en <strong>Duración</strong> (redonda, blanca, negra, corchea, semicorchea, fusa) y con el botón <strong>Puntillo</strong> (pulsa una vez para puntillo, dos para doble puntillo, tres para quitarlo).</p>
 <h3>Silencios, ligaduras y grupos especiales</h3>
 <ul>
 <li><strong>Silencios:</strong> se detectan y se marcan con un recuadro verde. Cuentan en el tiempo al reproducir y exportar. Puedes pulsarlos para cambiar su duración, borrarlos o añadir los que falten (ver «Edición avanzada»).</li>
@@ -249,7 +254,7 @@
 <h3>Exportar MIDI y MusicXML</h3>
 <p>El botón <strong>MIDI</strong> guarda un archivo <code>.mid</code> con el instrumento, el tempo y el compás elegidos (si el compás está en <em>Auto</em>, se deduce de la partitura).</p>
 <p>El botón <strong>MusicXML</strong> guarda un archivo <code>.musicxml</code> que abren MuseScore, Finale, Sibelius y otros programas, con compases, silencios, ligaduras, tresillos, armadura y clave.</p>
-<div class="warn box"><b>Límites</b>La lectura del ritmo no es perfecta: en las partituras de prueba, alrededor del 92 % de las notas salen con su altura y duración exactas y más del 90 % de los compases suman bien; el resto se marca en ámbar como aviso. Fallan sobre todo las barras complejas con semicorcheas mezcladas con corcheas. No se detectan silencios dentro de un grupo con corchete. Un cambio de compás a mitad de línea se avisa en ámbar si dura un solo compás (si dura varios, no). Las repeticiones solo se entienden dentro de una misma página. No se transpone para el saxo. Conviene revisar y corregir las duraciones dudosas.</div>
+<div class="warn box"><b>Límites</b>La lectura del ritmo no es perfecta: en las partituras de prueba, alrededor del 92 % de las notas salen con su altura y duración exactas y más del 90 % de los compases suman bien; el resto se marca en ámbar como aviso. Fallan sobre todo las barras complejas con semicorcheas mezcladas con corcheas. No se detectan silencios dentro de un grupo con corchete. Las indicaciones de compás (también «C» y «¢») se leen aunque cambien a mitad de línea, y cada zona se suma con su propio compás; si alguna no se ve, un compás distinto del vecino se avisa en ámbar. Las repeticiones solo se entienden dentro de una misma página. No se transpone para el saxo. Conviene revisar y corregir las duraciones dudosas.</div>
 <p>Sonidos: FluidR3_GM (licencia CC BY 3.0).</p>
 </section>
 

@@ -3,6 +3,12 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Nuevo: pantalla de inicio de 3 segundos al abrir, con el icono, el nombre, el lema «Tus partituras, nota a nota» y la versión.
+- Detector: tresillos de abcm2ps (cifra «3» en cursiva) que no se reconocían, y menos grupos de 4 y 6 falsos. Banco `bench_tresillos.py`: acierto del 76,5 % al 94,2 %.
+- Detector: blancas atravesadas por líneas adicionales gruesas (LilyPond), y corchetes y barras de semicorchea con plica corta que se leían como corcheas.
+- Manuales (español e inglés) y README al día con lo que detecta ahora el programa.
+
 ## 2.0.0
 - Nuevo: **dos voces en un mismo pentagrama**. En un compás con notas de plica arriba y de plica abajo a la vez, cada voz lleva su propio tiempo: suenan a la vez, los avisos ámbar suman cada voz por su lado y en MusicXML salen como voz 1 y voz 2. Una cabeza con plicas hacia arriba y hacia abajo (unísono o intervalo pegado) se reparte entre las dos voces, y la plica de la nota vecina ya no se toma como propia. Prueba sintética (`tools/bench/bench_voices.py`): compases que cuadran del 34 % al 95 %.
 - Detector: notas con 4, 5 y 6 líneas adicionales (muy graves o muy agudas) que no se detectaban. Prueba sintética (`bench_ledger.py`): notas encontradas del 90,6 % al 99,6 %, sin notas de más.
