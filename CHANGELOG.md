@@ -3,6 +3,9 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Nuevo: **14 instrumentos más para reproducir**, que se descargan de GitHub la primera vez que se eligen y se quedan guardados en el equipo: gaita escocesa (con dos bordones tenores y el bajo), gaita gallega (con ronco), flauta travesera, whistle, flauta dulce, oboe, trompeta, trombón, violín, violonchelo, guitarra, acordeón, coro y voz. Los cuatro de siempre siguen incluidos. En el selector, los que aún no están descargados llevan «↓». Sirven también para el mezclador por voces, la exportación de audio y el MIDI.
+
 ## 2.0.0
 - Nuevo: **dos voces en un mismo pentagrama**. En un compás con notas de plica arriba y de plica abajo a la vez, cada voz lleva su propio tiempo: suenan a la vez, los avisos ámbar suman cada voz por su lado y en MusicXML salen como voz 1 y voz 2. Una cabeza con plicas hacia arriba y hacia abajo (unísono o intervalo pegado) se reparte entre las dos voces, y la plica de la nota vecina ya no se toma como propia. Prueba sintética (`tools/bench/bench_voices.py`): compases que cuadran del 34 % al 95 %.
 - Detector: notas con 4, 5 y 6 líneas adicionales (muy graves o muy agudas) que no se detectaban. Prueba sintética (`bench_ledger.py`): notas encontradas del 90,6 % al 99,6 %, sin notas de más.

@@ -1,6 +1,6 @@
 // Exportar el audio (WAV o MP3) renderizando con los mismos instrumentos que la reproducción.
-import { Instrument, getBank, loadInstrument } from "./sampler";
-import { PlayOpts, Slot, click, voice } from "./player";
+import { DRONES, Instrument, getBank, loadInstrument } from "./sampler";
+import { PlayOpts, Slot, click, drone, voice } from "./player";
 
 const RATE = 44100;
 
@@ -22,6 +22,7 @@ export async function renderAudio(slots: Slot[], bpm: number, instrument: Instru
     const t = lead + s.t * unit;
     for (const q of s.notes) { const l = q.len * unit; voice(ctx as unknown as AudioContext, bank, q.midi, t, Math.max(0.05, Math.min(l * 0.95, l - 0.03)), vol); }
   }
+  for (const m of DRONES[instrument] ?? []) drone(ctx as unknown as AudioContext, main, m, lead, end * unit);
   if (o.countIn) for (let k = 0; k < o.countIn * beats; k++) click(ctx as unknown as AudioContext, k * beat * unit, k % beats === 0);
   if (o.metronome) for (let k = 0; k * beat < end; k++) click(ctx as unknown as AudioContext, lead + k * beat * unit, k % beats === 0);
   return ctx.startRendering();

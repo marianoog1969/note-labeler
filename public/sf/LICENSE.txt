@@ -1,2 +1,8 @@
 Sonidos de instrumentos: FluidR3_GM (CC BY 3.0), via midi-js-soundfonts (gleitz).
 https://creativecommons.org/licenses/by/3.0/
+
+Instrumentos descargables (release instruments-v1 en GitHub; cada zip lleva su LICENSE.txt):
+- Flauta, whistle, flauta dulce, oboe, trompeta, trombón, violín, violonchelo, guitarra, acordeón, coro y voz:
+  FluidR3_GM (CC BY 3.0), via midi-js-soundfonts (gleitz).
+- Gaita escocesa: Musyng Kite (CC BY-SA 3.0), via midi-js-soundfonts. https://creativecommons.org/licenses/by-sa/3.0/
+- Gaita gallega: FatBoy (CC BY-SA 3.0), via midi-js-soundfonts. https://creativecommons.org/licenses/by-sa/3.0/
