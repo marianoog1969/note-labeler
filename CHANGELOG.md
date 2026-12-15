@@ -8,6 +8,7 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: tresillos de abcm2ps (cifra «3» en cursiva) que no se reconocían, y menos grupos de 4 y 6 falsos. Banco `bench_tresillos.py`: acierto del 76,5 % al 94,2 %.
 - Detector: blancas atravesadas por líneas adicionales gruesas (LilyPond), y corchetes y barras de semicorchea con plica corta que se leían como corcheas.
 - Manuales (español e inglés) y README al día con lo que detecta ahora el programa.
+- Nuevo: **14 instrumentos más para reproducir**, que se descargan de GitHub la primera vez que se eligen y se quedan guardados en el equipo: gaita escocesa (con dos bordones tenores y el bajo), gaita gallega (con ronco), flauta travesera, whistle, flauta dulce, oboe, trompeta, trombón, violín, violonchelo, guitarra, acordeón, coro y voz. Los cuatro de siempre siguen incluidos. En el selector, los que aún no están descargados llevan «↓». Sirven también para el mezclador por voces, la exportación de audio y el MIDI.
 
 ## 2.0.0
 - Nuevo: **dos voces en un mismo pentagrama**. En un compás con notas de plica arriba y de plica abajo a la vez, cada voz lleva su propio tiempo: suenan a la vez, los avisos ámbar suman cada voz por su lado y en MusicXML salen como voz 1 y voz 2. Una cabeza con plicas hacia arriba y hacia abajo (unísono o intervalo pegado) se reparte entre las dos voces, y la plica de la nota vecina ya no se toma como propia. Prueba sintética (`tools/bench/bench_voices.py`): compases que cuadran del 34 % al 95 %.

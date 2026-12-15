@@ -1,5 +1,5 @@
 // Reproducción de las notas detectadas: una nota tras otra a un tempo fijo; los acordes suenan a la vez.
-import { Bank, DEFAULT_INSTRUMENT, Instrument, getBank, loadInstrument, pickSample } from "./sampler";
+import { Bank, DEFAULT_INSTRUMENT, DRONES, Instrument, getBank, loadInstrument, pickSample } from "./sampler";
 
 export function voice(ctx: AudioContext, bank: Bank, midi: number, t: number, dur: number, vol = 1, out?: AudioNode) {
   const s = pickSample(bank, midi);
@@ -17,6 +17,31 @@ export function voice(ctx: AudioContext, bank: Bank, midi: number, t: number, du
   src.connect(g);
   src.start(t);
   src.stop(end + 0.16);
+}
+
+/** Bordón de gaita: la muestra en bucle durante `dur` segundos, por debajo de la melodía. */
+export function drone(ctx: AudioContext, bank: Bank, midi: number, t: number, dur: number, vol = 1) {
+  const s = pickSample(bank, midi);
+  if (!s || dur <= 0) return;
+  const g = ctx.createGain();
+  g.connect(ctx.destination);
+  const src = ctx.createBufferSource();
+  src.buffer = s.buf;
+  src.playbackRate.value = s.rate;
+  // bucle por la parte estable de la muestra (sin ataque ni final)
+  const len = s.buf.duration;
+  src.loop = true;
+  src.loopStart = Math.min(0.4, len * 0.2);
+  src.loopEnd = Math.max(src.loopStart + 0.2, len * 0.8);
+  const end = t + dur;
+  const lvl = 0.28 * vol;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(lvl, t + 0.15);
+  g.gain.setValueAtTime(lvl, Math.max(t + 0.2, end - 0.05));
+  g.gain.linearRampToValueAtTime(0.0001, end + 0.3);
+  src.connect(g);
+  src.start(t);
+  src.stop(end + 0.35);
 }
 
 export interface PlayNote { id: number; midi: number; staff: number; x: number; dur: number; tied: boolean; lane?: number }
@@ -269,6 +294,7 @@ export class Player {
       this.timers.push(window.setTimeout(() => onNote(ids), Math.max(0, (t - ctx.currentTime) * 1000)));
     });
     const totalSec = endT * unit;
+    for (const m of DRONES[this.instrument] ?? []) drone(ctx, bank, m, t0, totalSec);
     if (o.countIn) for (let k = 0; k < o.countIn * beats; k++) click(ctx, t0 - lead + k * beat * unit, k % beats === 0);
     if (o.metronome) for (let k = 0; k * beat < endT; k++) click(ctx, t0 + k * beat * unit, k % beats === 0);
     this.timers.push(

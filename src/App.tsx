@@ -10,7 +10,7 @@ import { checkUpdate, RELEASES_URL } from "./update";
 import { Player, buildSlots, endOf } from "./player";
 import { renderAudio, encodeWav, encodeMp3, bytesToB64 } from "./audio";
 import { sysTable, maxVoices, mergedBars, meterZones, type SysInfo } from "./systems";
-import { DEFAULT_INSTRUMENT, INSTRUMENT_IDS, Instrument, isInstrument, loadInstrument } from "./sampler";
+import { BUILTIN_IDS, DEFAULT_INSTRUMENT, REMOTE_IDS, Instrument, cachedInstruments, isInstrument, isRemote, loadInstrument } from "./sampler";
 import { DONATE_URL, DONATE_CONFIGURED, DONATE_QR } from "./donate";
 import { ACC_SYMBOL, buildLabels, effectiveStaffSetup, resolveNames, type Clef, type Notation } from "./names";
 import { DPI, canvasToPngB64, loadPdf, renderPage, type PdfDoc } from "./pdf";
@@ -451,6 +451,20 @@ export default function App() {
   if (!player.current) player.current = new Player();
   const [playing, setPlaying] = useState(false);
   const [instLoading, setInstLoading] = useState(false);
+  // instrumentos descargables que ya están en el equipo (los demás llevan ↓ en el selector)
+  const [cachedInst, setCachedInst] = useState<Set<string>>(new Set());
+  useEffect(() => { void cachedInstruments().then((l) => setCachedInst(new Set(l))); }, []);
+  const markCached = useCallback((id: Instrument) => setCachedInst((c) => (c.has(id) ? c : new Set([...c, id]))), []);
+  const instOptions = (
+    <>
+      <optgroup label={L.instBuiltin}>
+        {BUILTIN_IDS.map((id) => <option key={id} value={id}>{L.instNames[id]}</option>)}
+      </optgroup>
+      <optgroup label={L.instRemote}>
+        {REMOTE_IDS.map((id) => <option key={id} value={id}>{L.instNames[id] + (cachedInst.has(id) ? "" : " ↓")}</option>)}
+      </optgroup>
+    </>
+  );
   const sysT = useMemo(() => (data ? sysTable(data.analysis.staves) : {}), [data]);
   const nVoices = useMemo(() => (data ? Math.min(4, maxVoices(data.analysis.staves)) : 1), [data]);
   const slots = useMemo(
@@ -479,8 +493,11 @@ export default function App() {
     let cancel = false;
     player.current!.instrument = instrument;
     setInstLoading(true);
+    const remote = isRemote(instrument) && !cachedInst.has(instrument);
+    if (remote) notify(L.instDownloading);
     player.current!.setInstrument(instrument)
-      .catch(() => { if (!cancel) notify(L.instError, "error"); })
+      .then(() => { if (isRemote(instrument)) markCached(instrument); })
+      .catch(() => { if (!cancel) notify(remote ? L.instDownloadError : L.instError, "error"); })
       .finally(() => { if (!cancel) setInstLoading(false); });
     return () => { cancel = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -497,7 +514,12 @@ export default function App() {
   const loopRef = useRef(loop);
   loopRef.current = loop;
   const seekRef = useRef(0);
-  useEffect(() => { vinst.forEach((id) => { if (id) void loadInstrument(id).catch(() => undefined); }); }, [vinst]);
+  useEffect(() => {
+    vinst.forEach((id) => {
+      if (id) void loadInstrument(id).then(() => { if (isRemote(id)) markCached(id); }).catch(() => notify(isRemote(id) ? L.instDownloadError : L.instError, "error"));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vinst]);
   const totalT = useMemo(() => endOf(slots), [slots]);
 
   const playFrom = useCallback((t: number) => {
@@ -1193,7 +1215,7 @@ export default function App() {
                   {nVoices > 1 && <button className={"chip" + (solo === v ? " on" : "")} onClick={() => patchCfg({ solo: solo === v ? -1 : v })} title={L.soloTip}>S</button>}
                   <select value={vinst[v] ?? ""} onChange={(e) => patchCfg({ vinst: vinst.map((x, i) => (i === v ? (e.target.value as Instrument | "") : x)) })} title={L.instrument}>
                     <option value="">{L.sameInst}</option>
-                    {INSTRUMENT_IDS.map((id) => <option key={id} value={id}>{L.instNames[id]}</option>)}
+                    {instOptions}
                   </select>
                   </div>
                   <input className="vol" type="range" min={0} max={1.5} step={0.1} value={vol[v] ?? 1} onChange={(e) => patchCfg({ vol: vol.map((x, i) => (i === v ? Number(e.target.value) : x)) })} title={L.volume} />
@@ -1605,7 +1627,7 @@ export default function App() {
             <input type="range" min={40} max={240} step={5} value={tempo} onChange={(e) => patchCfg({ tempo: Number(e.target.value) })} />
           </label>
           <select className="inst" value={instrument} onChange={(e) => patchCfg({ instrument: e.target.value as Instrument })} title={L.instrument}>
-            {INSTRUMENT_IDS.map((id) => <option key={id} value={id}>{L.instNames[id]}</option>)}
+            {instOptions}
           </select>
           {instLoading && <Icon name="spinner" size={16} />}
         </footer>

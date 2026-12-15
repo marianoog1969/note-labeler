@@ -1,5 +1,6 @@
 mod detect;
 mod export;
+mod instruments;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use std::time::{Duration, Instant};
@@ -38,6 +39,21 @@ async fn export_pdf(req: export::ExportReq) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || export::export(&req))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Carga un instrumento descargable (lo baja de GitHub la primera vez y lo guarda en caché).
+#[tauri::command]
+async fn load_remote_instrument(app: AppHandle, id: String) -> Result<Vec<(u8, String)>, String> {
+    let root = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || instruments::load(root, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Instrumentos descargables que ya están en la caché local.
+#[tauri::command]
+fn cached_instruments(app: AppHandle) -> Vec<String> {
+    app.path().app_cache_dir().map(instruments::cached).unwrap_or_default()
 }
 
 /// Tiempo que se muestra la pantalla de inicio.
@@ -83,7 +99,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_ready, read_file_b64, write_file_b64, analyze_page, export_pdf])
+        .invoke_handler(tauri::generate_handler![app_ready, read_file_b64, write_file_b64, analyze_page, export_pdf, load_remote_instrument, cached_instruments])
         .run(tauri::generate_context!())
         .expect("error al iniciar la aplicación");
 }
