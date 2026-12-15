@@ -146,3 +146,22 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+/// Descarga real de la release (necesita red): `cargo test --lib -- --ignored instruments`
+#[cfg(test)]
+mod net_tests {
+    #[test]
+    #[ignore]
+    fn downloads_every_instrument_from_release() {
+        let root = std::env::temp_dir().join(format!("nl-inst-net-{}", std::process::id()));
+        for id in [
+            "bagpipe_highland", "gaita_gallega", "flute", "whistle", "recorder", "oboe", "trumpet", "trombone",
+            "violin", "cello", "acoustic_guitar_nylon", "accordion", "choir_aahs", "voice_oohs",
+        ] {
+            let n = super::load(root.clone(), id).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert_eq!(n.len(), 55, "{id}");
+        }
+        assert_eq!(super::cached(root.clone()).len(), 14);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
