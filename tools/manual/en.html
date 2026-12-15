@@ -42,10 +42,11 @@
 
 <section id="primeros-pasos">
 <h2>2. Getting started</h2>
+<p>When the program starts, a start screen shows for about <strong>3 seconds</strong> with the icon, the name, the motto «Tus partituras, nota a nota» (your scores, note by note) and the installed version. Then the main window opens.</p>
 <p>Three steps and your score is labelled:</p>
 <ol class="steps">
 <li><strong>Open the PDF.</strong> Press <em>Open</em>, drag the file onto the window or pick one from the <em>Recent</em> list. The page is analysed automatically (a few seconds).</li>
-<li><strong>Choose the key signature</strong> in the left panel. It is the only piece of information the program cannot guess: if the score has 3 flats, choose «3 ♭ · E♭ M / C m».</li>
+<li><strong>Check the key signature</strong> in the left panel. By default it is read on each staff (<em>Automatic</em>); if it is wrong, set it by hand: if the score has 3 flats, «3 ♭ · E♭ M / C m».</li>
 <li><strong>Press «Export PDF»</strong> and choose where to save the copy. By default it keeps the original name with <code>_notes</code> at the end.</li>
 </ol>
 <figure><img src="{{img:old2.jpg}}" alt="Start screen with a drop zone and recent files"><figcaption>Start screen: drop a PDF here or open a recent one.</figcaption></figure>
@@ -97,8 +98,11 @@
 <h2>5. Review and correct</h2>
 <h3>What the program detects by itself</h3>
 <ul>
-<li>The staves and all notes with stems.</li>
-<li>Barlines.</li>
+<li>The staves and all notes with stems, including very low or very high ones with <strong>4, 5 or 6 ledger lines</strong>.</li>
+<li>The clef and <strong>key signature</strong> of each staff, also with several sharps.</li>
+<li>Barlines and <strong>time signatures</strong> (numbers, «C» and «¢»), also when they change in the middle of a line.</li>
+<li>The value of each note, from whole note to <strong>thirty-second note</strong>, dots, rests, and <strong>triplets</strong> and other groups by their number, with or without bracket.</li>
+<li><strong>Two voices on one staff</strong> (stems up and stems down in the same bar): each voice keeps its own time.</li>
 <li>Accidental signs (<strong>♭ ♮ ♯</strong>) written before a note. Those notes are marked with an <strong>orange circle</strong>.</li>
 </ul>
 <h3>Quick review</h3>
@@ -188,6 +192,7 @@
 <tr><td>Tied notes</td><td>Both notes get a name.</td></tr>
 <tr><td>Chords and two voices in the same column</td><td>Names are stacked downwards: the highest note first.</td></tr>
 <tr><td>Double staves (piano, two voices)</td><td>Each staff gets its names underneath.</td></tr>
+<tr><td>Two voices on one staff</td><td>Every note gets a name. A head with stems both up and down counts for both voices.</td></tr>
 </table>
 </section>
 
@@ -195,7 +200,7 @@
 <h2>10. Limits</h2>
 <ul>
 <li>Clef (treble and bass) and key signature are detected at the start of each staff. C clefs and clef or key changes in the middle of a staff are not recognised; in that case set the option by hand.</li>
-<li><strong>Hollow notes</strong> (half and whole notes) are detected, but less reliably than quarter notes, especially on ledger lines or next to accidentals. Always review the pages and add by hand whatever is missing with the <em>Add note</em> mode.</li>
+<li><strong>Hollow notes</strong> (half and whole notes) are detected, but less reliably than quarter notes, especially next to accidentals. Notes with many ledger lines are read much better than before, but check them. Always review the pages and add by hand whatever is missing with the <em>Add note</em> mode.</li>
 <li>It works best with <strong>clean PDFs</strong> exported from a notation editor (Finale, MuseScore, Sibelius…). Skewed or low-quality scans can give poor results.</li>
 <li><strong>Rotated</strong> pages are not supported.</li>
 <li>Naturals and sharps have been checked against real scores. <strong>Accidental flats</strong> have been tested less: check those with special care.</li>
@@ -241,7 +246,7 @@
 <figure><img src="{{img:old7.jpg}}" alt="Measures marked in amber with the warnings panel"><figcaption>Measures that do not add up, marked in amber (here, endings 1 and 2 of the example).</figcaption></figure>
 <p>Measures whose durations do not add up to the time signature are marked in <strong>amber</strong> on the score, and the right panel shows how many there are. The <strong>Previous / Next</strong> buttons (or the <kbd>,</kbd> and <kbd>.</kbd> keys) take you from one to another. Usually it is a note whose duration was misread. The first and last bar of each line may be incomplete (pickup, repeats) and are not flagged. If a measure has <strong>two voices on the same staff</strong> (stems up and stems down at the same time), each voice is added up on its own, they play together and they are exported to MusicXML as voice 1 and voice 2.</p>
 <h3>Note durations</h3>
-<p>The program reads each note's duration: hollow or filled head, stem, beams or flags and up to two dots. If a note is wrong, select it and change it under <strong>Duration</strong> (whole, half, quarter, eighth, sixteenth) and with the <strong>Dot</strong> button (press once for a dot, twice for a double dot, three times to remove it).</p>
+<p>The program reads each note's duration: hollow or filled head, stem, beams or flags and up to two dots. If a note is wrong, select it and change it under <strong>Duration</strong> (whole, half, quarter, eighth, sixteenth, thirty-second) and with the <strong>Dot</strong> button (press once for a dot, twice for a double dot, three times to remove it).</p>
 <h3>Rests, ties and tuplets</h3>
 <ul>
 <li><strong>Rests:</strong> detected and marked with a green box. They count in time when playing and exporting. You can click them to change their duration, delete them or add missing ones (see «Advanced editing»).</li>
@@ -251,7 +256,7 @@
 <h3>Exporting MIDI and MusicXML</h3>
 <p>The <strong>MIDI</strong> button saves a <code>.mid</code> file with the chosen instrument, tempo and time signature (if the time signature is <em>Auto</em>, it is deduced from the score).</p>
 <p>The <strong>MusicXML</strong> button saves a <code>.musicxml</code> file that MuseScore, Finale, Sibelius and other programs can open, with measures, rests, ties, tuplets, key signature and clef.</p>
-<div class="warn box"><b>Limits</b>Rhythm reading is not perfect: on the test scores, about 92 % of the notes come out with exact pitch and duration and more than 90 % of the measures add up correctly; the rest are flagged in amber. It fails mainly on complex beams mixing sixteenths and eighths. Rests inside a bracketed group are not detected. A time-signature change in the middle of a line is flagged in amber if it lasts a single bar (not if it lasts several). Repeats are only understood within one page. No transposition for the saxophone. Doubtful durations should be reviewed and corrected.</div>
+<div class="warn box"><b>Limits</b>Rhythm reading is not perfect: on the test scores, about 92 % of the notes come out with exact pitch and duration and more than 90 % of the measures add up correctly; the rest are flagged in amber. It fails mainly on complex beams mixing sixteenths and eighths. Rests inside a bracketed group are not detected. Time signatures (also «C» and «¢») are read even when they change in the middle of a line, and each section is counted with its own time; if one is missed, a bar that differs from its neighbour is flagged in amber. Repeats are only understood within one page. No transposition for the saxophone. Doubtful durations should be reviewed and corrected.</div>
 <p>Sounds: FluidR3_GM (CC BY 3.0 licence).</p>
 </section>
 

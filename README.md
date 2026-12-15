@@ -2,6 +2,11 @@
 
 Abre una partitura en PDF, detecta las notas y escribe su nombre (Do, Re, Mi…) debajo de cada una.
 Tauri 2 + Rust + React/TypeScript. El PDF original no se modifica: se guarda una copia nueva.
+Al arrancar muestra 3 segundos una pantalla de inicio con el lema «Tus partituras, nota a nota».
+
+Además de rotular, lee el ritmo para reproducir la partitura y exportarla a MIDI, MusicXML, WAV y MP3:
+figuras hasta la fusa, puntillos, silencios, tresillos y otros grupos, indicaciones de compás (también «C» y «¢»
+y cambios a mitad de línea), repeticiones y casillas, y dos voces en un mismo pentagrama.
 
 Manual de usuario: `public/manual.html` (español) y `public/manual.en.html` (inglés); también dentro de la aplicación, botón **Manual** o tecla F1. Se generan con `python3 tools/build_manual.py` a partir de `tools/manual/`.
 
@@ -17,7 +22,7 @@ El ejecutable queda en `src-tauri/target/release/`. Para desarrollo: `npm run ta
 ## Uso
 
 1. **Abrir** un PDF (botón, arrastrándolo a la ventana o desde «Recientes»). Se analiza la página automáticamente.
-2. En el panel izquierdo revisa la **armadura** y la **clave** (por defecto automáticas; p. ej. «3 ♭ · Mi♭ M / Do m»), la notación
+2. En el panel izquierdo revisa la **armadura** y la **clave** (por defecto se leen solas en cada pentagrama, también armaduras con varios sostenidos; p. ej. «3 ♭ · Mi♭ M / Do m»), la notación
    (Do Re Mi o C D E), y el tamaño y color del texto. Los ajustes se recuerdan.
 3. Revisa: los ♭ ♮ ♯ escritos delante de las notas se detectan solos y se marcan con un círculo naranja.
    Con **↑ ↓** saltas de una alteración a otra. Si alguna falla: clic en la nota (o en su nombre) y `B` bemol,
@@ -32,7 +37,10 @@ Una alteración puesta a mano se arrastra hasta la siguiente barra de compás a 
 
 - `src-tauri/src/detect.rs`: localiza los pentagramas (5 líneas equidistantes), aísla las cabezas de nota con una
   apertura morfológica elíptica, exige plica para descartar restos de barras, y convierte la altura en nota. También
-  detecta las barras de compás y los signos ♭ ♮ ♯ (por el número y la posición de sus plicas). Acordes en columna: se apilan.
+  detecta las barras de compás, las indicaciones de compás, los signos ♭ ♮ ♯ (por el número y la posición de sus plicas),
+  las figuras (barras y corchetes hasta la fusa), los tresillos y las dos voces de un pentagrama. Acordes en columna: se apilan.
+- `tools/bench/`: bancos de prueba con solución conocida (verovio, LilyPond, abcm2ps, Mutopia, gaitas, tresillos,
+  líneas adicionales, compases, dos voces) para medir cada cambio del detector.
 - `src-tauri/src/export.rs` (lopdf): añade un flujo de contenido al final de cada página con Helvetica-Bold; las
   alteraciones se dibujan como trazos vectoriales.
 - `src/names.ts`: armadura, clave, arrastre de alteraciones y etiquetas.
@@ -51,5 +59,6 @@ La interfaz está en inglés y en español (botón EN/ES de la cabecera; por def
 - Las alteraciones se leen de la imagen: becuadros y sostenidos están comprobados con una partitura real
   (17 de 17, sin falsos positivos); los bemoles accidentales, no se han podido probar todavía.
 - Las notas huecas (blancas y redondas) se detectan con menos fiabilidad que las negras; añade las que falten con «+ Añadir nota».
+- La lectura del ritmo no es perfecta: los compases que no suman se marcan en ámbar para revisarlos.
 - Páginas rotadas y PDF escaneados torcidos o de baja calidad no están soportados.
 - Pensado para PDF vectoriales exportados desde un editor (Finale, MuseScore, Sibelius…).
