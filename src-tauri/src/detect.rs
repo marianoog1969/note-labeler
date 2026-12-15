@@ -289,6 +289,32 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
             .then(a.x.partial_cmp(&b.x).unwrap())
             .then(b.step.cmp(&a.step))
     });
+    // Los corchetes de una plica hacia abajo se enroscan bajo la cabeza y su hueco parece una blanca:
+    // una cabeza hueca justo debajo de una maciza con corchetes y la plica hacia abajo es ese corchete
+    // (una blanca no puede compartir plica con una corchea).
+    {
+        let ghost: Vec<bool> = notes
+            .iter()
+            .map(|hn| {
+                hn.hollow
+                    && notes.iter().any(|f| {
+                        let sp_f = staves[f.staff].sp;
+                        f.staff == hn.staff
+                            && !f.hollow
+                            && f.dir == -1
+                            && f.beams >= 1
+                            && (f.x - hn.x).abs() < 0.5 * sp_f
+                            && hn.y - f.y > 1.2 * sp_f
+                            && hn.y - f.y < 4.0 * sp_f
+                    })
+            })
+            .collect();
+        let mut k = 0;
+        notes.retain(|_| {
+            k += 1;
+            !ghost[k - 1]
+        });
+    }
     let comps0 = components(&clean0, w, h);
     // Indicaciones de compás (también a mitad de pentagrama): sus cifras no son notas
     for si in 0..staves.len() {
