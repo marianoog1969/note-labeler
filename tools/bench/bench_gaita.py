@@ -11,8 +11,9 @@ Uso:
   cd coretest && cargo build --release && cd ..
   python3 bench_gaita.py escocesa N [carpeta_trabajo]
   python3 bench_gaita.py gallega [carpeta_trabajo]     # clona el repositorio en carpeta_trabajo/gaita
+  python3 bench_gaita.py privada [N] [carpeta_trabajo]  # repos de gaita SIN licencia: sólo pruebas locales
 """
-import subprocess, json, sys, os, glob, difflib, collections, random, shutil
+import subprocess, json, sys, os, glob, difflib, collections, random, shutil, re
 S = os.path.dirname(os.path.abspath(__file__))
 BIN = S + '/coretest/target/release/coretest'
 MODE = sys.argv[1] if len(sys.argv) > 1 else 'escocesa'
@@ -79,6 +80,55 @@ if MODE == 'gallega':
         T['bars'] += n; T['ok'] += ok; T['notes'] += len(a['notes'])
         print(name[:40].ljust(40), 'notas', len(a['notes']), 'compases %d/%d' % (ok, n))
     print('TOTAL gallega', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])))
+    sys.exit()
+
+# ------------------------------------------- gaita escocesa real, repositorios SIN licencia (sólo pruebas locales)
+# Estos repositorios no declaran licencia: el autor de Note Labeler pidió usarlos igualmente, sólo para medir el
+# detector. Se clonan en la carpeta de trabajo y nunca se copian al repositorio ni se distribuyen.
+PRIVADAS = [  # (nombre, repositorio, filtro de rutas)
+    ('kastdeur', 'kastdeur/pipeband-music', lambda p: os.path.basename(p) == 'pipes.ly'),
+    ('svenax', 'svenax/bagpipemusic', lambda p: '/!' not in p and not os.path.basename(p).startswith('_')),
+    ('jsmcwilliam', 'jsmcwilliam/BagpipeMusic_L', lambda p: '/Collections/' not in p),
+    ('maelquerre', 'maelquerre/bagpipe-music', lambda p: '/src/' in p),
+    ('ljnicol', 'ljnicol/bagpipe-music', lambda p: '_all' not in p),
+    ('jdiodato', 'jdiodato/bagpipe-music', lambda p: True),
+]
+def con_includes(ly, R):
+    """Muchos .ly de estos repos no incluyen bagpipe.ly (lo pone el libro o un fichero común): sin él LilyPond no
+    conoce \\grg, \\taor... ni los nombres de nota de gaita y la página sale mal. Si falta, se graba desde un
+    envoltorio que incluye bagpipe.ly, los adornos extra del repositorio si los tiene, y luego el fichero."""
+    src = open(ly, encoding='utf-8', errors='replace').read()
+    activo = re.sub(r'%\{.*?%\}', '', src, flags=re.S)
+    activo = re.sub(r'%[^\n]*', '', activo)
+    if 'bagpipe' in ''.join(re.findall(r'\\include\s*"([^"]*)"', activo)): return os.path.basename(ly)
+    inc = ['bagpipe.ly'] + [f for f in (R + '/bagpipe_extra.ly', R + '/Includes/bagpipe_extra.ily') if os.path.exists(f)]
+    w = os.path.join(os.path.dirname(ly), '_nl_' + os.path.basename(ly))
+    with open(w, 'w') as f:
+        f.write(''.join(f'\\include "{i}"\n' for i in inc) + f'\\include "{os.path.basename(ly)}"\n')
+    return os.path.basename(w)
+
+if MODE == 'privada':
+    N = int(sys.argv[2]) if len(sys.argv) > 2 else 12
+    W = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
+    T = collections.Counter(); TR = collections.defaultdict(collections.Counter)
+    for nm, repo, keep in PRIVADAS:
+        R = f'{W}/priv_{nm}'
+        if not os.path.exists(R):
+            subprocess.run(['git', 'clone', '-q', '--depth', '1', f'https://github.com/{repo}', R])
+        fs = sorted(p for p in glob.glob(R + '/**/*.ly', recursive=True) if keep(p) and not os.path.basename(p).startswith('_nl_'))
+        fs = fs[::max(1, len(fs) // N)][:N]  # muestra fija repartida por todo el repositorio
+        for ly in fs:
+            name = nm + '_' + os.path.relpath(ly, R)[:-3].replace('/', '_')
+            png = f'{W}/privada_{name}.png'
+            if not os.path.exists(png) and not render_ly(con_includes(ly, R), png, os.path.dirname(ly)):
+                print('ERR', name); TR[nm]['err'] += 1; continue
+            a = detect(png); ok, n = bars(a)
+            for C in (T, TR[nm]):
+                C['bars'] += n; C['ok'] += ok; C['notes'] += len(a['notes']); C['obras'] += 1
+            print(name[:50].ljust(50), 'notas', len(a['notes']), 'compases %d/%d' % (ok, n))
+    for nm, C in TR.items():
+        print('  ', nm.ljust(12), dict(C), '%.1f%%' % (100 * C['ok'] / max(1, C['bars'])))
+    print('TOTAL privada', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])))
     sys.exit()
 
 # ---------------------------------------------------------------- gaita escocesa (sintética con solución)

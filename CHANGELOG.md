@@ -3,6 +3,11 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Detector (gaita): la alteración pequeña de una nota de adorno (por ejemplo el do♯ de un grupo de adornos) se leía como un silencio de corchea y descuadraba el compás.
+- Detector (gaita): la primera nota de una línea sin armadura, con un adorno pegado a la clave, se perdía. En bancos de gaita reales aparecen 11 notas que faltaban.
+- Banco `bench_gaita.py privada`: los .ly que no incluyen `bagpipe.ly` (lo pone el libro que los recoge) se graban con él; antes salían mal y el banco daba 65,0 % en vez de 95,3 %.
+
 ## 2.1.0
 - Nuevo: pantalla de inicio de 3 segundos al abrir, con el icono, el nombre, el lema «Tus partituras, nota a nota» y la versión.
 - Detector: tresillos de abcm2ps (cifra «3» en cursiva) que no se reconocían, y menos grupos de 4 y 6 falsos. Banco `bench_tresillos.py`: acierto del 76,5 % al 94,2 %.
