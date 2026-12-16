@@ -178,12 +178,16 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     // cabezas ya vistas (macizas y huecas): un grupo ancho de la cabecera que tenga una no es armadura
     let heads_xy: Vec<(f32, f32)> = notes.iter().map(|n| (n.x, n.y)).chain(hollows.iter().map(|hh| (hh.cx, hh.cy))).collect();
     let mut header_ends: Vec<Option<usize>> = staves.iter().map(|st| header_end(&clean0, w, h, st, &heads_xy)).collect();
-    // si en un pentagrama no se pudo medir el encabezado, se usa el de otro con el mismo margen izquierdo
+    // si en un pentagrama no se pudo medir el encabezado, se usa el más corto de los otros con el mismo margen
+    // izquierdo (no el primero que salga: en gaita, el adorno de la primera nota puede alargar el de otro pentagrama
+    // y entonces se comería la primera nota de éste)
+    let measured = header_ends.clone();
     for i in 0..header_ends.len() {
         if header_ends[i].is_none() {
             header_ends[i] = (0..staves.len())
                 .filter(|&j| j != i && (staves[j].x0 - staves[i].x0).abs() < 3.0 && (staves[j].sp - staves[i].sp).abs() < 1.0)
-                .find_map(|j| header_ends[j]);
+                .filter_map(|j| measured[j])
+                .min();
         }
     }
     for hh in hollows {
@@ -1548,7 +1552,9 @@ fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f32)]
         }
         // armadura: alteraciones sueltas o pegadas (dos sostenidos juntos forman un solo grupo más ancho)
         // un grupo ancho (alteraciones pegadas) sólo es armadura si no contiene ninguna cabeza de nota
-        let has_head = heads.iter().any(|&(x, y)| x >= g.0 as f32 && x <= g.1 as f32 && y > st.top - 4.0 * sp && y < st.bottom + 4.0 * sp);
+        // (con margen a la derecha: en gaita la primera nota lleva delante un adorno pequeño casi pegado a su cabeza,
+        // y ese adorno no es una alteración de la armadura)
+        let has_head = heads.iter().any(|&(x, y)| x >= g.0 as f32 && x <= g.1 as f32 + 0.6 * sp && y > st.top - 4.0 * sp && y < st.bottom + 4.0 * sp);
         if has_head {
             break; // primera nota
         }
@@ -1839,6 +1845,11 @@ fn detect_rests(
             // ...pero sólo es alteración si tiene una nota justo a la derecha (algunos silencios de negra tienen un trazo casi vertical)
             let acc_like = notes.iter().any(|n| n.staff == si && n.x > c.x1 as f32 && n.x - (c.x1 as f32) < 2.0 * sp && (n.y - cy).abs() < 2.0 * sp);
             if longest as f32 >= 2.25 * sp || (longest as f32 >= 1.7 * sp && acc_like) {
+                continue;
+            }
+            // una alteración pequeña (la de una nota de adorno de gaita) mide como un silencio de corchea, pero su trazo
+            // vertical recorre casi toda la altura; el del silencio de corchea va inclinado
+            if kind == "eighth" && longest as f32 >= 0.7 * ch {
                 continue;
             }
         }
