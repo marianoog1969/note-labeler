@@ -6,6 +6,7 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 ## Sin publicar
 - Detector (gaita): la alteración pequeña de una nota de adorno (por ejemplo el do♯ de un grupo de adornos) se leía como un silencio de corchea y descuadraba el compás.
 - Detector (gaita): la primera nota de una línea sin armadura, con un adorno pegado a la clave, se perdía. En bancos de gaita reales aparecen 11 notas que faltaban.
+- Detector (gaita y semicorcheas en general): el hueco en cuña o paralelogramo entre dos barras inclinadas (o entre una barra y una línea) bajo los grupos de semicorcheas se leía como una blanca falsa. En el banco de gaita privado cuadran 4 compases más y desaparecen 5 notas falsas; Mutopia, Essen y Bach pierden alguna nota falsa y ningún banco empeora.
 - Banco `bench_gaita.py privada`: los .ly que no incluyen `bagpipe.ly` (lo pone el libro que los recoge) se graban con él; antes salían mal y el banco daba 65,0 % en vez de 95,3 %.
 
 ## 2.1.0

@@ -786,6 +786,8 @@ fn detect_accidental(
 // ------------------------------------------------------------------ cabezas huecas
 
 struct Hollow {
+    /// el hueco tiene forma de cuña o paralelogramo (ver wedge_shape): puede ser el hueco entre barras inclinadas
+    wedge: bool,
     cx: f32,
     cy: f32,
     x0: usize,
@@ -944,12 +946,12 @@ fn remove_staff_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff]) -> Vec<u
 
 fn detect_hollow(bin: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staff], sp: f32) -> Vec<Hollow> {
     let clean = remove_staff_lines(bin, w, h, staves);
-    let mut out: Vec<Hollow> = hollow_pass(&clean, stem_bin, w, h, staves, sp, false).into_iter().filter(|hd| !between_beams(&clean, w, h, hd, sp)).collect();
+    let mut out: Vec<Hollow> = hollow_pass(&clean, stem_bin, w, h, staves, sp, false).into_iter().filter(|hd| !between_beams(&clean, w, h, hd, sp) && !beam_wedge(&clean, w, h, hd, sp)).collect();
     // 2.ª pasada con las líneas del pentagrama intactas: recupera las blancas en un espacio pegadas a las dos líneas,
     // cuyo contorno se abre al borrar las líneas. Aquí la línea cierra también huecos que no son cabezas
     // (entre plicas, dentro de alteraciones), así que sólo se aceptan huecos con forma de óvalo.
     for hd in hollow_pass(bin, stem_bin, w, h, staves, sp, true) {
-        if !between_beams(&clean, w, h, &hd, sp) && !out.iter().any(|o| (o.cx - hd.cx).abs() < 0.8 * sp && (o.cy - hd.cy).abs() < 0.6 * sp) {
+        if !between_beams(&clean, w, h, &hd, sp) && !beam_wedge(&clean, w, h, &hd, sp) && !out.iter().any(|o| (o.cx - hd.cx).abs() < 0.8 * sp && (o.cy - hd.cy).abs() < 0.6 * sp) {
             out.push(hd);
         }
     }
@@ -1138,6 +1140,67 @@ fn between_beams(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool
     above && below
 }
 
+/// Hueco con forma de cuña cuyo borde de arriba o de abajo es una barra (quizá inclinada) que sigue más de 1.5 sp
+/// más allá del hueco: el hueco entre dos barras inclinadas de semicorcheas, o entre una barra y una línea o una plica
+/// (frecuente bajo los grupos de gaita). El contorno de una blanca acaba a menos de medio espacio del hueco.
+fn beam_wedge(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool {
+    if !hd.wedge {
+        return false;
+    }
+    let dark = |x: usize, y: usize| x < w && y < h && clean[y * w + x] == 1;
+    let cx = hd.cx.round() as usize;
+    let reach = (1.5 * sp) as usize;
+    // borde: primer píxel oscuro encima (dir = -1) o debajo (dir = 1) del centro del hueco
+    let edge = |dir: i64| -> bool {
+        let mut y = hd.cy.round() as i64;
+        let lim = (0.8 * sp) as i64;
+        let mut k = 0;
+        while k < lim && !(y >= 0 && dark(cx, y as usize)) { y += dir; k += 1; }
+        if k >= lim || y < 0 { return false; }
+        let y0 = y;
+        let jump = (0.35 * sp) as i64;
+        let half = (hd.x1 - hd.x0) / 2;
+        let cap = (2.0 * sp) as usize + 2 * half;
+        // grosor de la banda oscura que pasa por (x, y)
+        let thick = |x: usize, y: i64| -> usize {
+            let (mut a, mut b) = (y, y);
+            while a > 0 && dark(x, (a - 1) as usize) { a -= 1; }
+            while dark(x, (b + 1) as usize) { b += 1; }
+            (b - a + 1) as usize
+        };
+        // sigue la banda oscura columna a columna, con pendiente de hasta 2 píxeles por columna; al principio
+        // tolera hacia fuera del hueco un salto algo mayor (resto de línea del pentagrama pegado a la barra).
+        // ¿Es una barra? Más allá del hueco sigue al menos `reach` columnas, gruesa (no una ligadura) y recta
+        // (no el contorno de otra cabeza).
+        let beam = |step: i64| -> bool {
+            let (mut x, mut cur, mut n) = (cx as i64, y0, 0usize);
+            let mut path: Vec<(f32, f32, usize)> = Vec::new();
+            loop {
+                x += step;
+                if x < 0 || x >= w as i64 || n > cap { break; }
+                let j = if n <= half || (thick((x - step) as usize, cur) as f32) < 0.25 * sp { jump } else { 0 };
+                let (a, b) = if dir < 0 { (-2 - j, 2) } else { (-2, 2 + j) };
+                let best = (a..=b).filter(|d| { let yy = cur + d; yy >= 0 && dark(x as usize, yy as usize) }).min_by_key(|d| d.abs());
+                match best { Some(d) => { cur += d; n += 1; } None => break }
+                if n > half { path.push((x as f32, cur as f32, thick(x as usize, cur))); }
+            }
+            if path.len() < reach { return false; }
+            // grosor de barra (ni una ligadura ni una mancha de cabezas y plicas) en casi toda la banda
+            let good = path.iter().filter(|p| (p.2 as f32) >= 0.3 * sp && (p.2 as f32) <= 0.8 * sp).count();
+            if (good as f32) < 0.7 * path.len() as f32 { return false; }
+            let path: Vec<(f32, f32, usize)> = path.into_iter().filter(|p| (p.2 as f32) >= 0.3 * sp && (p.2 as f32) <= 0.8 * sp).collect();
+            let k = path.len() as f32;
+            let (mx, my) = (path.iter().map(|p| p.0).sum::<f32>() / k, path.iter().map(|p| p.1).sum::<f32>() / k);
+            let sxy: f32 = path.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
+            let sxx: f32 = path.iter().map(|p| (p.0 - mx) * (p.0 - mx)).sum();
+            let sl = sxy / sxx.max(1.0);
+            path.iter().all(|p| (p.1 - my - sl * (p.0 - mx)).abs() <= 2.5)
+        };
+        beam(1) || beam(-1)
+    };
+    edge(-1) || edge(1)
+}
+
 /// Forma de óvalo: anchura de cada fila del hueco y bordes izquierdo/derecho curvos (no rectos como entre dos plicas).
 fn oval_shape(pix: &[usize], w: usize, by0: usize, by1: usize, sp: f32) -> bool {
     let n = by1 - by0 + 1;
@@ -1160,6 +1223,41 @@ fn oval_shape(pix: &[usize], w: usize, by0: usize, by1: usize, sp: f32) -> bool 
     let lrange = rows.iter().map(|&r| lo[r]).max().unwrap() - rows.iter().map(|&r| lo[r]).min().unwrap();
     let rrange = rows.iter().map(|&r| hi[r]).max().unwrap() - rows.iter().map(|&r| hi[r]).min().unwrap();
     mid >= 1.35 * edge && lrange as f32 >= 0.15 * sp && rrange as f32 >= 0.15 * sp
+}
+
+/// Cuña: hueco triangular entre una barra inclinada, una plica y una línea (o la otra barra). Su fila más ancha
+/// está en un extremo y la del otro extremo es estrecha; en una cabeza (óvalo) la más ancha está hacia el centro.
+fn wedge_shape(pix: &[usize], w: usize, by0: usize, by1: usize) -> bool {
+    let n = by1 - by0 + 1;
+    let mut lo = vec![usize::MAX; n];
+    let mut hi = vec![0usize; n];
+    for &p in pix {
+        let (x, y) = (p % w, p / w);
+        lo[y - by0] = lo[y - by0].min(x);
+        hi[y - by0] = hi[y - by0].max(x);
+    }
+    let wid: Vec<f32> = (0..n).filter(|&r| lo[r] != usize::MAX).map(|r| (hi[r] - lo[r] + 1) as f32).collect();
+    let m = wid.len();
+    if m < 4 { return false; }
+    let k = (m / 4).max(1);
+    let (top, bot) = (wid[..k].iter().sum::<f32>() / k as f32, wid[m - k..].iter().sum::<f32>() / k as f32);
+    let mx = wid.iter().cloned().fold(0f32, f32::max);
+    let mid = wid[k..m - k].iter().cloned().fold(0f32, f32::max);
+    // la más ancha en un extremo, el otro extremo estrecho
+    let _ = mid;
+    let rows: Vec<usize> = (0..n).filter(|&r| lo[r] != usize::MAX).collect();
+    let rng = |v: &dyn Fn(usize) -> usize| rows.iter().map(|&r| v(r)).max().unwrap() - rows.iter().map(|&r| v(r)).min().unwrap();
+    let (lr, rr) = (rng(&|r| lo[r]), rng(&|r| hi[r]));
+    // un lado recto (una plica) y el otro inclinado (una barra)
+    let stem_side = m >= 5 && lr.min(rr) == 0 && lr.max(rr) >= 3;
+    // paralelogramo inclinado (hueco entre dos barras paralelas): los dos bordes se desplazan en el mismo sentido
+    let mono = |v: &dyn Fn(usize) -> usize, s: i64| rows.windows(2).all(|p| s * (v(p[1]) as i64 - v(p[0]) as i64) >= -1);
+    let (f, l) = (rows[0], rows[m - 1]);
+    let (dl, dr) = (lo[l] as i64 - lo[f] as i64, hi[l] as i64 - hi[f] as i64);
+    let sheared = m >= 4 && dl.abs() >= 3 && dr.abs() >= 3 && dl.signum() == dr.signum()
+        && mono(&|r| lo[r], dl.signum()) && mono(&|r| hi[r], dl.signum());
+    let stem_side = stem_side || sheared;
+    stem_side || ((top.max(bot) >= 0.85 * mx) && top.min(bot) <= 0.45 * mx)
 }
 
 fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staff], sp: f32, strict: bool) -> Vec<Hollow> {
@@ -1223,6 +1321,7 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 if (area as f32) < 0.13 * sp * sp || (area as f32) / (bw * bh) < 0.28 || bw / bh < 0.55 {
                     continue;
                 }
+                let wedge = pix.len() == area && wedge_shape(&pix, w, by0, by1);
                 if strict && ((area as f32) / (bw * bh) > 0.85 || pix.len() != area || !oval_shape(&pix, w, by0, by1, sp)) {
                     continue;
                 }
@@ -1261,6 +1360,7 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 let cy = sy / area as f32;
                 let e = 3usize;
                 let hd = Hollow {
+                    wedge,
                     cx,
                     cy,
                     x0: bx0.saturating_sub(e),
