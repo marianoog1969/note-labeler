@@ -109,6 +109,8 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     // origen de cada nota para medir su ritmo: (x0, x1, y central, hueca)
     let mut rhy_src: Vec<(usize, usize, f32, bool)> = Vec::new();
 
+    // (área, ancho, acorde) de cada cabeza aceptada, en el mismo orden que `head_boxes`
+    let mut head_size: Vec<(usize, f32, bool)> = Vec::new();
     for c in comps {
         let cw = (c.x1 - c.x0 + 1) as f32;
         let ch = (c.y1 - c.y0 + 1) as f32;
@@ -166,6 +168,36 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
             rhy_src.push((c.x0, c.x1, cy, false));
         }
         head_boxes.push((c.x0, c.y0, c.x1, c.y1));
+        head_size.push((c.area, cw, is_chord));
+    }
+    // Notas de adorno con barra (abcm2ps, gaita: {gde}, {GdGe}): la cabeza mide como la mitad de una normal pero
+    // pasa el filtro de tamaño. Se descartan las cabezas sueltas de menos del 55 % del área típica y de menos del
+    // 85 % de su anchura (con bastantes cabezas para que la típica sea fiable).
+    {
+        let mut areas: Vec<(usize, f32)> = head_size.iter().filter(|h| !h.2).map(|h| (h.0, h.1)).collect();
+        if areas.len() >= 12 {
+            areas.sort_by_key(|a| a.0);
+            let ma = areas[areas.len() / 2].0;
+            let mut ws: Vec<f32> = areas.iter().map(|a| a.1).collect();
+            ws.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let mw = ws[ws.len() / 2];
+            let small: Vec<(usize, usize, usize, usize)> = head_boxes
+                .iter()
+                .zip(head_size.iter())
+                .filter(|(_, hs)| !hs.2 && (hs.0 as f32) < 0.55 * ma as f32 && hs.1 < 0.85 * mw)
+                .map(|(b, _)| *b)
+                .collect();
+            if !small.is_empty() {
+                let keep: Vec<bool> = rhy_src.iter().map(|r| !small.iter().any(|b| b.0 == r.0 && b.2 == r.1)).collect();
+                let mut k = keep.iter();
+                notes.retain(|_| *k.next().unwrap());
+                let mut k = keep.iter();
+                note_boxes.retain(|_| *k.next().unwrap());
+                let mut k = keep.iter();
+                rhy_src.retain(|_| *k.next().unwrap());
+                head_boxes.retain(|b| !small.contains(b));
+            }
+        }
     }
 
     // Cabezas huecas (blancas y redondas)
@@ -1743,16 +1775,51 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             let mut runs = 0u8;
             let mut len = 0usize;
             let mut gap = 0usize;
+            let mut rs = 0usize;
             let min_t = (0.3 * sp).round() as usize;
+            // Una barra o un corchete sale de la plica: desde la racha se llega a la plica por tinta seguida sin
+            // alejarse más de 1,5 espacios. El puntillo de la nota anterior, junto a una plica hacia abajo, queda suelto.
+            let attached = |y0: usize, y1: usize| -> bool {
+                let m = (1.5 * sp).ceil() as usize;
+                let (bx0, bx1) = (x.min(col).saturating_sub(m), (x.max(col) + m).min(w - 1));
+                let (by0, by1) = (y0.saturating_sub(m), (y1 + m).min(h - 1));
+                let bw = bx1 + 1 - bx0;
+                let mut seen = vec![false; bw * (by1 + 1 - by0)];
+                let mut stack: Vec<(usize, usize)> = (y0..=y1.min(h - 1)).filter(|&y| dark[y * w + x] == 1).map(|y| (x, y)).collect();
+                while let Some((px, py)) = stack.pop() {
+                    let k = (py - by0) * bw + px - bx0;
+                    if seen[k] {
+                        continue;
+                    }
+                    seen[k] = true;
+                    if px.abs_diff(col) <= 1 {
+                        return true;
+                    }
+                    for (dx, dy) in [(-1isize, 0isize), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)] {
+                        let (nx, ny) = (px as isize + dx, py as isize + dy);
+                        if nx < bx0 as isize || nx > bx1 as isize || ny < by0 as isize || ny > by1 as isize {
+                            continue;
+                        }
+                        let (nx, ny) = (nx as usize, ny as usize);
+                        if dark[ny * w + nx] == 1 && !seen[(ny - by0) * bw + nx - bx0] {
+                            stack.push((nx, ny));
+                        }
+                    }
+                }
+                false
+            };
             for y in wa..=wb + 1 {
                 let ink = y <= wb && dark[y * w + x] == 1;
                 if ink {
+                    if len == 0 {
+                        rs = y;
+                    }
                     len += 1 + gap;
                     gap = 0;
                 } else {
                     gap += 1;
                     if gap > 1 || y > wb {
-                        if len >= min_t.max(2) {
+                        if len >= min_t.max(2) && attached(rs, rs + len - 1) {
                             // dos barras casi pegadas se funden en una sola racha gruesa (abcm2ps: dos barras gruesas
                             // con 1 px de hueco miden ~1,5 espacios; tres barras miden 2 o más)
                             runs += if len + 1 >= wb - wa { 0 } else if len as f32 >= 1.65 * sp { 3 } else if len as f32 >= 0.9 * sp { 2 } else { 1 };
@@ -1787,6 +1854,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             }
             per.push(runs.min(3));
         }
+        if std::env::var("NLDBG").is_ok() { eprintln!("DBG x0={} cy={} col={} s={} e={} up={} side={} per={:?} wa={} wb={}", x0, cy, col, s, e, up, side, per, wa, wb); }
         per.sort();
         if !per.is_empty() {
             most = most.max(per[per.len() / 2]);

@@ -3,6 +3,10 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Detector (gaita): los grupos de adornos con barra de abcm2ps ({gde}, {GdGe}, {Gdc}...) se leían como notas. Ahora se descartan las cabezas sueltas de menos del 55 % del área típica de la página. Nuevo banco `bench_gaita.py escocesa_abc`: precisión de altura del 78,8 % al 99,8 % y compases que cuadran del 43,2 % al 92,7 %; abcm2ps general pierde 20 notas falsas.
+- Detector: el puntillo de la nota anterior, junto a la plica hacia abajo de la siguiente, contaba como un corchete (negra con puntillo leída como corchea con puntillo en jigas de gaita). Ahora una barra o corchete tiene que estar unido a la plica. Banco de gaita privado: del 95,9 % al 96,3 % de compases.
+
 ## 2.1.1
 - Detector (gaita): la alteración pequeña de una nota de adorno (por ejemplo el do♯ de un grupo de adornos) se leía como un silencio de corchea y descuadraba el compás.
 - Detector (gaita): la primera nota de una línea sin armadura, con un adorno pegado a la clave, se perdía. En bancos de gaita reales aparecen 11 notas que faltaban.
