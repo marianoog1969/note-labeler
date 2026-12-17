@@ -1854,7 +1854,6 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             }
             per.push(runs.min(3));
         }
-        if std::env::var("NLDBG").is_ok() { eprintln!("DBG x0={} cy={} col={} s={} e={} up={} side={} per={:?} wa={} wb={}", x0, cy, col, s, e, up, side, per, wa, wb); }
         per.sort();
         if !per.is_empty() {
             most = most.max(per[per.len() / 2]);
