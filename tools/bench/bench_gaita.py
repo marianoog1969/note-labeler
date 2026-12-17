@@ -5,6 +5,11 @@
             (\\grg, \\dblX, \\thrwd, \\taor...). La solución sale del propio ABC: los adornos no cuentan como notas.
   escocesa_abc  Las mismas melodías y adornos, grabados con abcm2ps (K:HP, adornos entre llaves {gef}): otro grabador,
             con plicas, barras y puntillos de otro tamaño.
+  abc       Gaita escocesa en ABC y BWW (Bagpipe Music Writer), grabada con abcm2ps (K:HP). Sin solución completa: se
+            miden los compases que cuadran y las notas detectadas frente a las del .bww. Fuentes:
+              github.com/eeferg/abc-piob (GPL-3, fichero LICENSE): marcha, jiga y piobaireachd de ejemplo.
+              github.com/andyrblank/the-pipers-tunebook, samples/ (CC0 1.0, según su NOTICE y cada tune.json),
+              pasadas de .bww a ABC con bww2abc.py. Sus tunes/ no tienen licencia: van al banco privada.
   gallega   Partituras de gaita gallega de github.com/nitomartinez/gaita (GPL-3, cada fichero lo dice en su cabecera),
             grabadas con LilyPond. Sin solución conocida: se mide qué parte de los compases cuadra.
 
@@ -15,6 +20,7 @@ Uso:
   python3 bench_gaita.py escocesa_abc N [carpeta_trabajo]   # además: apt install abcm2ps ghostscript
   python3 bench_gaita.py gallega [carpeta_trabajo]     # clona el repositorio en carpeta_trabajo/gaita
   python3 bench_gaita.py privada [N] [carpeta_trabajo]  # repos de gaita SIN licencia: sólo pruebas locales
+  python3 bench_gaita.py abc [carpeta_trabajo]          # gaita en ABC y BWW con licencia libre, grabada con abcm2ps
 """
 import subprocess, json, sys, os, glob, difflib, collections, random, shutil, re
 S = os.path.dirname(os.path.abspath(__file__))
@@ -110,6 +116,60 @@ def con_includes(ly, R):
         f.write(''.join(f'\\include "{i}"\n' for i in inc) + f'\\include "{os.path.basename(ly)}"\n')
     return os.path.basename(w)
 
+def render_abc_file(abc, out, fmt=None):
+    """1.ª página de un .abc a PNG gris de 200 ppp con abcm2ps + Ghostscript (en la carpeta del .abc, por sus includes)."""
+    ps = out[:-4] + '.ps'
+    subprocess.run(['abcm2ps', '-q'] + (['-F', fmt] if fmt else []) + ['-O', ps, os.path.basename(abc)],
+                   cwd=os.path.dirname(abc), capture_output=True)
+    subprocess.run(['gs', '-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pnggray', '-r200', '-sPAPERSIZE=a4', '-dFirstPage=1',
+                    '-dLastPage=1', '-sOutputFile=' + out, ps], capture_output=True)
+    return os.path.exists(out)
+
+def tunebook_bww(W, sub):
+    """[(nombre, .abc, notas del .bww)] de the-pipers-tunebook/<sub>, pasadas a ABC."""
+    sys.path.insert(0, S); from bww2abc import bww2abc
+    R = W + '/pipers-tunebook'
+    if not os.path.exists(R):
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/andyrblank/the-pipers-tunebook', R])
+    out = []
+    for b in sorted(glob.glob(f'{R}/{sub}/*/*.bww')):
+        name = os.path.basename(b)[:-4]
+        abc, n = bww2abc(open(b, encoding='utf-8', errors='replace').read(), name)
+        f = f'{W}/tb_{sub}_{name}.abc'; open(f, 'w').write(abc)
+        out.append(('tunebook_' + name, f, n))
+    return out
+
+def medir(T, name, png, n_ref=None):
+    a = detect(png); ok, n = bars(a)
+    T['bars'] += n; T['ok'] += ok; T['notes'] += len(a['notes']); T['obras'] += 1
+    if n_ref: T['ref'] += n_ref; T['notes_ref'] += len(a['notes'])
+    print(name[:50].ljust(50), 'notas', len(a['notes']), '' if n_ref is None else '(bww %d)' % n_ref, 'compases %d/%d' % (ok, n))
+
+if MODE == 'abc':
+    W = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
+    T = collections.Counter()
+    R = W + '/abc-piob'
+    if not os.path.exists(R):
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/eeferg/abc-piob', R])
+    # abcm2ps 8.14 falla («Unexpected EOF in header definition») con piobaireachd.abh (adornos PostScript hechos para
+    # abcm2ps 6.6): en la copia de trabajo se quita el include; sólo se pierden las marcas de taorluath/crunluath bajo
+    # las notas. También se pasa a fin de línea Unix con salto final.
+    for f in glob.glob(R + '/tunes/**/*.abc', recursive=True):
+        txt = open(f, encoding='utf-8', errors='replace').read().replace('\r\n', '\n')
+        txt = ''.join(l for l in txt.splitlines(True) if not l.startswith('I:abc-include'))
+        open(f, 'w').write(txt if txt.endswith('\n') else txt + '\n')
+    for f in sorted(glob.glob(R + '/tunes/**/*.abc', recursive=True)):
+        name = 'piob_' + os.path.basename(f)[:-4]; png = f'{W}/abc_{name}.png'
+        if not os.path.exists(png) and not render_abc_file(f, png, R + '/format/format.fmt'): print('ERR', name); continue
+        medir(T, name, png)
+    for name, f, n in tunebook_bww(W, 'samples'):
+        png = f'{W}/abc_{name}.png'
+        if not os.path.exists(png) and not render_abc_file(f, png): print('ERR', name); continue
+        medir(T, name, png, n)
+    print('TOTAL abc', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])),
+          'notas detectadas/bww %d/%d' % (T['notes_ref'], T['ref']))
+    sys.exit()
+
 if MODE == 'privada':
     N = int(sys.argv[2]) if len(sys.argv) > 2 else 12
     W = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
@@ -129,6 +189,13 @@ if MODE == 'privada':
             for C in (T, TR[nm]):
                 C['bars'] += n; C['ok'] += ok; C['notes'] += len(a['notes']); C['obras'] += 1
             print(name[:50].ljust(50), 'notas', len(a['notes']), 'compases %d/%d' % (ok, n))
+    for name, f, n in tunebook_bww(W, 'tunes'):  # the-pipers-tunebook/tunes: .bww sin licencia
+        png = f'{W}/privada_{name}.png'
+        if not os.path.exists(png) and not render_abc_file(f, png): print('ERR', name); TR['tunebook']['err'] += 1; continue
+        a = detect(png); ok, nb = bars(a)
+        for C in (T, TR['tunebook']):
+            C['bars'] += nb; C['ok'] += ok; C['notes'] += len(a['notes']); C['obras'] += 1
+        print(name[:50].ljust(50), 'notas', len(a['notes']), '(bww %d)' % n, 'compases %d/%d' % (ok, nb))
     for nm, C in TR.items():
         print('  ', nm.ljust(12), dict(C), '%.1f%%' % (100 * C['ok'] / max(1, C['bars'])))
     print('TOTAL privada', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])))

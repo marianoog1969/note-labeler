@@ -109,8 +109,8 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     // origen de cada nota para medir su ritmo: (x0, x1, y central, hueca)
     let mut rhy_src: Vec<(usize, usize, f32, bool)> = Vec::new();
 
-    // (área, ancho, acorde) de cada cabeza aceptada, en el mismo orden que `head_boxes`
-    let mut head_size: Vec<(usize, f32, bool)> = Vec::new();
+    // (área, ancho, alto, acorde) de cada cabeza aceptada, en el mismo orden que `head_boxes`
+    let mut head_size: Vec<(usize, f32, f32, bool)> = Vec::new();
     for c in comps {
         let cw = (c.x1 - c.x0 + 1) as f32;
         let ch = (c.y1 - c.y0 + 1) as f32;
@@ -168,23 +168,26 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
             rhy_src.push((c.x0, c.x1, cy, false));
         }
         head_boxes.push((c.x0, c.y0, c.x1, c.y1));
-        head_size.push((c.area, cw, is_chord));
+        head_size.push((c.area, cw, ch, is_chord));
     }
     // Notas de adorno con barra (abcm2ps, gaita: {gde}, {GdGe}): la cabeza mide como la mitad de una normal pero
-    // pasa el filtro de tamaño. Se descartan las cabezas sueltas de menos del 55 % del área típica y de menos del
-    // 85 % de su anchura (con bastantes cabezas para que la típica sea fiable).
+    // pasa el filtro de tamaño. Y el trozo de barra de semicorchea suelto junto a una plica (abcm2ps: «A3/2 B1/2»)
+    // parece una cabeza baja. Se descartan las cabezas sueltas de menos del 55 % del área típica y del 85 % de su
+    // anchura, o de menos del 78 % del área y del 80 % de la altura típicas (con bastantes cabezas para que la
+    // típica sea fiable).
     {
-        let mut areas: Vec<(usize, f32)> = head_size.iter().filter(|h| !h.2).map(|h| (h.0, h.1)).collect();
-        if areas.len() >= 12 {
-            areas.sort_by_key(|a| a.0);
-            let ma = areas[areas.len() / 2].0;
-            let mut ws: Vec<f32> = areas.iter().map(|a| a.1).collect();
-            ws.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let mw = ws[ws.len() / 2];
+        let lone: Vec<&(usize, f32, f32, bool)> = head_size.iter().filter(|h| !h.3).collect();
+        if lone.len() >= 12 {
+            let med = |f: &dyn Fn(&(usize, f32, f32, bool)) -> f32| -> f32 {
+                let mut v: Vec<f32> = lone.iter().map(|h| f(h)).collect();
+                v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                v[v.len() / 2]
+            };
+            let (ma, mw, mh) = (med(&|h| h.0 as f32), med(&|h| h.1), med(&|h| h.2));
             let small: Vec<(usize, usize, usize, usize)> = head_boxes
                 .iter()
                 .zip(head_size.iter())
-                .filter(|(_, hs)| !hs.2 && (hs.0 as f32) < 0.55 * ma as f32 && hs.1 < 0.85 * mw)
+                .filter(|(_, hs)| !hs.3 && ((hs.0 as f32) < 0.55 * ma && hs.1 < 0.85 * mw || (hs.0 as f32) < 0.78 * ma && hs.2 < 0.8 * mh))
                 .map(|(b, _)| *b)
                 .collect();
             if !small.is_empty() {
