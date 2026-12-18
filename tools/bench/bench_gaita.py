@@ -10,6 +10,7 @@
               github.com/eeferg/abc-piob (GPL-3, fichero LICENSE): marcha, jiga y piobaireachd de ejemplo.
               github.com/andyrblank/the-pipers-tunebook, samples/ (CC0 1.0, según su NOTICE y cada tune.json),
               pasadas de .bww a ABC con bww2abc.py. Sus tunes/ no tienen licencia: van al banco privada.
+              github.com/eeferg/bww-abc (GPL-3, fichero LICENSE): las melodías de gaita de tests/fixtures/abc.
   gallega   Partituras de gaita gallega de github.com/nitomartinez/gaita (GPL-3, cada fichero lo dice en su cabecera),
             grabadas con LilyPond. Sin solución conocida: se mide qué parte de los compases cuadra.
 
@@ -166,6 +167,18 @@ if MODE == 'abc':
         png = f'{W}/abc_{name}.png'
         if not os.path.exists(png) and not render_abc_file(f, png): print('ERR', name); continue
         medir(T, name, png, n)
+    # github.com/eeferg/bww-abc (GPL-3, fichero LICENSE): melodías reales de gaita de sus pruebas (marchas, reels,
+    # strathspeys con puntillos «B>A», ligaduras y grupos de adornos). Se miden aparte y también suman al total.
+    R2 = W + '/bww-abc'
+    if not os.path.exists(R2):
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/eeferg/bww-abc', R2])
+    T2 = collections.Counter()
+    for f in sorted(glob.glob(R2 + '/tests/fixtures/abc/*.abc')):
+        name = 'bwwabc_' + os.path.basename(f)[:-4]; png = f'{W}/abc_{name}.png'
+        if not os.path.exists(png) and not render_abc_file(f, png): print('ERR', name); continue
+        medir(T2, name, png)
+    print('   bww-abc', dict(T2), '%.1f%%' % (100 * T2['ok'] / max(1, T2['bars'])))
+    T.update(T2)
     print('TOTAL abc', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])),
           'notas detectadas/bww %d/%d' % (T['notes_ref'], T['ref']))
     sys.exit()
