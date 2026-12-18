@@ -3,6 +3,13 @@
   escocesa  Melodías del Ryan's Mammoth Collection (1883, dominio público; corpus de music21) pasadas a la escala de la
             gaita escocesa (Sol4..La5, sin armadura) y grabadas con el modo bagpipe de LilyPond, con adornos al azar
             (\\grg, \\dblX, \\thrwd, \\taor...). La solución sale del propio ABC: los adornos no cuentan como notas.
+  escocesa_abc  Las mismas melodías y adornos, grabados con abcm2ps (K:HP, adornos entre llaves {gef}): otro grabador,
+            con plicas, barras y puntillos de otro tamaño.
+  abc       Gaita escocesa en ABC y BWW (Bagpipe Music Writer), grabada con abcm2ps (K:HP). Sin solución completa: se
+            miden los compases que cuadran y las notas detectadas frente a las del .bww. Fuentes:
+              github.com/eeferg/abc-piob (GPL-3, fichero LICENSE): marcha, jiga y piobaireachd de ejemplo.
+              github.com/andyrblank/the-pipers-tunebook, samples/ (CC0 1.0, según su NOTICE y cada tune.json),
+              pasadas de .bww a ABC con bww2abc.py. Sus tunes/ no tienen licencia: van al banco privada.
   gallega   Partituras de gaita gallega de github.com/nitomartinez/gaita (GPL-3, cada fichero lo dice en su cabecera),
             grabadas con LilyPond. Sin solución conocida: se mide qué parte de los compases cuadra.
 
@@ -10,8 +17,10 @@ Uso:
   apt install lilypond; pip install music21
   cd coretest && cargo build --release && cd ..
   python3 bench_gaita.py escocesa N [carpeta_trabajo]
+  python3 bench_gaita.py escocesa_abc N [carpeta_trabajo]   # además: apt install abcm2ps ghostscript
   python3 bench_gaita.py gallega [carpeta_trabajo]     # clona el repositorio en carpeta_trabajo/gaita
   python3 bench_gaita.py privada [N] [carpeta_trabajo]  # repos de gaita SIN licencia: sólo pruebas locales
+  python3 bench_gaita.py abc [carpeta_trabajo]          # gaita en ABC y BWW con licencia libre, grabada con abcm2ps
 """
 import subprocess, json, sys, os, glob, difflib, collections, random, shutil, re
 S = os.path.dirname(os.path.abspath(__file__))
@@ -107,6 +116,60 @@ def con_includes(ly, R):
         f.write(''.join(f'\\include "{i}"\n' for i in inc) + f'\\include "{os.path.basename(ly)}"\n')
     return os.path.basename(w)
 
+def render_abc_file(abc, out, fmt=None):
+    """1.ª página de un .abc a PNG gris de 200 ppp con abcm2ps + Ghostscript (en la carpeta del .abc, por sus includes)."""
+    ps = out[:-4] + '.ps'
+    subprocess.run(['abcm2ps', '-q'] + (['-F', fmt] if fmt else []) + ['-O', ps, os.path.basename(abc)],
+                   cwd=os.path.dirname(abc), capture_output=True)
+    subprocess.run(['gs', '-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pnggray', '-r200', '-sPAPERSIZE=a4', '-dFirstPage=1',
+                    '-dLastPage=1', '-sOutputFile=' + out, ps], capture_output=True)
+    return os.path.exists(out)
+
+def tunebook_bww(W, sub):
+    """[(nombre, .abc, notas del .bww)] de the-pipers-tunebook/<sub>, pasadas a ABC."""
+    sys.path.insert(0, S); from bww2abc import bww2abc
+    R = W + '/pipers-tunebook'
+    if not os.path.exists(R):
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/andyrblank/the-pipers-tunebook', R])
+    out = []
+    for b in sorted(glob.glob(f'{R}/{sub}/*/*.bww')):
+        name = os.path.basename(b)[:-4]
+        abc, n = bww2abc(open(b, encoding='utf-8', errors='replace').read(), name)
+        f = f'{W}/tb_{sub}_{name}.abc'; open(f, 'w').write(abc)
+        out.append(('tunebook_' + name, f, n))
+    return out
+
+def medir(T, name, png, n_ref=None):
+    a = detect(png); ok, n = bars(a)
+    T['bars'] += n; T['ok'] += ok; T['notes'] += len(a['notes']); T['obras'] += 1
+    if n_ref: T['ref'] += n_ref; T['notes_ref'] += len(a['notes'])
+    print(name[:50].ljust(50), 'notas', len(a['notes']), '' if n_ref is None else '(bww %d)' % n_ref, 'compases %d/%d' % (ok, n))
+
+if MODE == 'abc':
+    W = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
+    T = collections.Counter()
+    R = W + '/abc-piob'
+    if not os.path.exists(R):
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/eeferg/abc-piob', R])
+    # abcm2ps 8.14 falla («Unexpected EOF in header definition») con piobaireachd.abh (adornos PostScript hechos para
+    # abcm2ps 6.6): en la copia de trabajo se quita el include; sólo se pierden las marcas de taorluath/crunluath bajo
+    # las notas. También se pasa a fin de línea Unix con salto final.
+    for f in glob.glob(R + '/tunes/**/*.abc', recursive=True):
+        txt = open(f, encoding='utf-8', errors='replace').read().replace('\r\n', '\n')
+        txt = ''.join(l for l in txt.splitlines(True) if not l.startswith('I:abc-include'))
+        open(f, 'w').write(txt if txt.endswith('\n') else txt + '\n')
+    for f in sorted(glob.glob(R + '/tunes/**/*.abc', recursive=True)):
+        name = 'piob_' + os.path.basename(f)[:-4]; png = f'{W}/abc_{name}.png'
+        if not os.path.exists(png) and not render_abc_file(f, png, R + '/format/format.fmt'): print('ERR', name); continue
+        medir(T, name, png)
+    for name, f, n in tunebook_bww(W, 'samples'):
+        png = f'{W}/abc_{name}.png'
+        if not os.path.exists(png) and not render_abc_file(f, png): print('ERR', name); continue
+        medir(T, name, png, n)
+    print('TOTAL abc', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])),
+          'notas detectadas/bww %d/%d' % (T['notes_ref'], T['ref']))
+    sys.exit()
+
 if MODE == 'privada':
     N = int(sys.argv[2]) if len(sys.argv) > 2 else 12
     W = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
@@ -126,6 +189,13 @@ if MODE == 'privada':
             for C in (T, TR[nm]):
                 C['bars'] += n; C['ok'] += ok; C['notes'] += len(a['notes']); C['obras'] += 1
             print(name[:50].ljust(50), 'notas', len(a['notes']), 'compases %d/%d' % (ok, n))
+    for name, f, n in tunebook_bww(W, 'tunes'):  # the-pipers-tunebook/tunes: .bww sin licencia
+        png = f'{W}/privada_{name}.png'
+        if not os.path.exists(png) and not render_abc_file(f, png): print('ERR', name); TR['tunebook']['err'] += 1; continue
+        a = detect(png); ok, nb = bars(a)
+        for C in (T, TR['tunebook']):
+            C['bars'] += nb; C['ok'] += ok; C['notes'] += len(a['notes']); C['obras'] += 1
+        print(name[:50].ljust(50), 'notas', len(a['notes']), '(bww %d)' % n, 'compases %d/%d' % (ok, nb))
     for nm, C in TR.items():
         print('  ', nm.ljust(12), dict(C), '%.1f%%' % (100 * C['ok'] / max(1, C['bars'])))
     print('TOTAL privada', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])))
@@ -137,6 +207,11 @@ N = int(sys.argv[2]) if len(sys.argv) > 2 else 20
 W = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
 PIPE = ['G', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'A']  # Sol4..La5; Sol4 = diatónico 33; Mi4 = 31 es la 1.ª línea
 LDUR = {4: '1', 3: '2.', 2: '2', 1.5: '4.', 1: '4', 0.75: '8.', 0.5: '8', 0.25: '16', 0.125: '32'}
+# adornos en LilyPond (bagpipe.ly) y en ABC (K:HP), por nombre
+GR_ABC = {'\\grg': '{g}', '\\gre': '{e}', '\\grd': '{d}', '\\grA': '{a}', '\\thrwd': '{Gdc}', '\\taor': '{GdGe}',
+          '\\dbla': '{gAd}', '\\dblb': '{gBd}', '\\dblc': '{gcd}', '\\dbld': '{gde}', '\\dble': '{gef}', '\\dblf': '{gfg}'}
+PIPE_ABC = ['G', 'A', 'B', 'c', 'd', 'e', 'f', 'g', 'a']
+ADUR = {4: '8', 3: '6', 2: '4', 1.5: '3', 1: '2', 0.75: '3/2', 0.5: '', 0.25: '/2', 0.125: '/4'}  # L:1/8
 def graces(p, rnd):
     """Adornos válidos antes de la nota p (índice en PIPE)."""
     g = []
@@ -162,7 +237,7 @@ def tune(p, rnd):
     ts = ms[0].timeSignature or part.recurse().getElementsByClass('TimeSignature').first()
     if ts is None: return None
     full = ts.barDuration.quarterLength
-    body, gt = [], []
+    body, gt, abc = [], [], []
     first = sum(float(n.duration.quarterLength) for n in ms[0].notesAndRests)
     if 0 < first < full:
         if first not in LDUR: return None
@@ -171,15 +246,26 @@ def tune(p, rnd):
         for n in m.notesAndRests:
             ql = float(n.duration.quarterLength)
             if ql not in LDUR: return None
-            if isinstance(n, note.Rest): body.append('r' + LDUR[ql]); continue
+            if isinstance(n, note.Rest): body.append('r' + LDUR[ql]); abc.append('z' + ADUR[ql]); continue
             k = n.pitch.diatonicNoteNum + sh - 33
-            pre = graces(k, rnd) + ' ' if rnd.random() < 0.45 else ''
-            body.append(pre + PIPE[k] + LDUR[ql])
+            gr = graces(k, rnd) if rnd.random() < 0.45 else ''
+            body.append((gr + ' ' if gr else '') + PIPE[k] + LDUR[ql])
+            abc.append(GR_ABC.get(gr, '') + PIPE_ABC[k] + ADUR[ql])
             gt.append((n.pitch.diatonicNoteNum + sh - 31, ql))
-        body.append('|')
+        body.append('|'); abc.append('|')
     ly = ('\\version "2.24.0"\n\\include "bagpipe.ly"\n\\paper { tagline = ##f }\n'
           '\\score { { \\hideKeySignature \\time %s %s } \\layout { } }\n' % (ts.ratioString, ' '.join(body)))
+    if ENGRAVER == 'abc':
+        return 'X:1\nT:%s\nM:%s\nL:1/8\nK:HP\n%s\n' % (os.path.basename(p)[:-4], ts.ratioString, ' '.join(abc)), gt
     return ly, gt
+
+ENGRAVER = 'abc' if MODE == 'escocesa_abc' else 'ly'
+def render_abc(abc, out):
+    """1.ª página del .abc a PNG gris de 200 ppp con abcm2ps + Ghostscript."""
+    subprocess.run(['abcm2ps', '-q', '-O', out[:-4] + '.ps', abc], capture_output=True)
+    subprocess.run(['gs', '-q', '-dBATCH', '-dNOPAUSE', '-sDEVICE=pnggray', '-r200', '-sPAPERSIZE=a4', '-dFirstPage=1',
+                    '-dLastPage=1', '-sOutputFile=' + out, out[:-4] + '.ps'], capture_output=True)
+    return os.path.exists(out)
 
 rnd = random.Random(7)
 ps = sorted(str(p) for p in corpus.corpora.CoreCorpus().getPaths() if 'ryansMammoth' in str(p))
@@ -192,10 +278,14 @@ for p in ps:
         r = tune(p, random.Random(name))
         if not r: continue
         ly, g = r
-        png = f'{W}/escocesa_{name}.png'
+        png = f'{W}/{MODE}_{name}.png'
         if not os.path.exists(png):
-            open(f'{W}/escocesa_{name}.ly', 'w').write(ly)
-            if not render_ly(f'escocesa_{name}.ly', png, W): print('ERR render', name); continue
+            if ENGRAVER == 'abc':
+                open(f'{W}/{MODE}_{name}.abc', 'w').write(ly)
+                if not render_abc(f'{W}/{MODE}_{name}.abc', png): print('ERR render', name); continue
+            else:
+                open(f'{W}/escocesa_{name}.ly', 'w').write(ly)
+                if not render_ly(f'escocesa_{name}.ly', png, W): print('ERR render', name); continue
         done += 1
         a = detect(png)
         det = [(n['step'], ndur(n) / 4) for n in sorted(a['notes'], key=lambda n: (n['staff'], n['x']))]
@@ -217,7 +307,7 @@ for p in ps:
               'dur %.0f%%' % (100 * dm / max(1, pm)), 'compases %d/%d' % (ok, nb))
     except Exception as e:
         print('ERR', name, repr(e)[:120])
-print('TOTAL escocesa', dict(T), 'altura ok/det %.1f%%' % (100 * T['pitch'] / max(1, T['det'])),
+print('TOTAL', MODE, dict(T), 'altura ok/det %.1f%%' % (100 * T['pitch'] / max(1, T['det'])),
       'dur ok/altura ok %.1f%%' % (100 * T['dur'] / max(1, T['pitch'])), 'compases %.1f%%' % (100 * T['bars_ok'] / max(1, T['bars'])))
 print('duración (correcta -> leída), las más frecuentes:', CONF.most_common(10))
 print('notas que faltan/sobran por paso (0 = 1.ª línea):', MISS.most_common(12))
