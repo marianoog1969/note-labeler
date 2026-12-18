@@ -187,7 +187,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
             let small: Vec<(usize, usize, usize, usize)> = head_boxes
                 .iter()
                 .zip(head_size.iter())
-                .filter(|(_, hs)| !hs.3 && ((hs.0 as f32) < 0.55 * ma && hs.1 < 0.85 * mw || (hs.0 as f32) < 0.78 * ma && hs.2 < 0.8 * mh))
+                .filter(|(_, hs)| !hs.3 && ((hs.0 as f32) < 0.6 * ma && hs.1 < 0.85 * mw || (hs.0 as f32) < 0.78 * ma && hs.2 < 0.8 * mh))
                 .map(|(b, _)| *b)
                 .collect();
             if !small.is_empty() {
@@ -212,7 +212,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         .collect();
     // cabezas ya vistas (macizas y huecas): un grupo ancho de la cabecera que tenga una no es armadura
     let heads_xy: Vec<(f32, f32)> = notes.iter().map(|n| (n.x, n.y)).chain(hollows.iter().map(|hh| (hh.cx, hh.cy))).collect();
-    let mut header_ends: Vec<Option<usize>> = staves.iter().map(|st| header_end(&clean0, w, h, st, &heads_xy)).collect();
+    let mut header_ends: Vec<Option<usize>> = staves.iter().map(|st| header_end(&clean0, w, h, st, &heads_xy, notes.len())).collect();
     // si en un pentagrama no se pudo medir el encabezado, se usa el más corto de los otros con el mismo margen
     // izquierdo (no el primero que salga: en gaita, el adorno de la primera nota puede alargar el de otro pentagrama
     // y entonces se comería la primera nota de éste)
@@ -1618,7 +1618,8 @@ fn has_ledger(bin: &[u8], w: usize, h: usize, st: &Staff, step: i32, cx: f32) ->
 }
 
 /// x donde termina el encabezado del pentagrama (clave, armadura y compás), o None.
-fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f32)]) -> Option<usize> {
+/// `heads`: cabezas ya vistas; las `filled` primeras son macizas (las huecas pueden ser cifras de un compás).
+fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f32)], filled: usize) -> Option<usize> {
     let sp = st.sp;
     let ya = ((st.top - 3.6 * sp).max(0.0)) as usize;
     let yb = (((st.bottom + 3.6 * sp) as usize).min(h - 1)).max(ya);
@@ -1680,8 +1681,11 @@ fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f32)]
         }
         let height = (y1 - y0 + 1) as f32 / sp;
         let width = (g.1 - g.0 + 1) as f32 / sp;
+        let head_in = |hs: &[(f32, f32)]| hs.iter().any(|&(x, y)| x >= g.0 as f32 && x <= g.1 as f32 + 0.6 * sp && y > st.top - 4.0 * sp && y < st.bottom + 4.0 * sp);
+        // una nota del 4.º espacio con la plica hacia abajo hasta la 1.ª línea ocupa todo el pentagrama, como un
+        // compás: con una cabeza maciza dentro es la primera nota (gaita: tras un grupo de adornos tomado por armadura)
         let time_sig = height >= 3.4 && (y0 as f32 - st.top).abs() < 0.4 * sp && (y1 as f32 - st.bottom).abs() < 0.4 * sp && width < 2.2;
-        if time_sig {
+        if time_sig && !head_in(&heads[..filled.min(heads.len())]) {
             end = g.1;
             break;
         }
@@ -1689,7 +1693,7 @@ fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f32)]
         // un grupo ancho (alteraciones pegadas) sólo es armadura si no contiene ninguna cabeza de nota
         // (con margen a la derecha: en gaita la primera nota lleva delante un adorno pequeño casi pegado a su cabeza,
         // y ese adorno no es una alteración de la armadura)
-        let has_head = heads.iter().any(|&(x, y)| x >= g.0 as f32 && x <= g.1 as f32 + 0.6 * sp && y > st.top - 4.0 * sp && y < st.bottom + 4.0 * sp);
+        let has_head = head_in(heads);
         if has_head {
             break; // primera nota
         }
@@ -2313,7 +2317,7 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         };
         let sp = staves[si].sp;
         // cifras de la cabecera (clave de octava «8», compás) no son grupos especiales
-        if let Some(he) = header_end(clean, w, h_of(clean, w), &staves[si], &[]) {
+        if let Some(he) = header_end(clean, w, h_of(clean, w), &staves[si], &[], 0) {
             if cx < he as f32 + 0.5 * sp {
                 continue;
             }
