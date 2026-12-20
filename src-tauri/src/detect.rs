@@ -1591,6 +1591,24 @@ fn has_ledger(bin: &[u8], w: usize, h: usize, st: &Staff, step: i32, cx: f32) ->
     } else {
         return true;
     };
+    // todas las líneas adicionales entre el pentagrama y la nota (no sólo la más cercana a ella): un texto
+    // suelto encima del pentagrama (p. ej. el instrumento, "gaita galega") puede tener un trazo largo a la altura
+    // de la última, pero no las de en medio
+    let dir = if line_step < 0 { -2 } else { 2 };
+    let mut ls = if line_step < 0 { -2 } else { 10 };
+    loop {
+        if !ledger_at(bin, w, h, st, ls, cx) {
+            return false;
+        }
+        if ls == line_step {
+            return true;
+        }
+        ls += dir;
+    }
+}
+
+/// ¿Hay un trazo horizontal de línea adicional a la altura del paso `line_step`, alrededor de `cx`?
+fn ledger_at(bin: &[u8], w: usize, h: usize, st: &Staff, line_step: i32, cx: f32) -> bool {
     let y = st.bottom - line_step as f32 * st.sp / 2.0;
     let half = (0.9 * st.sp) as isize;
     let x0 = (cx as isize - half).max(0) as usize;

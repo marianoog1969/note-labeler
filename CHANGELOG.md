@@ -3,6 +3,9 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Detector (gaita gallega): las letras de un texto encima del pentagrama (el «a» de «gaita galega» en las partituras de nitomartinez/gaita) se leían como redondas con puntillo muy agudas y descuadraban el compás. Ahora una nota fuera del pentagrama necesita todas las líneas adicionales entre ella y el pentagrama, no sólo la más cercana. Banco `bench_gaita.py gallega`: compases que cuadran del 97,9 % al 100 % (12 notas falsas menos); Mutopia +2 compases; el resto de bancos no cambia.
+
 ## 2.2.0
 - Detector (gaita): los grupos de adornos con barra de abcm2ps ({gde}, {GdGe}, {Gdc}...) se leían como notas. Ahora se descartan las cabezas sueltas de menos del 55 % del área típica de la página. Nuevo banco `bench_gaita.py escocesa_abc`: precisión de altura del 78,8 % al 99,8 % y compases que cuadran del 43,2 % al 92,7 %; abcm2ps general pierde 20 notas falsas.
 - Detector (abcm2ps): el trozo suelto de barra de semicorchea junto a una plica («A3/2 B1/2») se leía como una nota. Ahora también se descartan las cabezas sueltas bajas (menos del 78 % del área y del 80 % de la altura típicas). Banco abcm2ps general: 96 notas falsas menos (precisión 94,2 % → 97,6 %, compases 53,6 % → 62,7 %).
