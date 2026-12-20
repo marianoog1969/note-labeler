@@ -3,7 +3,7 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
-## Sin publicar
+## 2.3.0
 - Detector (gaita gallega): las letras de un texto encima del pentagrama (el «a» de «gaita galega» en las partituras de nitomartinez/gaita) se leían como redondas con puntillo muy agudas y descuadraban el compás. Ahora una nota fuera del pentagrama necesita todas las líneas adicionales entre ella y el pentagrama, no sólo la más cercana. Banco `bench_gaita.py gallega`: compases que cuadran del 97,9 % al 100 % (12 notas falsas menos); Mutopia +2 compases; el resto de bancos no cambia.
 - Detector (abcm2ps y LilyPond): el silencio de corchea se leía como silencio de negra cuando, al borrar las líneas del pentagrama, se le quedaban pegados trocitos de línea arriba y abajo y su caja pasaba de 2,2 espacios. Ahora el alto se mide sin esos trocitos. Banco `escocesa_abc` (80 piezas): compases 93,8 % → 94,8 % (los 10 compases con este fallo); también aparecen bien en Mutopia (Sousa) y en abcm2ps general.
 - Banco nuevo de gaita `bench_gaita.py bww`: fragmentos de prueba con cada clase de adorno de tomvodi/limepipes-plugin-bww (MIT), melodías de DavidGriffith/bww2tex (GPL-3) y ejemplos de andyrblank/bww-format-spec (CC BY 4.0), pasados a ABC con `bww2abc.py`.
