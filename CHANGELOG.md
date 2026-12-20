@@ -3,6 +3,10 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Detector (abcm2ps y LilyPond): el silencio de corchea se leía como silencio de negra cuando, al borrar las líneas del pentagrama, se le quedaban pegados trocitos de línea arriba y abajo y su caja pasaba de 2,2 espacios. Ahora el alto se mide sin esos trocitos. Banco `escocesa_abc` (80 piezas): compases 93,8 % → 94,8 % (los 10 compases con este fallo); también aparecen bien en Mutopia (Sousa) y en abcm2ps general.
+- Banco nuevo de gaita `bench_gaita.py bww`: fragmentos de prueba con cada clase de adorno de tomvodi/limepipes-plugin-bww (MIT), melodías de DavidGriffith/bww2tex (GPL-3) y ejemplos de andyrblank/bww-format-spec (CC BY 4.0), pasados a ABC con `bww2abc.py`.
+
 ## 2.2.0
 - Detector (gaita): los grupos de adornos con barra de abcm2ps ({gde}, {GdGe}, {Gdc}...) se leían como notas. Ahora se descartan las cabezas sueltas de menos del 55 % del área típica de la página. Nuevo banco `bench_gaita.py escocesa_abc`: precisión de altura del 78,8 % al 99,8 % y compases que cuadran del 43,2 % al 92,7 %; abcm2ps general pierde 20 notas falsas.
 - Detector (abcm2ps): el trozo suelto de barra de semicorchea junto a una plica («A3/2 B1/2») se leía como una nota. Ahora también se descartan las cabezas sueltas bajas (menos del 78 % del área y del 80 % de la altura típicas). Banco abcm2ps general: 96 notas falsas menos (precisión 94,2 % → 97,6 %, compases 53,6 % → 62,7 %).
