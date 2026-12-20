@@ -26,7 +26,7 @@ Uso:
   python3 bench_gaita.py escocesa N [carpeta_trabajo]
   python3 bench_gaita.py escocesa_abc N [carpeta_trabajo]   # además: apt install abcm2ps ghostscript
   python3 bench_gaita.py gallega [carpeta_trabajo]     # clona el repositorio en carpeta_trabajo/gaita
-  python3 bench_gaita.py privada [N] [carpeta_trabajo]  # repos de gaita SIN licencia: sólo pruebas locales
+  python3 bench_gaita.py privada [N] [carpeta_trabajo]  # repos de gaita SIN licencia (.ly, .bww, .abc): sólo pruebas locales
   python3 bench_gaita.py abc [carpeta_trabajo]          # gaita en ABC y BWW con licencia libre, grabada con abcm2ps
   python3 bench_gaita.py bww [carpeta_trabajo]          # más BWW con licencia libre (adornos sueltos y melodías)
 """
@@ -69,7 +69,7 @@ def render_ly(ly, out, cwd):
     tmp = out[:-4] + '_tmp'; shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
     subprocess.run(['lilypond', '-dno-point-and-click', '-dresolution=200', '--png', '-dpixmap-format=pnggray',
                     '-o', tmp + '/x', ly], cwd=cwd, capture_output=True, timeout=300)
-    pages = sorted(glob.glob(tmp + '/x*.png'))
+    pages = sorted(glob.glob(tmp + '/*.png'))  # algunos .ly fijan su propio nombre de salida (\bookOutputName)
     if pages: os.rename(pages[0], out)
     shutil.rmtree(tmp, ignore_errors=True)
     return os.path.exists(out)
@@ -102,14 +102,61 @@ if MODE == 'gallega':
 # ------------------------------------------- gaita escocesa real, repositorios SIN licencia (sólo pruebas locales)
 # Estos repositorios no declaran licencia: el autor de Note Labeler pidió usarlos igualmente, sólo para medir el
 # detector. Se clonan en la carpeta de trabajo y nunca se copian al repositorio ni se distribuyen.
-PRIVADAS = [  # (nombre, repositorio, filtro de rutas)
-    ('kastdeur', 'kastdeur/pipeband-music', lambda p: os.path.basename(p) == 'pipes.ly'),
-    ('svenax', 'svenax/bagpipemusic', lambda p: '/!' not in p and not os.path.basename(p).startswith('_')),
-    ('jsmcwilliam', 'jsmcwilliam/BagpipeMusic_L', lambda p: '/Collections/' not in p),
-    ('maelquerre', 'maelquerre/bagpipe-music', lambda p: '/src/' in p),
-    ('ljnicol', 'ljnicol/bagpipe-music', lambda p: '_all' not in p),
-    ('jdiodato', 'jdiodato/bagpipe-music', lambda p: True),
+PRIVADAS = [  # (nombre, repositorio, extensión, filtro de rutas)
+    ('kastdeur', 'kastdeur/pipeband-music', 'ly', lambda p: os.path.basename(p) == 'pipes.ly'),
+    ('svenax', 'svenax/bagpipemusic', 'ly', lambda p: '/!' not in p and not os.path.basename(p).startswith('_')),
+    ('jsmcwilliam', 'jsmcwilliam/BagpipeMusic_L', 'ly', lambda p: '/Collections/' not in p),
+    ('maelquerre', 'maelquerre/bagpipe-music', 'ly', lambda p: '/src/' in p),
+    ('ljnicol', 'ljnicol/bagpipe-music', 'ly', lambda p: '_all' not in p),
+    ('jdiodato', 'jdiodato/bagpipe-music', 'ly', lambda p: True),
+    ('samcwiley', 'samcwiley/music', 'ly', lambda p: '/bagpipes/' in p and con_partitura(p)),
+    ('bwbees0', 'bwbees0/BagPipeTunes', 'ly', lambda p: '/include/' not in p and con_partitura(p)),
+    ('macmaster', 'graham-macmaster/pipe-music', 'ly', lambda p: os.path.basename(p) != 'common.ly'),
+    ('hallam', 'alexhallam/bagpipe_tunes', 'ly', lambda p: os.path.basename(os.path.dirname(p)) != 'priv_hallam'),
+    ('blackswamp', 'kc8ufv/BlackSwampTunes', 'bww', lambda p: True),
+    ('jsmcwilliam_b', 'jsmcwilliam/Bagpipemusic_B', 'bww', lambda p: True),
+    ('svpb', 'SVPB/svpb-music', 'abc', lambda p: True),
 ]
+def sin_rutas_absolutas(ly, R, prof=0):
+    """Algunos repositorios (samcwiley, bwbees0) incluyen ficheros con la ruta absoluta del ordenador de su autor
+    (\\include "/home/ben/.../include/BWB_Bagpipe.ly"; las páginas apaisadas pasan a verticales). Se busca en el repositorio el fichero que comparte más carpetas
+    finales con esa ruta y se graba desde una copia _nl_abs_ que lo incluye por su ruta real (también dentro de los
+    ficheros incluidos). Si no hay ninguna ruta absoluta, devuelve el mismo fichero."""
+    src = open(ly, encoding='utf-8', errors='replace').read()
+    def real(m):
+        partes = m.group(1).strip('/').split('/')
+        cands = [c for c in glob.glob(f'{R}/**/{glob.escape(partes[-1])}', recursive=True)
+                 if not os.path.basename(c).startswith('_nl_')]
+        if not cands: return ''
+        def comun(c):
+            q = os.path.relpath(c, R).split('/'); k = 0
+            while k < min(len(q), len(partes)) and q[-1 - k] == partes[-1 - k]: k += 1
+            return (k, -len(q))
+        c = max(cands, key=comun)
+        if prof < 3: c = sin_rutas_absolutas(c, R, prof + 1)
+        t = open(c, encoding='utf-8', errors='replace').read()
+        if "'landscape" in t:  # la página apaisada sale girada y el detector no ve pentagramas: copia vertical
+            c2 = os.path.join(os.path.dirname(c), '_nl_vert_' + os.path.basename(c))
+            open(c2, 'w').write(t.replace("'landscape", '')); c = c2
+        return '\\include "%s"' % c
+    nuevo = re.sub(r'\\include\s*"(/[^"]+)"', real, src)
+    if nuevo != src: nuevo = nuevo.replace("'landscape", '')  # también en el propio fichero
+    if nuevo == src: return ly
+    w = os.path.join(os.path.dirname(ly), '_nl_abs_' + os.path.basename(ly)); open(w, 'w').write(nuevo)
+    return w
+
+def con_partitura(p):
+    """Los *_voices.ly sólo definen la música que incluye otro fichero: sin \\score ni \\book no se graba nada."""
+    return re.search(r'\\(score|book)\b', open(p, encoding='utf-8', errors='replace').read()) is not None
+
+def sin_apaisado(abc):
+    """SVPB pone %%landscape 1: la página sale girada y el detector no ve pentagramas. Copia _nl_ sin esa línea."""
+    src = open(abc, encoding='utf-8', errors='replace').read()
+    if '%%landscape' not in src: return abc
+    w = os.path.join(os.path.dirname(abc), '_nl_' + os.path.basename(abc))
+    open(w, 'w').write(''.join(l for l in src.splitlines(True) if not l.startswith('%%landscape')))
+    return w
+
 def con_includes(ly, R):
     """Muchos .ly de estos repos no incluyen bagpipe.ly (lo pone el libro o un fichero común): sin él LilyPond no
     conoce \\grg, \\taor... ni los nombres de nota de gaita y la página sale mal. Si falta, se graba desde un
@@ -232,21 +279,38 @@ if MODE == 'privada':
     N = int(sys.argv[2]) if len(sys.argv) > 2 else 12
     W = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
     T = collections.Counter(); TR = collections.defaultdict(collections.Counter)
-    for nm, repo, keep in PRIVADAS:
+    sys.path.insert(0, S); from bww2abc import bww2abc
+    def suma(nm, name, png, n_ref=None):
+        a = detect(png); ok, nb = bars(a)
+        for C in (T, TR[nm]):
+            C['bars'] += nb; C['ok'] += ok; C['notes'] += len(a['notes']); C['obras'] += 1
+        print(name[:50].ljust(50), 'notas', len(a['notes']), '' if n_ref is None else '(bww %d)' % n_ref, 'compases %d/%d' % (ok, nb))
+    for nm, repo, ext, keep in PRIVADAS:
         R = f'{W}/priv_{nm}'
         if not os.path.exists(R):
             subprocess.run(['git', 'clone', '-q', '--depth', '1', f'https://github.com/{repo}', R])
-        fs = sorted(p for p in glob.glob(R + '/**/*.ly', recursive=True) if keep(p) and not os.path.basename(p).startswith('_nl_'))
+        fs = sorted(p for p in glob.glob(f'{R}/**/*.{ext}', recursive=True) if keep(p) and not os.path.basename(p).startswith('_nl_'))
+        if ext == 'bww':  # BlackSwamp repite muchas melodías con otro nombre: fuera las copias exactas
+            vistos, unicos = set(), []
+            for p in fs:
+                t = open(p, 'rb').read()
+                if t not in vistos: vistos.add(t); unicos.append(p)
+            fs = unicos
         fs = fs[::max(1, len(fs) // N)][:N]  # muestra fija repartida por todo el repositorio
-        for ly in fs:
-            name = nm + '_' + os.path.relpath(ly, R)[:-3].replace('/', '_')
-            png = f'{W}/privada_{name}.png'
-            if not os.path.exists(png) and not render_ly(con_includes(ly, R), png, os.path.dirname(ly)):
-                print('ERR', name); TR[nm]['err'] += 1; continue
-            a = detect(png); ok, n = bars(a)
-            for C in (T, TR[nm]):
-                C['bars'] += n; C['ok'] += ok; C['notes'] += len(a['notes']); C['obras'] += 1
-            print(name[:50].ljust(50), 'notas', len(a['notes']), 'compases %d/%d' % (ok, n))
+        for f in fs:
+            name = nm + '_' + os.path.relpath(f, R)[:-len(ext) - 1].replace('/', '_').replace(' ', '_')
+            png = f'{W}/privada_{name}.png'; n_ref = None
+            if ext == 'bww':
+                try:
+                    abc, n_ref = bww2abc(open(f, encoding='utf-8', errors='replace').read(), name)
+                except Exception as e:
+                    print('ERR bww2abc', name, repr(e)[:80]); TR[nm]['err'] += 1; continue
+                f = f'{W}/privada_{name}.abc'; open(f, 'w').write(abc)
+            if not os.path.exists(png):
+                hecho = (render_ly(con_includes(sin_rutas_absolutas(f, R), R), png, os.path.dirname(f)) if ext == 'ly'
+                         else render_abc_file(sin_apaisado(f), png))
+                if not hecho: print('ERR', name); TR[nm]['err'] += 1; continue
+            suma(nm, name, png, n_ref)
     for name, f, n in tunebook_bww(W, 'tunes'):  # the-pipers-tunebook/tunes: .bww sin licencia
         png = f'{W}/privada_{name}.png'
         if not os.path.exists(png) and not render_abc_file(f, png): print('ERR', name); TR['tunebook']['err'] += 1; continue
