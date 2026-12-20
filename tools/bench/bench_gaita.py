@@ -11,6 +11,12 @@
               github.com/andyrblank/the-pipers-tunebook, samples/ (CC0 1.0, según su NOTICE y cada tune.json),
               pasadas de .bww a ABC con bww2abc.py. Sus tunes/ no tienen licencia: van al banco privada.
               github.com/eeferg/bww-abc (GPL-3, fichero LICENSE): las melodías de gaita de tests/fixtures/abc.
+  bww       Más gaita escocesa en BWW, pasada a ABC con bww2abc.py y grabada con abcm2ps. Se miden los compases que
+            cuadran y las notas detectadas frente a las del .bww (los adornos no cuentan). Fuentes:
+              github.com/tomvodi/limepipes-plugin-bww (MIT, fichero LICENSE): fragmentos de sus pruebas con cada clase
+              de adorno (dobles, grips, birls, taorluaths, strikes, piobaireachd...); sólo los de 8 notas o más.
+              github.com/DavidGriffith/bww2tex (GPL-3, fichero COPYING): sus 4 melodías de ejemplo (tunes/).
+              github.com/andyrblank/bww-format-spec (CC BY 4.0, fichero LICENSE): sus 3 ejemplos (examples/).
   gallega   Partituras de gaita gallega de github.com/nitomartinez/gaita (GPL-3, cada fichero lo dice en su cabecera),
             grabadas con LilyPond. Sin solución conocida: se mide qué parte de los compases cuadra.
 
@@ -22,6 +28,7 @@ Uso:
   python3 bench_gaita.py gallega [carpeta_trabajo]     # clona el repositorio en carpeta_trabajo/gaita
   python3 bench_gaita.py privada [N] [carpeta_trabajo]  # repos de gaita SIN licencia: sólo pruebas locales
   python3 bench_gaita.py abc [carpeta_trabajo]          # gaita en ABC y BWW con licencia libre, grabada con abcm2ps
+  python3 bench_gaita.py bww [carpeta_trabajo]          # más BWW con licencia libre (adornos sueltos y melodías)
 """
 import subprocess, json, sys, os, glob, difflib, collections, random, shutil, re
 S = os.path.dirname(os.path.abspath(__file__))
@@ -181,6 +188,44 @@ if MODE == 'abc':
     T.update(T2)
     print('TOTAL abc', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])),
           'notas detectadas/bww %d/%d' % (T['notes_ref'], T['ref']))
+    sys.exit()
+
+BWW_LIBRES = [  # (prefijo, repositorio, patrón de los .bww, licencia)
+    ('lime', 'tomvodi/limepipes-plugin-bww', '**/*.bww', 'MIT'),
+    ('bww2tex', 'DavidGriffith/bww2tex', 'tunes/*.bww', 'GPL-3'),
+    ('spec', 'andyrblank/bww-format-spec', 'examples/*.bww', 'CC BY 4.0'),
+]
+if MODE == 'bww':
+    sys.path.insert(0, S); from bww2abc import bww2abc
+    W = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
+    T = collections.Counter(); TR = collections.defaultdict(collections.Counter)
+    for nm, repo, pat, _lic in BWW_LIBRES:
+        R = f'{W}/bww_{nm}'
+        if not os.path.exists(R):
+            subprocess.run(['git', 'clone', '-q', '--depth', '1', f'https://github.com/{repo}', R])
+        vistos = set()
+        for b in sorted(glob.glob(f'{R}/{pat}', recursive=True)):
+            txt = open(b, encoding='utf-8', errors='replace').read()
+            if txt in vistos: continue  # las pruebas repiten ficheros en varias carpetas
+            vistos.add(txt)
+            name = nm + '_' + os.path.relpath(b, R)[:-4].replace('/', '_')
+            try:
+                abc, n = bww2abc(txt, name)
+            except Exception as e:
+                print('ERR bww2abc', name, e); continue
+            if n < 8: continue  # fragmentos de prueba sin apenas notas
+            f = f'{W}/bww_{name}.abc'; open(f, 'w').write(abc)
+            png = f'{W}/bww_{name}.png'
+            if not os.path.exists(png) and not render_abc_file(f, png): print('ERR', name); continue
+            a = detect(png); ok, nb = bars(a)
+            for C in (T, TR[nm]):
+                C['bars'] += nb; C['ok'] += ok; C['notes'] += len(a['notes']); C['ref'] += n; C['obras'] += 1
+                C['dif'] += abs(len(a['notes']) - n)
+            print(name[:50].ljust(50), 'notas', len(a['notes']), '(bww %d)' % n, 'compases %d/%d' % (ok, nb))
+    for nm, C in TR.items():
+        print('  ', nm.ljust(8), dict(C), '%.1f%%' % (100 * C['ok'] / max(1, C['bars'])))
+    print('TOTAL bww', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])),
+          'notas detectadas/bww %d/%d (diferencia absoluta %d)' % (T['notes'], T['ref'], T['dif']))
     sys.exit()
 
 if MODE == 'privada':

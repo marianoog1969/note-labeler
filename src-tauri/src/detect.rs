@@ -1997,6 +1997,16 @@ fn detect_rests(
         if near_head {
             continue;
         }
+        // alto sin los trocitos de línea del pentagrama que se quedan pegados arriba y abajo al borrar las líneas
+        let on_line = |y: usize| (0..5).any(|k| ((y as f32) - (s.top + k as f32 * sp)).abs() <= 0.5 * s.line_px + 1.0);
+        let (mut ty0, mut ty1) = (c.y0, c.y1);
+        while ty0 < ty1 && on_line(ty0) {
+            ty0 += 1;
+        }
+        while ty1 > ty0 && on_line(ty1) {
+            ty1 -= 1;
+        }
+        let hsp_t = (ty1 - ty0 + 1) as f32 / sp;
         let kind = if (0.8..=1.8).contains(&wsp) && (0.25..=0.8).contains(&hsp) && fill >= 0.7 {
             // redonda: cuelga de la 2.ª línea; blanca: se apoya en la 3.ª
             let rel = (cy - s.top) / sp;
@@ -2008,7 +2018,14 @@ fn detect_rests(
                 continue;
             }
         } else if (0.6..=1.9).contains(&wsp) && (2.2..=3.6).contains(&hsp) && fill < 0.6 {
-            if wsp >= 1.25 { "sixteenth" } else { "quarter" }
+            if wsp >= 1.25 {
+                "sixteenth"
+            } else if hsp_t < 1.9 {
+                // corchea de abcm2ps: sólo pasa de 2,2 espacios por los trocitos de línea pegados arriba y abajo
+                "eighth"
+            } else {
+                "quarter"
+            }
         } else if (0.6..=1.5).contains(&wsp) && (1.3..2.2).contains(&hsp) && fill < 0.65 {
             "eighth"
         } else {
