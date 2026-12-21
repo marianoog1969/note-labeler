@@ -178,8 +178,14 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     {
         let lone: Vec<&(usize, f32, f32, bool)> = head_size.iter().filter(|h| !h.3).collect();
         if lone.len() >= 12 {
+            // la típica se mide sólo con las cabezas grandes: en gaita los adornos pueden ser más que las notas
+            // (dobles, grips, taorluaths: 2-4 adornos por nota) y la mediana de todas caería en un adorno
+            let mut areas: Vec<usize> = lone.iter().map(|h| h.0).collect();
+            areas.sort();
+            let p90 = areas[areas.len() * 9 / 10] as f32;
+            let big: Vec<&&(usize, f32, f32, bool)> = lone.iter().filter(|h| h.0 as f32 >= 0.7 * p90).collect();
             let med = |f: &dyn Fn(&(usize, f32, f32, bool)) -> f32| -> f32 {
-                let mut v: Vec<f32> = lone.iter().map(|h| f(h)).collect();
+                let mut v: Vec<f32> = big.iter().map(|h| f(h)).collect();
                 v.sort_by(|a, b| a.partial_cmp(b).unwrap());
                 v[v.len() / 2]
             };
@@ -1797,10 +1803,6 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                 continue;
             }
             let x = x as usize;
-            let mut runs = 0u8;
-            let mut len = 0usize;
-            let mut gap = 0usize;
-            let mut rs = 0usize;
             let min_t = (0.3 * sp).round() as usize;
             // Una barra o un corchete sale de la plica: desde la racha se llega a la plica por tinta seguida sin
             // alejarse más de 1,5 espacios. El puntillo de la nota anterior, junto a una plica hacia abajo, queda suelto.
@@ -1833,6 +1835,13 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                 }
                 false
             };
+            // (barras o corchetes, racha más larga)
+            let count = |wa: usize, wb: usize| -> (u8, usize) {
+            let mut runs = 0u8;
+            let mut longest = 0usize;
+            let mut len = 0usize;
+            let mut gap = 0usize;
+            let mut rs = 0usize;
             for y in wa..=wb + 1 {
                 let ink = y <= wb && dark[y * w + x] == 1;
                 if ink {
@@ -1845,6 +1854,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                     gap += 1;
                     if gap > 1 || y > wb {
                         if len >= min_t.max(2) && attached(rs, rs + len - 1) {
+                            longest = longest.max(len);
                             // dos barras casi pegadas se funden en una sola racha gruesa (abcm2ps: dos barras gruesas
                             // con 1 px de hueco miden ~1,5 espacios; tres barras miden 2 o más)
                             runs += if len + 1 >= wb - wa { 0 } else if len as f32 >= 1.65 * sp { 3 } else if len as f32 >= 0.9 * sp { 2 } else { 1 };
@@ -1852,6 +1862,26 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         len = 0;
                         gap = 0;
                     }
+                }
+            }
+            (runs, longest)
+            };
+            let mut runs = count(wa, wb).0;
+            // fusas con plica corta (gaita, abcm2ps: corcheas con puntillo y fusa sueltas): los tres corchetes ocupan
+            // casi toda la plica y el más cercano a la cabeza queda fuera de la ventana. Se amplía hasta 2,8 espacios
+            // desde la punta, sin acercarse a menos de 0,55 espacios del centro de la cabeza. Sólo a la derecha de la
+            // plica, donde van los corchetes: a la izquierda la ventana mayor alcanza plicas y barras de la nota anterior.
+            if runs == 2 && side == 1 {
+                let win4 = (2.8 * sp) as usize;
+                let (xa, xb) = if up {
+                    (s, (s + win4).min((cy - 0.55 * sp) as usize).min(h - 1))
+                } else {
+                    (e.saturating_sub(win4).max((cy + 0.55 * sp) as usize), e)
+                };
+                // tres corchetes finos: una racha gruesa es una cabeza de otra voz o dos barras fundidas
+                let (r4, l4) = count(xa, xb);
+                if (xa, xb) != (wa, wb) && r4 == 3 && (l4 as f32) < 0.9 * sp {
+                    runs = 3;
                 }
             }
             // fusas: la 3.ª barra puede quedar fuera de la ventana; cuenta si va pegada a la 2.ª
