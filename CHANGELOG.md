@@ -3,9 +3,10 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
-## Sin publicar
+## 2.4.0
 - Detector (gaita): en los fragmentos con dobles ({gGd}, {gAd}, {gef}...) hay más adornos que notas, la «cabeza típica» de la página salía del tamaño de un adorno y los adornos se leían como notas. Ahora la típica se mide sólo con las cabezas grandes (las de al menos el 70 % del percentil 90). Banco `bench_gaita.py bww`: 25 notas falsas menos (el fragmento de dobles pasa de 48 notas a las 23 correctas); el resto de bancos no cambia.
 - Detector (gaita, abcm2ps): la fusa suelta con plica corta (la de «corchea con puntillo y fusa» de las marchas, p. ej. «B3/4 c1/4») se leía como semicorchea porque el tercer corchete, pegado a la cabeza, quedaba fuera de la ventana de búsqueda. Ahora, si salen dos corchetes, se mira hasta 2,8 espacios desde la punta (sólo a la derecha de la plica y con tres corchetes finos). Banco `bww`: compases que cuadran del 65,5 % al 68,4 % (Balmoral de 20/36 a 29/36); el resto de bancos no cambia.
+- Banco `bench_gaita.py privada`: 7 repositorios de gaita más (.ly, .bww, .abc), sólo en local por no tener licencia.
 
 ## 2.3.0
 - Detector (gaita gallega): las letras de un texto encima del pentagrama (el «a» de «gaita galega» en las partituras de nitomartinez/gaita) se leían como redondas con puntillo muy agudas y descuadraban el compás. Ahora una nota fuera del pentagrama necesita todas las líneas adicionales entre ella y el pentagrama, no sólo la más cercana. Banco `bench_gaita.py gallega`: compases que cuadran del 97,9 % al 100 % (12 notas falsas menos); Mutopia +2 compases; el resto de bancos no cambia.
