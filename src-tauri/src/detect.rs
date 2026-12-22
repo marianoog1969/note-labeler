@@ -328,6 +328,28 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         }
     }
 
+    // Trozo de barra de semicorchea y barra principal casi pegados (abcm2ps: «B1/2 e3/2», «e3/4 B/4»): la apertura los
+    // funde en un bulto del tamaño de una cabeza, colgado de la punta de la plica de la nota de verdad.
+    {
+        let ghost: Vec<bool> = (0..notes.len())
+            .map(|g| {
+                !notes[g].hollow
+                    && notes[g].dir != 0
+                    && (0..notes.len()).any(|r| {
+                        notes[r].staff == notes[g].staff
+                            && !notes[r].hollow
+                            && notes[r].beams >= 1
+                            && beam_blob(&bin_line, &clean0, w, h, rhy_src[r], rhy_src[g], &rhy_src, notes[r].dir, staves[notes[g].staff].sp)
+                    })
+            })
+            .collect();
+        let mut k = 0;
+        notes.retain(|_| {
+            k += 1;
+            !ghost[k - 1]
+        });
+    }
+
     notes.sort_by(|a, b| {
         a.staff
             .cmp(&b.staff)
@@ -1835,6 +1857,18 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                 }
                 false
             };
+            // quita de los extremos de una racha (inicio, largo) los trozos de grosor menor que una barra, sueltos por 1 px
+            let trim_line = |rs: usize, len: usize| -> (usize, usize) {
+                let ink = |y: usize| dark[y * w + x] == 1;
+                let (mut a, mut b) = (rs, rs + len);
+                if let Some(g) = (a..b).find(|&y| !ink(y)) {
+                    if g - a < min_t { a = g + 1; }
+                }
+                if let Some(g) = (a..b).rev().find(|&y| !ink(y)) {
+                    if b - g - 1 < min_t { b = g; }
+                }
+                (a, b.max(a) - a)
+            };
             // (barras o corchetes, racha más larga)
             let count = |wa: usize, wb: usize| -> (u8, usize) {
             let mut runs = 0u8;
@@ -1853,11 +1887,13 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                 } else {
                     gap += 1;
                     if gap > 1 || y > wb {
-                        if len >= min_t.max(2) && attached(rs, rs + len - 1) {
-                            longest = longest.max(len);
+                        // una línea del pentagrama a 1 px de la barra se une a la racha: su grosor no cuenta
+                        let (rs, bar) = trim_line(rs, len);
+                        if bar >= min_t.max(2) && attached(rs, rs + bar - 1) {
+                            longest = longest.max(bar);
                             // dos barras casi pegadas se funden en una sola racha gruesa (abcm2ps: dos barras gruesas
                             // con 1 px de hueco miden ~1,5 espacios; tres barras miden 2 o más)
-                            runs += if len + 1 >= wb - wa { 0 } else if len as f32 >= 1.65 * sp { 3 } else if len as f32 >= 0.9 * sp { 2 } else { 1 };
+                            runs += if len + 1 >= wb - wa { 0 } else if bar as f32 >= 1.65 * sp { 3 } else if bar as f32 >= 0.9 * sp { 2 } else { 1 };
                         }
                         len = 0;
                         gap = 0;
@@ -1915,6 +1951,70 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         }
     }
     (true, most, if up { 1 } else { -1 })
+}
+
+/// ¿Es `blob` un trozo de barra y no una cabeza? `head` y `blob` son (x0, x1, y central, hueca) y `dir` la plica de `head`.
+/// Lo es si una misma plica sale de `head`, llega a `blob` y acaba ahí (la de un acorde sigue más allá de la última
+/// cabeza), y de `blob` sale una barra hacia un lado que `head` no tiene o la plica de otra de las cabezas `heads`.
+fn beam_blob(bin: &[u8], clean: &[u8], w: usize, h: usize, head: (usize, usize, f32, bool), blob: (usize, usize, f32, bool), heads: &[(usize, usize, f32, bool)], dir: i8, sp: f32) -> bool {
+    let len = (blob.2 - head.2) * -(dir as f32);
+    if dir == 0 || len < 1.8 * sp || len > 6.0 * sp {
+        return false;
+    }
+    let (ca, cb) = (head.0.max(blob.0).saturating_sub(3), (head.1.min(blob.1) + 3).min(w - 1));
+    let (ya, yb) = (head.2.min(blob.2) as usize, (head.2.max(blob.2) as usize).min(h - 1));
+    // racha vertical oscura desde `y` alejándose de la otra cabeza
+    let beyond = |x: usize, y: usize, down: bool| -> f32 {
+        let mut n = 0usize;
+        while n < (3.0 * sp) as usize && (if down { y + n + 1 < h } else { y > n }) && bin[(if down { y + n + 1 } else { y - n - 1 }) * w + x] == 1 {
+            n += 1;
+        }
+        n as f32
+    };
+    let solid = |x: usize, ya: usize, yb: usize| -> bool {
+        let mut gap = 0;
+        (ya..=yb).all(|y| {
+            gap = if bin[y * w + x] == 1 { 0 } else { gap + 1 };
+            gap <= 2
+        })
+    };
+    let Some(c) = (ca..=cb).find(|&x| solid(x, ya, yb) && beyond(x, blob.2 as usize, dir < 0) <= 1.7 * sp && beyond(x, head.2 as usize, dir > 0) <= 1.2 * sp) else {
+        return false;
+    };
+    if beyond(c, blob.2 as usize, dir < 0) <= 1.2 * sp && beam_beside(clean, w, h, blob, sp) && !beam_beside(clean, w, h, head, sp) {
+        return true;
+    }
+    // dos notas muy juntas: el bulto ocupa toda la barra y de su otro extremo sale, hacia el mismo lado, la plica de la
+    // nota vecina, que llega hasta la cabeza de ésta. (Con dos voces en octavas de la nota de abajo sale también una
+    // plica junto a la de arriba, pero es la suya y no acaba en una tercera cabeza.)
+    let away = |o: &(usize, usize, f32, bool)| (blob.2 - o.2) * -(dir as f32);
+    heads.iter().filter(|o| (o.0, o.1) != (head.0, head.1) && away(o) >= 1.8 * sp && away(o) <= 6.0 * sp).any(|o| {
+        let (oa, ob) = (blob.2.min(o.2) as usize, (blob.2.max(o.2) as usize).min(h - 1));
+        (blob.0.max(o.0).saturating_sub(3)..=(blob.1.min(o.1) + 3).min(w - 1))
+            .any(|x| x.abs_diff(c) as f32 >= 1.0 * sp && solid(x, oa, ob) && beyond(x, o.2 as usize, dir > 0) <= 1.2 * sp)
+    })
+}
+
+/// ¿Sale una barra de la cabeza (o bulto) `b` hacia la izquierda o la derecha? Se sigue la tinta columna a columna
+/// hasta 1,2 espacios más allá de su borde y debe tener siempre grosor de barra (0,3 a 2,2 espacios: una o dos, con el resto de una línea).
+fn beam_beside(clean: &[u8], w: usize, h: usize, b: (usize, usize, f32, bool), sp: f32) -> bool {
+    let (ya, yb) = ((b.2 - 1.1 * sp).max(0.0) as usize, ((b.2 + 1.1 * sp) as usize).min(h - 1));
+    let n = (1.2 * sp).round() as usize;
+    let side = |right: bool| -> bool {
+        (1..=n).all(|k| {
+            let x = if right { b.1 + k } else { b.0.wrapping_sub(k) };
+            if x >= w {
+                return false;
+            }
+            let (mut run, mut longest) = (0usize, 0usize);
+            for y in ya..=yb {
+                run = if clean[y * w + x] == 1 { run + 1 } else { 0 };
+                longest = longest.max(run);
+            }
+            longest as f32 >= 0.3 * sp && longest as f32 <= 2.2 * sp
+        })
+    };
+    side(true) || side(false)
 }
 
 /// Cuenta un puntillo de aumento a la derecha de la cabeza (blob pequeño y aislado).
@@ -2356,7 +2456,13 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             })
             .or_insert(Comp { x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1, area: c.area, sx: 0.0, sy: 0.0, wide_scan: false });
     }
-    let cands: Vec<Comp> = merged.into_values().collect();
+    let mut cands: Vec<Comp> = merged.into_values().collect();
+    // orden fijo (el del HashMap cambia en cada ejecución): si dos cifras se disputan una nota gana la última, y se
+    // dejan para el final los «3», mucho más frecuentes que los demás grupos
+    cands.sort_by_cached_key(|c| {
+        let digit = match regrow(clean, bin, w, c, 1.6 * sp0) { Some(r) => tuplet_digit(bin, w, &r), None => tuplet_digit(clean, w, c) };
+        (digit == Some(3), c.x0, c.y0)
+    });
     let comps: &[Comp] = comps_all;
     for c0 in cands.iter() {
         // fuera del pentagrama el borrado de líneas adicionales puede comerse un trazo fino de la cifra

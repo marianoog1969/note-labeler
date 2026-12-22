@@ -17,6 +17,12 @@
               de adorno (dobles, grips, birls, taorluaths, strikes, piobaireachd...); sólo los de 8 notas o más.
               github.com/DavidGriffith/bww2tex (GPL-3, fichero COPYING): sus 4 melodías de ejemplo (tunes/).
               github.com/andyrblank/bww-format-spec (CC BY 4.0, fichero LICENSE): sus 3 ejemplos (examples/).
+              github.com/tomvodi/limepipes (MIT, fichero LICENSE): sus melodías de prueba (test/).
+  barras    Sintético, con solución: melodías al azar en la escala de la gaita con los grupos de barras difíciles de
+            las marchas y strathspeys (corchea con puntillo y semicorchea, al revés, semicorchea con puntillo y fusa,
+            dos semicorcheas y corchea...), con dobles, grips, birls y taorluaths, grabadas con abcm2ps.
+  bombarda  Bombarda bretona (la pareja del biniou en las danzas) de github.com/tleguern/music, bombarde/ (CC0 1.0,
+            fichero LICENSE), grabada con LilyPond: sólo las tradicionales. Sin solución: compases que cuadran.
   gallega   Partituras de gaita gallega de github.com/nitomartinez/gaita (GPL-3, cada fichero lo dice en su cabecera),
             grabadas con LilyPond. Sin solución conocida: se mide qué parte de los compases cuadra.
 
@@ -28,6 +34,8 @@ Uso:
   python3 bench_gaita.py gallega [carpeta_trabajo]     # clona el repositorio en carpeta_trabajo/gaita
   python3 bench_gaita.py privada [N] [carpeta_trabajo]  # repos de gaita SIN licencia (.ly, .bww, .abc): sólo pruebas locales
   python3 bench_gaita.py abc [carpeta_trabajo]          # gaita en ABC y BWW con licencia libre, grabada con abcm2ps
+  python3 bench_gaita.py barras [N] [carpeta_trabajo]   # sintético: grupos de barras difíciles
+  python3 bench_gaita.py bombarda [carpeta_trabajo]     # danzas bretonas para bombarda (CC0)
   python3 bench_gaita.py bww [carpeta_trabajo]          # más BWW con licencia libre (adornos sueltos y melodías)
 """
 import subprocess, json, sys, os, glob, difflib, collections, random, shutil, re
@@ -200,6 +208,60 @@ def medir(T, name, png, n_ref=None):
     if n_ref: T['ref'] += n_ref; T['notes_ref'] += len(a['notes'])
     print(name[:50].ljust(50), 'notas', len(a['notes']), '' if n_ref is None else '(bww %d)' % n_ref, 'compases %d/%d' % (ok, n))
 
+if MODE == 'bombarda':
+    W = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
+    R = W + '/tleguern'
+    if not os.path.exists(R):
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/tleguern/music', R])
+    T = collections.Counter()
+    for ly in sorted(glob.glob(R + '/bombarde/*.ly')):
+        src = open(ly, encoding='utf-8', errors='replace').read()
+        # sólo música tradicional: el CC0 del transcriptor no cubre los temas de grupos y videojuegos que también hay
+        if not re.search(r'composer\s*=\s*"Tradition', src) or '\\score' not in src: continue
+        name = 'bombarda_' + os.path.basename(ly)[:-3]; png = f'{W}/{name}.png'
+        if not os.path.exists(png) and not render_ly(os.path.basename(ly), png, os.path.dirname(ly)): print('ERR', name); continue
+        medir(T, name, png)
+    print('TOTAL bombarda', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])))
+    sys.exit()
+
+if MODE == 'barras':
+    N = int(sys.argv[2]) if len(sys.argv) > 2 else 20
+    W = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
+    ESCALA = 'GABcdefga'  # Sol4..La5; Sol4 = paso 2 desde Mi4 (1.ª línea)
+    # grupos de una negra: (duraciones en corcheas); los de semicorchea y fusa llevan trozos de barra sueltos
+    GRUPOS = [(1, 1), (1.5, .5), (.5, 1.5), (1, .5, .5), (.5, .5, 1), (.5, 1, .5), (.5, .5, .5, .5), (.75, .25, 1),
+              (1, .75, .25), (.75, .25, .75, .25), (.25, .75, 1), (.75, .25, .25, .75), (2,)]
+    AD = {2: '2', 1.5: '3/2', 1: '', .75: '3/4', .5: '/2', .25: '/4'}
+    ADORNOS = ['', '', '', '{g}', '{d}', '{e}', '{gcd}', '{gef}', '{GdG}', '{AGAG}', '{GdGe}']
+    T = collections.Counter(); CONF = collections.Counter()
+    for i in range(N):
+        rnd = random.Random(100 + i); g, cuerpo, k = [], [], rnd.randrange(9)
+        for m in range(24):
+            for _ in range(2):  # 2/4
+                for d in rnd.choice(GRUPOS):
+                    k = min(8, max(0, k + rnd.randint(-3, 3)))
+                    cuerpo.append(rnd.choice(ADORNOS) + ESCALA[k] + AD[d]); g.append((k + 2, d / 2))
+                cuerpo.append(' ')
+            cuerpo.append('|\n' if m % 4 == 3 else '| ')
+        f = f'{W}/barras_{i}.abc'; png = f'{W}/barras_{i}.png'
+        if not os.path.exists(png):
+            open(f, 'w').write('X:1\nT:Barras %d\nM:2/4\nL:1/8\nK:HP\n%s' % (i, ''.join(cuerpo)))
+            if not render_abc_file(f, png): print('ERR', f); continue
+        a = detect(png); ok, nb = bars(a)
+        det = [(n['step'], ndur(n) / 4) for n in sorted(a['notes'], key=lambda n: (n['staff'], n['x']))]
+        sm = difflib.SequenceMatcher(None, [x[0] for x in det], [x[0] for x in g], autojunk=False); pm = dm = 0
+        for b in sm.get_matching_blocks():
+            for j in range(b.size):
+                pm += 1; d, v = det[b.a + j][1], g[b.b + j][1]
+                if abs(d - v) < 1e-3: dm += 1
+                else: CONF[(v, round(d, 3))] += 1
+        for c, v in (('gt', len(g)), ('det', len(det)), ('pitch', pm), ('dur', dm), ('bars', nb), ('ok', ok)): T[c] += v
+        print('barras', i, 'gt', len(g), 'det', len(det), 'altura', pm, 'dur', dm, 'compases %d/%d' % (ok, nb))
+    print('TOTAL barras', dict(T), 'altura ok/det %.1f%%' % (100 * T['pitch'] / max(1, T['det'])),
+          'altura+dur ok/gt %.1f%%' % (100 * T['dur'] / max(1, T['gt'])), 'compases %.1f%%' % (100 * T['ok'] / max(1, T['bars'])))
+    print('duración (correcta -> leída), las más frecuentes:', CONF.most_common(10))
+    sys.exit()
+
 if MODE == 'abc':
     W = os.path.abspath(sys.argv[2] if len(sys.argv) > 2 else S + '/bench_gaita'); os.makedirs(W, exist_ok=True)
     T = collections.Counter()
@@ -241,6 +303,7 @@ BWW_LIBRES = [  # (prefijo, repositorio, patrón de los .bww, licencia)
     ('lime', 'tomvodi/limepipes-plugin-bww', '**/*.bww', 'MIT'),
     ('bww2tex', 'DavidGriffith/bww2tex', 'tunes/*.bww', 'GPL-3'),
     ('spec', 'andyrblank/bww-format-spec', 'examples/*.bww', 'CC BY 4.0'),
+    ('limepipes', 'tomvodi/limepipes', 'test/*.bww', 'MIT'),
 ]
 if MODE == 'bww':
     sys.path.insert(0, S); from bww2abc import bww2abc

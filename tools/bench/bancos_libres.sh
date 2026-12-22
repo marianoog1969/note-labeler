@@ -5,6 +5,7 @@
 #   cuartetos  OpenScore String Quartets (CC0): violín 1
 #   joplin     Craig Sapp, Scott Joplin en Humdrum (CC BY-NC-SA 4.0): mano derecha, acordes y síncopas
 #   mozart     Craig Sapp, sonatas para piano de Mozart en Humdrum (CC BY-NC-SA 4.0): mano derecha
+#   violin     lorddev/fiddle-tunes (GPL-3): 50 melodías tradicionales irlandesas en MusicXML
 # Descartados: DCML (sólo .mscx, haría falta MuseScore), beethoven-piano-sonatas y chopin-preludes (sin licencia),
 # TheSession (su licencia prohíbe usarlo con IA).
 set -e
@@ -18,4 +19,5 @@ get lieder OpenScore/Lieder '*.mxl'
 get cuartetos OpenScore/StringQuartets '*.mxl'
 get joplin craigsapp/joplin '*.krn'
 get mozart craigsapp/mozart-piano-sonatas '*.krn'
-for d in lieder cuartetos joplin mozart; do echo "$d: $(find $d -name '*.mxl' -o -name '*.krn' | wc -l) obras"; done
+get violin lorddev/fiddle-tunes '*.musicxml'
+for d in lieder cuartetos joplin mozart violin; do echo "$d: $(find $d -name '*.mxl' -o -name '*.krn' -o -name '*.musicxml' | wc -l) obras"; done
