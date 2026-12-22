@@ -3,7 +3,7 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
-## Sin publicar
+## 2.5.0
 - Detector (gaita y abcm2ps): el trozo de barra de semicorchea pegado a la barra principal («B1/2 e3/2», «e3/4 B/4»), o una barra pegada a una línea del pentagrama, se leía como una nota de más en la punta de la plica. Ahora se descarta el bulto si de él sale una barra, o la plica de la nota vecina, y la plica acaba ahí. Son 255 notas falsas menos entre todos los bancos.
 - Detector (gaita y abcm2ps): si una línea del pentagrama quedaba a 1 píxel de dos barras, las semicorcheas se leían como fusas (y las corcheas como semicorcheas). Ahora el grosor de la línea no cuenta.
 - Con los dos cambios, compases que cuadran: gaita `bww` 71,6 % → 75,3 %, `abc` 91,6 % → 92,5 %, `privada` 91,7 % → 92,7 %, abcm2ps general 62,4 % → 70,2 %. El resto de bancos, igual o algo mejor.
