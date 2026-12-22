@@ -3,6 +3,13 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Detector (gaita y abcm2ps): el trozo de barra de semicorchea pegado a la barra principal («B1/2 e3/2», «e3/4 B/4»), o una barra pegada a una línea del pentagrama, se leía como una nota de más en la punta de la plica. Ahora se descarta el bulto si de él sale una barra, o la plica de la nota vecina, y la plica acaba ahí. Son 255 notas falsas menos entre todos los bancos.
+- Detector (gaita y abcm2ps): si una línea del pentagrama quedaba a 1 píxel de dos barras, las semicorcheas se leían como fusas (y las corcheas como semicorcheas). Ahora el grosor de la línea no cuenta.
+- Con los dos cambios, compases que cuadran: gaita `bww` 71,6 % → 75,3 %, `abc` 91,6 % → 92,5 %, `privada` 91,7 % → 92,7 %, abcm2ps general 62,4 % → 70,2 %. El resto de bancos, igual o algo mejor.
+- Detector: la lectura de tresillos y otros grupos podía cambiar de una ejecución a otra en la misma página; ahora es siempre la misma, y si un «3» y otra cifra se disputan una nota gana el «3».
+- Bancos nuevos: `bench_gaita.py bombarda` (danzas bretonas de tleguern/music, CC0), `bench_gaita.py barras` (sintético, grupos de barras de marchas y strathspeys con solución), las melodías de tomvodi/limepipes (MIT) en `bww` y el violín irlandés de lorddev/fiddle-tunes (GPL-3) en `bancos_libres.sh`.
+
 ## 2.4.0
 - Detector (gaita): en los fragmentos con dobles ({gGd}, {gAd}, {gef}...) hay más adornos que notas, la «cabeza típica» de la página salía del tamaño de un adorno y los adornos se leían como notas. Ahora la típica se mide sólo con las cabezas grandes (las de al menos el 70 % del percentil 90). Banco `bench_gaita.py bww`: 25 notas falsas menos (el fragmento de dobles pasa de 48 notas a las 23 correctas); el resto de bancos no cambia.
 - Detector (gaita, abcm2ps): la fusa suelta con plica corta (la de «corchea con puntillo y fusa» de las marchas, p. ej. «B3/4 c1/4») se leía como semicorchea porque el tercer corchete, pegado a la cabeza, quedaba fuera de la ventana de búsqueda. Ahora, si salen dos corchetes, se mira hasta 2,8 espacios desde la punta (sólo a la derecha de la plica y con tres corchetes finos). Banco `bww`: compases que cuadran del 65,5 % al 68,4 % (Balmoral de 20/36 a 29/36); el resto de bancos no cambia.
