@@ -340,11 +340,17 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         notes[i].stem = stem;
         notes[i].dir = dir;
         notes[i].beams = if hollow { 0 } else { beams };
-        notes[i].dots = count_dots(&clean0, w, h, x1, note_boxes[i].1, sp_i);
-        // los dos puntos de una repetición :| justo después de la nota no son un puntillo
-        if notes[i].dots > 0 && repeat_colon_near(&staves[notes[i].staff], x1) {
-            notes[i].dots = 0;
-        }
+        // un punto justo encima o debajo de otra cabeza es su picado, y dentro de ella, su borde: no son puntillos de ésta
+        let other_head = |d: &Comp| {
+            let (dx, dy) = ((d.x0 + d.x1) as f32 / 2.0, (d.y0 + d.y1) as f32 / 2.0);
+            notes.iter().filter(|n| n.x > x1 as f32).any(|n| {
+                let (ax, ay) = ((n.x - dx).abs(), (n.y - dy).abs());
+                // (la cabeza de otra voz, pegada a ésta, sí puede tener encima su puntillo)
+                n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i && (0.7 * sp_i..2.0 * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
+            })
+        };
+        let dots = count_dots(&clean0, &bin, w, h, x1, note_boxes[i].1, &staves[notes[i].staff], Some(beams >= 1 && dir == 1), &other_head);
+        notes[i].dots = dots;
     }
 
     // Trozo de barra de semicorchea y barra principal casi pegados (abcm2ps: «B1/2 e3/2», «e3/4 B/4»): la apertura los
@@ -412,7 +418,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         // clave y armadura: sus signos (un sostenido tiene «plica») no son notas
         notes.retain(|n| header_ends[n.staff].map_or(true, |hx| n.x > hx as f32 + 0.3 * staves[n.staff].sp));
     }
-    let mut rests = detect_rests(&comps0, &clean0, w, h, &staves, &head_boxes, &header_ends, &notes);
+    let mut rests = detect_rests(&comps0, &clean0, &bin, w, h, &staves, &head_boxes, &header_ends, &notes);
     rests.retain(|r| !staves[r.staff].meters.iter().any(|&(a, b)| r.x >= a - 0.2 * staves[r.staff].sp && r.x <= b + 0.2 * staves[r.staff].sp));
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
     detect_tuplets(&comps0, &clean0, &bin, w, &staves, &mut notes, &mut rests);
@@ -2180,25 +2186,130 @@ fn beam_beside(clean: &[u8], w: usize, h: usize, b: (usize, usize, f32, bool), s
     side(true) || side(false)
 }
 
-/// Cuenta un puntillo de aumento a la derecha de la cabeza (blob pequeño y aislado).
-fn count_dots(clean: &[u8], w: usize, h: usize, x1: usize, cy: f32, sp: f32) -> u8 {
+/// Puntillos (0, 1 o 2) a la derecha de una cabeza o de un silencio que acaba en `x1`. No valen los que están tras una
+/// barra de compás, los dos puntos de una repetición, los restos de una línea del pentagrama ni los que descarta `not_dot`.
+/// Con `glued` se busca también el puntillo pegado a una ligadura o, si es `Some(true)`, al corchete de la nota.
+#[allow(clippy::too_many_arguments)]
+fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, s: &Staff, glued: Option<bool>, not_dot: &dyn Fn(&Comp) -> bool) -> u8 {
+    let sp = s.sp;
     let ya = (cy - 0.8 * sp).max(0.0) as usize;
     let yb = ((cy + 0.45 * sp) as usize).min(h - 1);
+    let bar = s.barlines.iter().copied().filter(|&b| b > x1 as f32).fold(f32::MAX, f32::min);
+    let bad = |d: &Comp| d.x0 as f32 > bar || line_scrap(bin, w, d, sp) || repeat_dot(clean, w, h, d, s) || not_dot(d);
     let xa = x1 + (0.35 * sp) as usize;
     let xb = (x1 as f32 + 1.45 * sp) as usize;
-    let Some(first_end) = find_dot(clean, w, h, xa, xb, ya, yb, sp) else { return 0 };
+    let first = find_dot(clean, w, h, xa, xb, ya, yb, sp, &bad)
+        .or_else(|| find_glued_dot(clean, w, h, x1, xb, cy, s, glued?, &bad));
+    let Some(first) = first else { return 0 };
     // segundo puntillo: a la derecha del primero
-    let xa2 = first_end + (0.2 * sp) as usize;
-    let xb2 = first_end + (1.1 * sp) as usize;
-    if find_dot(clean, w, h, xa2, xb2, ya, yb, sp).is_some() {
+    let xa2 = first.x1 + (0.2 * sp) as usize;
+    let xb2 = first.x1 + (1.1 * sp) as usize;
+    if find_dot(clean, w, h, xa2, xb2, ya, yb, sp, &bad).is_some() {
         2
     } else {
         1
     }
 }
 
-/// Busca un punto (mancha redonda y pequeña) en la ventana; devuelve su borde derecho.
-fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, yb: usize, sp: f32) -> Option<usize> {
+/// Resto de una línea del pentagrama mal borrada (entre dos plicas, junto a una barra...): es más bajo que un puntillo y en
+/// `bin`, la imagen sin borrar líneas, sigue a los dos lados.
+fn line_scrap(bin: &[u8], w: usize, d: &Comp, sp: f32) -> bool {
+    (d.y1 - d.y0 + 1) as f32 <= 0.36 * sp
+        && d.x0 > 0
+        && d.x1 + 1 < w
+        && (d.y0..=d.y1).all(|y| bin[y * w + d.x0 - 1] == 1 && bin[y * w + d.x1 + 1] == 1)
+}
+
+/// ¿Es uno de los dos puntos de una repetición? Los dos están en los espacios centrales, uno encima del otro.
+fn repeat_dot(clean: &[u8], w: usize, h: usize, d: &Comp, s: &Staff) -> bool {
+    let (cx, cy) = ((d.x0 + d.x1) as f32 / 2.0, (d.y0 + d.y1) as f32 / 2.0);
+    let (y1, y2) = (s.top + 1.5 * s.sp, s.top + 2.5 * s.sp);
+    let mate = if (cy - y1).abs() < 0.3 * s.sp {
+        y2
+    } else if (cy - y2).abs() < 0.3 * s.sp {
+        y1
+    } else {
+        return false;
+    };
+    repeat_near(s, d.x1) && dot_at_side(clean, w, h, cx, mate, s.sp, 1)
+}
+
+/// Puntillo pegado a otro trazo fino (el arranque de una ligadura o la punta de un corchete): la única parte gruesa de la
+/// mancha, redonda y en el centro de un espacio. No lo son la cabeza de un adorno, una alteración ni la bola de un silencio.
+#[allow(clippy::too_many_arguments)]
+fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f32, s: &Staff, flag: bool, bad: &dyn Fn(&Comp) -> bool) -> Option<Comp> {
+    let sp = s.sp;
+    // espacio de la nota o, si está en una línea, el de encima
+    let k = ((cy - s.top) / (0.5 * sp)).round() as i32;
+    let yc = (s.top + (if k.rem_euclid(2) == 1 { k } else { k - 1 }) as f32 * 0.5 * sp).round() as i32;
+    let ink = |x: i32, y: i32| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && clean[y as usize * w + x as usize] == 1;
+    let r = 0.19 * sp;
+    let ri = r.ceil() as i32;
+    let disc: Vec<(i32, i32)> = (-ri..=ri).flat_map(|a| (-ri..=ri).map(move |b| (a, b))).filter(|&(a, b)| (a * a + b * b) as f32 <= r * r).collect();
+    let fits = |x: i32, y: i32| disc.iter().all(|&(a, b)| ink(x + a, y + b));
+    let slack = (0.15 * sp).round() as i32;
+    let start = (x1 as f32 + 0.35 * sp + r) as i32;
+    let (x, y) = (start..=xb as i32).flat_map(|x| (-slack..=slack).map(move |d| (x, yc + d))).find(|&(x, y)| fits(x, y))?;
+
+    // la parte gruesa: todos los centros donde cabe el disco, seguidos desde el primero
+    let lim = (0.35 * sp) as i32;
+    let mut seen = std::collections::HashSet::from([(x, y)]);
+    let mut stack = vec![(x, y)];
+    let (mut a0, mut a1, mut b0, mut b1) = (x, x, y, y);
+    while let Some((px, py)) = stack.pop() {
+        (a0, a1, b0, b1) = (a0.min(px), a1.max(px), b0.min(py), b1.max(py));
+        if a1 - a0 > lim || b1 - b0 > lim {
+            return None;
+        }
+        for q in [(px - 1, py), (px + 1, py), (px, py - 1), (px, py + 1)] {
+            if fits(q.0, q.1) && seen.insert(q) {
+                stack.push(q);
+            }
+        }
+    }
+    let ri = r as i32;
+    if (a1 - a0).max(b1 - b0) + 2 * ri + 1 > (0.62 * sp).round() as i32 {
+        return None;
+    }
+
+    // el trazo al que está pegado: el corchete (llega a la nota sin pasar a la derecha del puntillo) o una ligadura (ancha
+    // y sin ningún trazo vertical junto al puntillo). Una alteración no cumple ninguna de las dos.
+    let reach = |right: i32| {
+        let mut seen = std::collections::HashSet::from([(x, y)]);
+        let mut stack = vec![(x, y)];
+        let (mut left, mut far) = (x, x);
+        while let Some((px, py)) = stack.pop() {
+            (left, far) = (left.min(px), far.max(px));
+            if far - x > (1.7 * sp) as i32 {
+                break;
+            }
+            for q in [(px - 1, py), (px + 1, py), (px, py - 1), (px, py + 1)] {
+                if q.0 >= x1 as i32 && q.0 <= right && ink(q.0, q.1) && seen.insert(q) {
+                    stack.push(q);
+                }
+            }
+        }
+        (left <= x1 as i32 + 1, far - x > (1.7 * sp) as i32)
+    };
+    let touches = reach(a1 + ri + 1).0;
+    if !(flag && touches) {
+        let upright = (a0 - ri - 2..=a1 + ri + 2).any(|q| {
+            // (con huecos: al borrar una línea del pentagrama se corta el trazo que la cruza)
+            let m = (0.9 * sp) as i32;
+            (-m..=m).filter(|&k| ink(q, y + k)).count() as f32 > 1.05 * sp
+        });
+        // (una ligadura cortada al borrar la línea que cruza ya no es ancha, pero llega hasta la nota)
+        if upright || !touches && !reach(w as i32).1 {
+            return None;
+        }
+    }
+    let d = Comp { x0: (a0 - ri) as usize, y0: (b0 - ri) as usize, x1: (a1 + ri) as usize, y1: (b1 + ri) as usize, area: 0, sx: 0.0, sy: 0.0, wide_scan: false };
+    if bad(&d) { None } else { Some(d) }
+}
+
+/// Busca un punto (mancha redonda y pequeña) en la ventana, saltándose los que descarta `bad`; devuelve su caja.
+#[allow(clippy::too_many_arguments)]
+fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, yb: usize, sp: f32, bad: &dyn Fn(&Comp) -> bool) -> Option<Comp> {
     for y in ya..=yb {
         for x in xa..=xb.min(w - 1) {
             if clean[y * w + x] != 1 {
@@ -2241,7 +2352,10 @@ fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, y
             let bh = (maxy - miny + 1) as f32;
             let fill = count as f32 / (bw * bh);
             if bw >= 0.18 * sp && bw <= 0.6 * sp && bh >= 0.18 * sp && bh <= 0.6 * sp && fill >= 0.55 {
-                return Some(maxx);
+                let d = Comp { x0: minx, y0: miny, x1: maxx, y1: maxy, area: count, sx: 0.0, sy: 0.0, wide_scan: false };
+                if !bad(&d) {
+                    return Some(d);
+                }
             }
         }
     }
@@ -2253,6 +2367,7 @@ fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, y
 fn detect_rests(
     comps: &[Comp],
     clean: &[u8],
+    bin: &[u8],
     w: usize,
     h: usize,
     staves: &[Staff],
@@ -2359,7 +2474,7 @@ fn detect_rests(
         if notes.iter().any(|n| n.staff == si && n.x >= c.x0 as f32 - 0.3 * sp && n.x <= c.x1 as f32 + 0.3 * sp && n.y >= c.y0 as f32 - 0.3 * sp && n.y <= c.y1 as f32 + 0.3 * sp) {
             continue;
         }
-        let dots = count_dots(clean, w, h, c.x1, cy - 0.2 * sp, sp);
+        let dots = count_dots(clean, bin, w, h, c.x1, cy - 0.2 * sp, &staves[si], None, &|_| false);
         out.push(Rest { staff: si, x: cx, y: cy, kind: kind.to_string(), dots, tuplet: 0, lane: 0 });
     }
     out.sort_by(|a, b| a.staff.cmp(&b.staff).then(a.x.partial_cmp(&b.x).unwrap()));
@@ -2862,13 +2977,13 @@ fn dot_at_side(clean: &[u8], w: usize, h: usize, cx: f32, cy: f32, sp: f32, skip
     true
 }
 
-/// Dos puntos en los espacios centrales junto a una barra: |: (a la derecha) o :| (a la izquierda).
-/// Una repetición :| empieza justo después de la nota que acaba en x1: sus dos puntos caen donde se buscan los puntillos.
-fn repeat_colon_near(s: &Staff, x1: usize) -> bool {
+/// ¿Hay una repetición :| justo a la derecha de `x1`? Sus dos puntos caen donde se buscan los puntillos.
+fn repeat_near(s: &Staff, x1: usize) -> bool {
     let x1 = x1 as f32;
     s.repeats.iter().any(|(bx, k)| k == "end" && *bx > x1 && *bx - x1 < 2.6 * s.sp)
 }
 
+/// Dos puntos en los espacios centrales junto a una barra: |: (a la derecha) o :| (a la izquierda).
 fn find_repeats(clean: &[u8], w: usize, h: usize, s: &Staff) -> Vec<(f32, String)> {
     let sp = s.sp;
     let (y1, y2) = (s.top + 1.5 * sp, s.top + 2.5 * sp);

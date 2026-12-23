@@ -15,6 +15,9 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: se lee la última línea de una melodía aunque sea muy corta (uno o dos compases, o una coda), que antes se ignoraba por no llegar al 30 % del ancho de la página.
 - Notas perdidas en el banco nuevo `gaita`: 435 → 14 de 19.016. En los de siempre: essen 96,8 % → 98,8 % de las notas, bach 99,0 % → 99,9 %, mozart 96,9 % → 97,7 %, y 13 notas más en gaita gallega.
 - Bancos nuevos: `bench_abc.py`, con más de 1.000 melodías en ABC y la solución nota a nota (gaita escocesa, danzas bretonas, música popular de medio mundo), y las muiñeiras de admogar/folk (Unlicense) en `bench_gaita.py gallega`. Las fuentes sin licencia sólo se descargan en local para medir.
+- Detector: puntillos que no existían. Se leían como puntillo los restos de una línea del pentagrama entre dos plicas o junto a una barra, el picado de la nota siguiente y los dos puntos de una repetición `|:` o `:|`. Ahora se descartan, también detrás de los silencios.
+- Detector (sobre todo gaita): se lee el puntillo pegado a una ligadura o al corchete de la nota, y el de la última nota antes de una repetición, que se perdían.
+- En las 1.044 melodías de `bench_abc.py`, puntillos falsos: 150 → 21; perdidos: 55 → 7. Altura y duración bien: `gaita` 99,38 % → 99,55 %, `folk` 98,86 % → 99,35 %. Compases que cuadran: abcm2ps 73,8 % → 78,2 %, LilyPond 83,1 % → 84,2 %, Mutopia 79,7 % → 80,7 %. Ningún banco baja.
 
 ## 2.5.0
 - Detector (gaita y abcm2ps): el trozo de barra de semicorchea pegado a la barra principal («B1/2 e3/2», «e3/4 B/4»), o una barra pegada a una línea del pentagrama, se leía como una nota de más en la punta de la plica. Ahora se descarta el bulto si de él sale una barra, o la plica de la nota vecina, y la plica acaba ahí. Son 255 notas falsas menos entre todos los bancos.
