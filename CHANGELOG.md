@@ -18,6 +18,12 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: puntillos que no existían. Se leían como puntillo los restos de una línea del pentagrama entre dos plicas o junto a una barra, el picado de la nota siguiente y los dos puntos de una repetición `|:` o `:|`. Ahora se descartan, también detrás de los silencios.
 - Detector (sobre todo gaita): se lee el puntillo pegado a una ligadura o al corchete de la nota, y el de la última nota antes de una repetición, que se perdían.
 - En las 1.044 melodías de `bench_abc.py`, puntillos falsos: 150 → 21; perdidos: 55 → 7. Altura y duración bien: `gaita` 99,38 % → 99,55 %, `folk` 98,86 % → 99,35 %. Compases que cuadran: abcm2ps 73,8 % → 78,2 %, LilyPond 83,1 % → 84,2 %, Mutopia 79,7 % → 80,7 %. Ningún banco baja.
+- Detector (sobre todo gaita): se reconoce el «3» de tresillo pegado a una ligadura, o con el pie tapado por ella o por una línea del pentagrama, y el «3» atravesado por una línea.
+- Detector: el corchete del tresillo dice qué notas abarca y a qué pentagrama pertenece. Se leen así los de ritmo desigual (corchea con puntillo, semicorchea y corchea), los de dos figuras (blanca y negra, negra y corchea) y los que quedan más cerca del pentagrama vecino, que antes se perdían o se apuntaban a otras notas.
+- Detector: ya no se pierde el tresillo que abre la línea justo detrás de la armadura, ni el que tiene un acorde escrito debajo.
+- En `bench_abc.py`, notas de tresillo perdidas: 183 → 52 de 1.670 (en `gaita`, 57 → 0), y falsas: 20 → 17. En `bench_tresillos.py`, perdidas: 27 → 3 de 655, sin falsas nuevas. Altura y duración bien: `gaita` 99,55 % → 99,86 %, `folk` 99,35 % → 99,44 %, `clc` 99,42 % → 99,59 %, violín 98,5 % → 99,0 %; compases que cuadran en Mutopia, 80,7 % → 81,1 %.
+- Detector: un «3» suelto y lejos del pentagrama (el número de un movimiento), o la «z» de «fz», ya no marca un tresillo si las notas de debajo no suman tres figuras iguales.
+- `bench_abc.py` cuenta ahora las notas de tresillo perdidas y falsas.
 
 ## 2.5.0
 - Detector (gaita y abcm2ps): el trozo de barra de semicorchea pegado a la barra principal («B1/2 e3/2», «e3/4 B/4»), o una barra pegada a una línea del pentagrama, se leía como una nota de más en la punta de la plica. Ahora se descarta el bulto si de él sale una barra, o la plica de la nota vecina, y la plica acaba ahí. Son 255 notas falsas menos entre todos los bancos.
