@@ -25,7 +25,8 @@
   bombarda  Bombarda bretona (la pareja del biniou en las danzas) de github.com/tleguern/music, bombarde/ (CC0 1.0,
             fichero LICENSE), grabada con LilyPond: sólo las tradicionales. Sin solución: compases que cuadran.
   gallega   Partituras de gaita gallega de github.com/nitomartinez/gaita (GPL-3, cada fichero lo dice en su cabecera),
-            grabadas con LilyPond. Sin solución conocida: se mide qué parte de los compases cuadra.
+            grabadas con LilyPond, y muiñeiras y foliadas de github.com/admogar/folk, galiza/ (Unlicense, fichero
+            LICENSE; todas tradicionales). Sin solución conocida: se mide qué parte de los compases cuadra.
 
 Uso:
   apt install lilypond; pip install music21
@@ -105,6 +106,19 @@ if MODE == 'gallega':
         a = detect(png); ok, n = bars(a)
         T['bars'] += n; T['ok'] += ok; T['notes'] += len(a['notes'])
         print(name[:40].ljust(40), 'notas', len(a['notes']), 'compases %d/%d' % (ok, n))
+    R2 = W + '/admogar'
+    if not os.path.exists(R2):
+        subprocess.run(['git', 'clone', '-q', '--depth', '1', 'https://github.com/admogar/folk', R2])
+    T2 = collections.Counter()
+    for ly in sorted(glob.glob(R2 + '/galiza/*/*.ly')):
+        name = os.path.basename(ly)[:-3]; png = f'{W}/gallega_admogar_{name}.png'
+        if not os.path.exists(png) and not render_ly(os.path.basename(ly), png, os.path.dirname(ly)):
+            print('ERR', name); continue
+        a = detect(png); ok, n = bars(a)
+        T2['bars'] += n; T2['ok'] += ok; T2['notes'] += len(a['notes'])
+        print(name[:40].ljust(40), 'notas', len(a['notes']), 'compases %d/%d' % (ok, n))
+    print('   admogar', dict(T2), '%.1f%%' % (100 * T2['ok'] / max(1, T2['bars'])))
+    T.update(T2)
     print('TOTAL gallega', dict(T), 'compases que cuadran %.1f%%' % (100 * T['ok'] / max(1, T['bars'])))
     sys.exit()
 
