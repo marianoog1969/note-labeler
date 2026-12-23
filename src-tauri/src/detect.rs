@@ -209,8 +209,27 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         }
     }
 
-    // Cabezas huecas (blancas y redondas)
     let clean0 = remove_staff_lines(&bin, w, h, &staves);
+    let comps0 = components(&clean0, w, h);
+    // Indicación de tempo encima del pentagrama («♩ = 85», «♩. = 100»): su figura no es una nota
+    // (el «=» se busca en la imagen sin limpiar: una de sus rayas puede caer donde iría una línea adicional y borrarse)
+    let equals = find_equals(&components(&bin, w, h), sp);
+    {
+        let keep: Vec<bool> = rhy_src.iter().zip(notes.iter()).map(|(r, n)| !tempo_figure(&equals, r.0, r.1, r.2, &staves[n.staff], &rhy_src)).collect();
+        if keep.contains(&false) {
+            let gone: Vec<(usize, usize)> = rhy_src.iter().zip(&keep).filter(|(_, k)| !**k).map(|(r, _)| (r.0, r.1)).collect();
+            let gone_y: Vec<f32> = rhy_src.iter().zip(&keep).filter(|(_, k)| !**k).map(|(r, _)| r.2).collect();
+            let mut k = keep.iter();
+            notes.retain(|_| *k.next().unwrap());
+            let mut k = keep.iter();
+            note_boxes.retain(|_| *k.next().unwrap());
+            let mut k = keep.iter();
+            rhy_src.retain(|_| *k.next().unwrap());
+            head_boxes.retain(|b| !gone.iter().zip(&gone_y).any(|(g, &y)| *g == (b.0, b.2) && y >= b.1 as f32 && y <= b.3 as f32));
+        }
+    }
+
+    // Cabezas huecas (blancas y redondas)
     // el cuadrado central de un sostenido es un hueco cerrado: no es una blanca
     let hollows: Vec<Hollow> = detect_hollow(&bin_h, &bin_line, w, h, &staves, sp)
         .into_iter()
@@ -239,7 +258,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         if notes.iter().any(|n| n.staff == si && (n.x - hh.cx).abs() < 0.7 * sp && (n.y - ny).abs() < 0.7 * sp) {
             continue;
         }
-        if !has_ledger(&bin, w, h, s, step, hh.cx) {
+        if !has_ledger(&bin, w, h, s, step, hh.cx) || tempo_figure(&equals, hh.x0, hh.x1, hh.cy, s, &rhy_src) {
             continue;
         }
         if let Some(hx) = header_ends[si] {
@@ -382,7 +401,6 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
             !ghost[k - 1]
         });
     }
-    let comps0 = components(&clean0, w, h);
     // Indicaciones de compás (también a mitad de pentagrama): sus cifras no son notas
     for si in 0..staves.len() {
         let m = find_meters(&clean0, w, &comps0, &staves[si]);
@@ -1044,6 +1062,48 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
     left && right
 }
 
+/// Signos «=» de la página: dos rayas cortas, finas, igual de anchas y una encima de otra. Devuelve (x0, x1, y central).
+fn find_equals(comps: &[Comp], sp: f32) -> Vec<(f32, f32, f32)> {
+    let dash: Vec<&Comp> = comps
+        .iter()
+        .filter(|c| {
+            let (cw, ch) = ((c.x1 - c.x0 + 1) as f32, (c.y1 - c.y0 + 1) as f32);
+            cw >= 0.5 * sp && cw <= 1.9 * sp && ch <= 0.4 * sp && cw >= 2.5 * ch
+        })
+        .collect();
+    let mid = |c: &Comp| (c.y0 + c.y1) as f32 / 2.0;
+    let mut out = Vec::new();
+    for a in &dash {
+        for b in &dash {
+            let gap = mid(b) - mid(a);
+            // dos líneas adicionales distan 1 espacio: las rayas de un «=» están más juntas
+            if gap >= 0.2 * sp && gap <= 0.8 * sp && a.x0.abs_diff(b.x0) as f32 <= 0.2 * sp && a.x1.abs_diff(b.x1) as f32 <= 0.2 * sp {
+                out.push((a.x0.min(b.x0) as f32, a.x1.max(b.x1) as f32, (mid(a) + mid(b)) / 2.0));
+            }
+        }
+    }
+    out
+}
+
+/// ¿Es la cabeza (x0, x1, y central) la figura de una indicación de tempo («♩ = 85») o de una equivalencia («♩ = ♪»)?
+/// Está fuera del pentagrama, a la altura de un «=», y entre los dos no hay otra cabeza (de `heads`).
+fn tempo_figure(equals: &[(f32, f32, f32)], x0: usize, x1: usize, cy: f32, s: &Staff, heads: &[(usize, usize, f32, bool)]) -> bool {
+    let sp = s.sp;
+    let outside = |y: f32| y < s.top - 0.6 * sp || y > s.bottom + 0.6 * sp;
+    let (x0, x1) = (x0 as f32, x1 as f32);
+    outside(cy)
+        && equals.iter().any(|&(ea, eb, ey)| {
+            // a la izquierda cabe un puntillo entre la figura y el «=»
+            let (a, b) = if x1 < ea { (x1, ea) } else { (eb, x0) };
+            let reach = if x1 < ea { 3.5 } else { 2.0 };
+            outside(ey)
+                && (ey - cy).abs() <= 1.0 * sp
+                && b > a
+                && b - a <= reach * sp
+                && !heads.iter().any(|o| o.0 as f32 > a && (o.1 as f32) < b && (o.2 - ey).abs() <= 1.0 * sp)
+        })
+}
+
 /// Indicación de compás: una cifra (o dos, «12») en la mitad de arriba del pentagrama y otra justo debajo en la de abajo,
 /// cada una de unos 2 espacios de alto. Devuelve (x0, x1) de cada una.
 fn find_meters(clean: &[u8], w: usize, comps: &[Comp], s: &Staff) -> Vec<(f32, f32)> {
@@ -1089,7 +1149,7 @@ fn find_meters(clean: &[u8], w: usize, comps: &[Comp], s: &Staff) -> Vec<(f32, f
     for c in comps {
         let (x0, x1, y0, y1) = (c.x0 as f32, c.x1 as f32, c.y0 as f32, c.y1 as f32);
         let bw = x1 - x0;
-        if x0 > s.x0 && x1 < s.x1 && (y0 - s.top).abs() < 0.45 * sp && (y1 - s.bottom).abs() < 0.45 * sp && bw >= 0.7 * sp && bw <= 2.6 * sp && (c.area as f32) < 0.75 * bw * (y1 - y0) && digit_like(clean, w, c.x0, c.x1, c.y0, c.y1, sp) {
+        if x0 > s.x0 && x1 < s.x1 && (y0 - s.top).abs() < 0.45 * sp && (y1 - s.bottom).abs() < 0.45 * sp && bw >= 0.7 * sp && bw <= 3.0 * sp && (c.area as f32) < 0.75 * bw * (y1 - y0) && digit_like(clean, w, c.x0, c.x1, c.y0, c.y1, sp) {
             out.push((x0, x1));
         }
     }
@@ -1153,7 +1213,7 @@ fn c_like(clean: &[u8], w: usize, c: &Comp, mid: f32, sp: f32) -> bool {
     reach(by0, by0 + e) && reach(by1 - e, by1)
 }
 
-/// Dos cifras apiladas: sin trazos verticales largos (plicas, barras) y con tinta a lo ancho en la mayoría de filas de cada mitad.
+/// Dos cifras apiladas: sin trazos verticales largos y finos (plicas, barras) y con tinta a lo ancho en la mayoría de filas de cada mitad.
 fn digit_like(clean: &[u8], w: usize, x0: usize, x1: usize, y0: usize, y1: usize, sp: f32) -> bool {
     let bw = (x1 - x0 + 1) as f32;
     for x in x0..=x1 {
@@ -1161,8 +1221,21 @@ fn digit_like(clean: &[u8], w: usize, x0: usize, x1: usize, y0: usize, y1: usize
         for y in y0..=y1 {
             if clean[y * w + x] == 1 { run += 1; best = best.max(run); } else { run = 0; }
         }
-        if best as f32 > 2.6 * sp {
+        if best as f32 > 3.5 * sp {
             return false;
+        }
+        if best as f32 > 2.6 * sp {
+            // el lado izquierdo de un «6» y el del «8» de debajo se tocan y suman ~3 espacios, pero son trazos gruesos:
+            // en una plica la tinta es estrecha en casi toda su altura
+            let narrow = |y: usize| -> bool {
+                let a = (0..x).rev().take_while(|&k| clean[y * w + k] == 1).count();
+                let b = (x + 1..w).take_while(|&k| clean[y * w + k] == 1).count();
+                ((a + b + 1) as f32) < 0.27 * sp
+            };
+            let ink: Vec<usize> = (y0..=y1).filter(|&y| clean[y * w + x] == 1).collect();
+            if ink.iter().filter(|&&y| narrow(y)).count() as f32 >= 0.3 * ink.len() as f32 {
+                return false;
+            }
         }
     }
     let ym = (y0 + y1) / 2;

@@ -18,6 +18,7 @@
               github.com/DavidGriffith/bww2tex (GPL-3, fichero COPYING): sus 4 melodías de ejemplo (tunes/).
               github.com/andyrblank/bww-format-spec (CC BY 4.0, fichero LICENSE): sus 3 ejemplos (examples/).
               github.com/tomvodi/limepipes (MIT, fichero LICENSE): sus melodías de prueba (test/).
+              github.com/andyrblank/bww-render (MIT, fichero LICENSE): sus melodías tradicionales de prueba.
   barras    Sintético, con solución: melodías al azar en la escala de la gaita con los grupos de barras difíciles de
             las marchas y strathspeys (corchea con puntillo y semicorchea, al revés, semicorchea con puntillo y fusa,
             dos semicorcheas y corchea...), con dobles, grips, birls y taorluaths, grabadas con abcm2ps.
@@ -304,6 +305,7 @@ BWW_LIBRES = [  # (prefijo, repositorio, patrón de los .bww, licencia)
     ('bww2tex', 'DavidGriffith/bww2tex', 'tunes/*.bww', 'GPL-3'),
     ('spec', 'andyrblank/bww-format-spec', 'examples/*.bww', 'CC BY 4.0'),
     ('limepipes', 'tomvodi/limepipes', 'test/*.bww', 'MIT'),
+    ('render', 'andyrblank/bww-render', 'tests/BwwRender.Tests/Fixtures/bww/*.bww', 'MIT'),
 ]
 if MODE == 'bww':
     sys.path.insert(0, S); from bww2abc import bww2abc
