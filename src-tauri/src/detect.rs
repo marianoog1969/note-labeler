@@ -99,7 +99,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     let sp = sps[sps.len() / 2];
 
     let opened = open_ellipse(&bin, w, h, (0.85 * sp).round().max(3.0), (0.66 * sp).round().max(3.0));
-    let comps = components(&opened, w, h);
+    let comps = split_seconds(components(&opened, w, h), &opened, &bin_line, w, h, sp);
 
     let mut notes: Vec<Note> = Vec::new();
     // cajas de cabezas aceptadas (para excluir sus plicas al buscar barras de compás)
@@ -149,19 +149,9 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
             continue;
         }
         let s = &staves[si];
-        let n_heads = if is_chord {
-            (((ch - 0.9 * sp) / sp).round() as i32 + 1).max(2) as usize
-        } else {
-            1
-        };
+        let (n_heads, row) = head_rows(&c, sp);
         for k in 0..n_heads {
-            let yy = if n_heads == 1 {
-                cy
-            } else {
-                let first = c.y0 as f32 + 0.45 * sp;
-                let last = c.y1 as f32 - 0.45 * sp;
-                first + (last - first) * k as f32 / (n_heads - 1) as f32
-            };
+            let yy = row(k);
             let step = ((s.bottom - yy) / (s.sp / 2.0)).round() as i32;
             notes.push(Note { staff: si, x: cx, y: s.bottom - step as f32 * s.sp / 2.0, step, acc: None, hollow: false, stem: true, beams: 0, dots: 0, tied: false, tuplet: 0, dir: 0, lane: 0 });
             note_boxes.push((c.x0, yy));
@@ -297,16 +287,27 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
 
     // Alteraciones: cada signo se asigna a la nota cuya altura esté más cerca de su centro
     // (importa en los acordes, donde varias notas comparten la misma ventana de búsqueda).
-    let found: Vec<Option<(String, f32)>> = notes
-        .iter()
-        .zip(note_boxes.iter())
-        .map(|(n, &(hx0, hy))| detect_accidental(&bin, w, h, hx0, hy, &staves[n.staff], &head_boxes))
+    // (en una segunda, la cabeza de la derecha tiene su alteración a la izquierda de la otra, y la de la izquierda su
+    // puntillo a la derecha de la otra: se busca desde los bordes de las dos)
+    let edges: Vec<(usize, usize)> = (0..notes.len())
+        .map(|i| {
+            let sp = staves[notes[i].staff].sp;
+            let pair = (0..notes.len()).filter(|&j| notes[j].staff == notes[i].staff && is_second((rhy_src[i].0, note_boxes[i].1), (rhy_src[j].0, note_boxes[j].1), sp));
+            // (en un acorde la de la izquierda es la de abajo; si es la de arriba son dos voces, cada una con su puntillo)
+            pair.fold((rhy_src[i].0, rhy_src[i].1), |(a, b), j| {
+                let chord = note_boxes[i].1 > note_boxes[j].1;
+                (a.min(rhy_src[j].0), if chord { b.max(rhy_src[j].1) } else { b })
+            })
+        })
+        .collect();
+    let found: Vec<Option<(String, f32)>> = (0..notes.len())
+        .map(|i| detect_accidental(&bin, w, h, edges[i].0, note_boxes[i].1, &staves[notes[i].staff], &head_boxes))
         .collect();
     for i in 0..notes.len() {
         let Some((kind, center)) = &found[i] else { continue };
         let rival = (0..notes.len()).any(|j| {
             j != i
-                && note_boxes[j].0 == note_boxes[i].0
+                && edges[j].0 == edges[i].0
                 && notes[j].staff == notes[i].staff
                 && found[j].is_some()
                 && (notes[j].y - center).abs() < (notes[i].y - center).abs()
@@ -350,7 +351,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
                 n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i && (0.7 * sp_i..2.0 * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
             })
         };
-        let dots = count_dots(&clean0, &bin, w, h, x1, note_boxes[i].1, &staves[notes[i].staff], Some(beams >= 1 && dir == 1), &other_head);
+        let dots = count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1, &staves[notes[i].staff], Some(beams >= 1 && dir == 1), &other_head);
         notes[i].dots = dots;
     }
 
@@ -456,6 +457,11 @@ fn share_chord_rhythm(
     let stems: Vec<Option<(usize, usize, usize)>> = (0..notes.len())
         .map(|i| if src[i].3 { None } else { stem_run(bin, w, h, src[i].0, src[i].1, note_boxes[i].1, staves[notes[i].staff].sp) })
         .collect();
+    let staff_of_note: Vec<usize> = notes.iter().map(|n| n.staff).collect();
+    let second = |a: usize, b: usize| {
+        let sp = staves[staff_of_note[a]].sp;
+        staff_of_note[a] == staff_of_note[b] && is_second((src[a].0, note_boxes[a].1), (src[b].0, note_boxes[b].1), sp)
+    };
     let mut done = vec![false; notes.len()];
     for i in 0..notes.len() {
         let Some((col, s, e)) = stems[i] else { continue };
@@ -467,7 +473,7 @@ fn share_chord_rhythm(
         let group: Vec<usize> = (0..notes.len())
             .filter(|&j| {
                 // una encima de otra: la nota de al lado también puede rozar esta plica
-                let column = src[j].0.abs_diff(src[i].0) as f32 <= 0.35 * sp;
+                let column = src[j].0.abs_diff(src[i].0) as f32 <= 0.35 * sp || second(j, i) || (0..notes.len()).any(|k| second(j, k) && src[k].0.abs_diff(src[i].0) as f32 <= 0.35 * sp);
                 column && notes[j].staff == notes[i].staff && stems[j].map_or(false, |t| t.0.abs_diff(col) <= 3 && t.1.abs_diff(s) <= tol && t.2.abs_diff(e) <= tol)
             })
             .collect();
@@ -495,6 +501,11 @@ fn share_chord_rhythm(
             }
         }
     }
+}
+
+/// ¿Son dos cabezas (borde izquierdo, altura) a medio espacio, una a cada lado de la misma plica?
+fn is_second(a: (usize, f32), b: (usize, f32), sp: f32) -> bool {
+    (0.3 * sp..=0.75 * sp).contains(&(a.1 - b.1).abs()) && (0.85 * sp..=1.3 * sp).contains(&(a.0.abs_diff(b.0) as f32))
 }
 
 /// Racha vertical más larga (columna, inicio, fin) que toca un lado de la cabeza a la altura `cy`.
@@ -873,6 +884,85 @@ fn components(img: &[u8], w: usize, h: usize) -> Vec<Comp> {
 // ---------------------------------------------------------------------- plicas
 
 /// ¿Tiene la cabeza una plica (racha vertical larga pegada a su borde)?
+/// Acordes con notas contiguas (una segunda): sus cabezas no caben en la misma columna y van una a cada lado de la plica,
+/// así que la apertura las devuelve como un solo bulto el doble de ancho que una cabeza. Se parte por la plica, y cada lado
+/// en sus columnas de cabezas.
+fn split_seconds(comps: Vec<Comp>, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -> Vec<Comp> {
+    let mut out = Vec::with_capacity(comps.len());
+    for c in comps {
+        match seconds_of(&c, opened, bin, w, h, sp) {
+            Some(parts) => out.extend(parts),
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+fn seconds_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -> Option<Vec<Comp>> {
+    let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
+    if !(2.0..=3.0).contains(&cw) || ch < 1.1 {
+        return None;
+    }
+    // la plica pasa por el centro
+    let mid = (c.x0 + c.x1) / 2;
+    let m = (0.25 * sp) as usize;
+    let cy = (c.y0 + c.y1) as f32 / 2.0;
+    let (stem, _, _) = stem_run(bin, w, h, mid, mid, cy, sp).filter(|t| t.0.abs_diff(mid) <= m)?;
+    let side = |xa: usize, xb: usize| -> Vec<Comp> {
+        let mut v: Vec<Comp> = Vec::new();
+        for y in c.y0..=c.y1 {
+            // (la punta de la cabeza del otro lado puede asomar junto a la plica)
+            let xs: Vec<usize> = (xa..=xb).filter(|&x| opened[y * w + x] == 1).collect();
+            if (xs.len() as f32) < 0.3 * sp {
+                continue;
+            }
+            let (a, b) = (xs[0], xs[xs.len() - 1]);
+            let (sx, sy) = (xs.iter().sum::<usize>() as f32, (y * xs.len()) as f32);
+            match v.last_mut() {
+                Some(p) if p.y1 + 1 == y => {
+                    (p.x0, p.x1, p.y1) = (p.x0.min(a), p.x1.max(b), y);
+                    p.area += xs.len();
+                    p.sx += sx;
+                    p.sy += sy;
+                }
+                _ => v.push(Comp { x0: a, y0: y, x1: b, y1: y, area: xs.len(), sx, sy, wide_scan: false }),
+            }
+        }
+        v.retain(|p| (p.y1 - p.y0 + 1) as f32 >= 0.7 * sp && (p.x1 - p.x0 + 1) as f32 >= 0.9 * sp);
+        v
+    };
+    let (left, right) = (side(c.x0, stem), side(stem, c.x1));
+    // tiene que haber una cabeza a cada lado a medio espacio de distancia; un trozo de barra es una franja
+    let heads = |v: &[Comp]| -> Vec<f32> {
+        v.iter()
+            .flat_map(|p| {
+                let (n, ys) = head_rows(p, sp);
+                (0..n).map(move |k| ys(k))
+            })
+            .collect()
+    };
+    let (hl, hr) = (heads(&left), heads(&right));
+    if !hl.iter().any(|a| hr.iter().any(|b| (0.3 * sp..0.75 * sp).contains(&(a - b).abs()))) {
+        return None;
+    }
+    // las barras casi pegadas de una pareja corta también dan un bulto así, pero la barra sigue más allá
+    if ch < 2.0 {
+        let beams = raw_beam_sides(bin, w, h, (c.x0, c.x1, cy, false), sp, 0);
+        if beams.0 || beams.1 {
+            return None;
+        }
+    }
+    Some(left.into_iter().chain(right).collect())
+}
+
+/// Cabezas apiladas que caben en un bulto y la altura de cada una.
+fn head_rows(c: &Comp, sp: f32) -> (usize, impl Fn(usize) -> f32) {
+    let ch = (c.y1 - c.y0 + 1) as f32;
+    let n = if ch >= 1.7 * sp { (((ch - 0.9 * sp) / sp).round() as i32 + 1).max(2) as usize } else { 1 };
+    let (first, last, cy) = (c.y0 as f32 + 0.45 * sp, c.y1 as f32 - 0.45 * sp, c.sy / c.area as f32);
+    (n, move |k| if n == 1 { cy } else { first + (last - first) * k as f32 / (n - 1) as f32 })
+}
+
 fn has_stem(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool {
     let need = (2.4 * sp) as usize;
     let reach = (4.5 * sp) as isize;
