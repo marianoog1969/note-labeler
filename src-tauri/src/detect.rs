@@ -301,10 +301,27 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         })
         .collect();
     let found: Vec<Option<(String, f32)>> = (0..notes.len())
-        .map(|i| detect_accidental(&bin, w, h, edges[i].0, note_boxes[i].1, &staves[notes[i].staff], &head_boxes))
+        .map(|i| detect_accidental(&bin, &clean0, w, h, edges[i].0, note_boxes[i].1, &staves[notes[i].staff], &head_boxes))
         .collect();
+    // Signos enteros: cada uno es de la nota de su misma altura, aunque en un acorde vayan escalonados en varias columnas
+    let loose = without_heads(&clean0, w, h, &staves, &notes, &head_boxes);
+    let signs = find_signs(&components(&loose, w, h), &loose, w, sp);
+    let owners = sign_owners(&signs, &staves, &header_ends, &notes, &edges, &note_boxes);
+    for (g, o) in signs.iter().zip(&owners) {
+        if let Some(i) = o {
+            notes[*i].acc = Some(g.kind.to_string());
+        }
+    }
     for i in 0..notes.len() {
         let Some((kind, center)) = &found[i] else { continue };
+        // lo que vio esta nota ya es un signo de otra
+        let taken = signs.iter().zip(&owners).any(|(g, o)| {
+            let near = |x: f32| x >= edges[i].0 as f32 - 1.7 * sp && x <= edges[i].0 as f32;
+            o.is_some() && near(g.x1 as f32) && (g.center - center).abs() < 1.5 * sp
+        });
+        if notes[i].acc.is_some() || taken {
+            continue;
+        }
         let rival = (0..notes.len()).any(|j| {
             j != i
                 && edges[j].0 == edges[i].0
@@ -1053,6 +1070,7 @@ fn find_barlines(bin: &[u8], line: &[u8], w: usize, h: usize, s: &Staff, heads: 
 /// la plica derecha está desplazada hacia abajo respecto a la izquierda.
 fn detect_accidental(
     bin: &[u8],
+    clean: &[u8],
     w: usize,
     h: usize,
     head_x0: usize,
@@ -1123,6 +1141,17 @@ fn detect_accidental(
         let ye: usize = stems[i..=j].iter().map(|t| t.2).sum::<usize>() / (j - i + 1);
         groups.push((ys, ye));
         i = j + 1;
+    }
+    // una nota de adorno también es un trazo largo, pero con su cabeza a la izquierda, al pie
+    if let (Some(&(x, _, _)), Some(&(_, foot))) = (stems.first(), groups.first()) {
+        let (xa, xb) = (x.saturating_sub((0.65 * sp) as usize), x.saturating_sub((0.25 * sp) as usize));
+        let limit = yb;
+        let (ya, yb) = (foot.saturating_sub((0.3 * sp) as usize), (foot + (0.3 * sp) as usize).min(h - 1));
+        let ink: usize = (ya..=yb).map(|y| clean[y * w + xa..=y * w + xb].iter().filter(|&&p| p == 1).count()).sum();
+        // (o más abajo de lo que se mira: ningún signo de esta nota llega hasta ahí)
+        if foot + 1 >= limit || ink * 2 > (yb - ya + 1) * (xb - xa + 1) {
+            return None;
+        }
     }
     match groups.len() {
         1 => {
@@ -1323,6 +1352,213 @@ fn detect_hollow(bin: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
         }
     }
     out
+}
+
+/// Alteración entera: un componente suelto con forma de ♯, ♭ o ♮. `center` es la altura de la nota a la que se refiere.
+struct Sign {
+    x0: usize,
+    x1: usize,
+    center: f32,
+    kind: &'static str,
+}
+
+/// La página sin cabezas ni líneas adicionales: las alteraciones que las tocan quedan sueltas.
+fn without_heads(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], heads: &[(usize, usize, usize, usize)]) -> Vec<u8> {
+    let mut img = clean.to_vec();
+    for &(x0, y0, x1, y1) in heads {
+        for y in y0.saturating_sub(1)..=(y1 + 1).min(h - 1) {
+            img[y * w + x0.saturating_sub(2)..=y * w + (x1 + 2).min(w - 1)].fill(0);
+        }
+    }
+    for n in notes {
+        let s = &staves[n.staff];
+        let last = ((n.y - s.top) / s.sp * 2.0).round() as i32; // medios espacios desde la 1.ª línea
+        let lines: Vec<i32> = if last < 0 { (last..0).filter(|k| k % 2 == 0).collect() } else { (9..=last).filter(|k| k % 2 == 0).collect() };
+        let (xa, xb) = ((n.x - 1.6 * s.sp).max(0.0) as usize, ((n.x + 1.6 * s.sp) as usize).min(w - 1));
+        for k in lines {
+            let yl = s.top + k as f32 * s.sp / 2.0;
+            let m = 0.2 * s.sp;
+            let (ya, yb) = ((yl - m).max(0.0) as usize, ((yl + m) as usize + 1).min(h - 1));
+            for x in xa..=xb {
+                // el trazo de una alteración que cruza la línea sigue más allá
+                let ink = |y: usize| clean[y * w + x] == 1;
+                if ya > 0 && yb + 1 < h && !ink(ya - 1) && !ink(yb + 1) {
+                    for y in ya..=yb {
+                        img[y * w + x] = 0;
+                    }
+                }
+            }
+        }
+    }
+    img
+}
+
+fn find_signs(comps: &[Comp], clean: &[u8], w: usize, sp: f32) -> Vec<Sign> {
+    let mut out = Vec::new();
+    for c in comps {
+        split_signs(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, 0, &mut out);
+    }
+    out
+}
+
+/// Signos de una mancha. Dos signos de un acorde que se rozan forman una sola: se busca el corte que deja un signo a cada lado.
+fn split_signs(clean: &[u8], w: usize, b: (usize, usize, usize, usize), sp: f32, depth: usize, out: &mut Vec<Sign>) -> bool {
+    if let Some(g) = read_sign(clean, w, b, sp) {
+        out.push(g);
+        return true;
+    }
+    let (x0, y0, x1, y1) = b;
+    let (cw, ch) = ((x1 - x0 + 1) as f32 / sp, (y1 - y0 + 1) as f32 / sp);
+    if depth == 2 || cw > 3.4 || !(1.8..=9.0).contains(&ch) || (cw < 1.5 && ch < 3.6) {
+        return false;
+    }
+    let half = (0.5 * sp) as usize;
+    let tall = (1.8 * sp) as usize;
+    let sides = (x0 + half..(x1 + 1).saturating_sub(half)).map(|x| ((x0, y0, x, y1), (x + 1, y0, x1, y1)));
+    let stacked = (y0 + tall..(y1 + 1).saturating_sub(tall)).map(|y| ((x0, y0, x1, y), (x0, y + 1, x1, y1)));
+    for (p, q) in sides.chain(stacked) {
+        let (Some(p), Some(q)) = (trim(clean, w, p), trim(clean, w, q)) else { continue };
+        let mut both = Vec::new();
+        if split_signs(clean, w, p, sp, 2, &mut both) && split_signs(clean, w, q, sp, depth + 1, &mut both) {
+            out.append(&mut both);
+            return true;
+        }
+    }
+    false
+}
+
+/// Caja de la tinta que hay dentro de otra caja.
+fn trim(img: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize)) -> Option<(usize, usize, usize, usize)> {
+    let col = |x: usize| (y0..=y1).any(|y| img[y * w + x] == 1);
+    let row = |y: usize| img[y * w + x0..=y * w + x1].contains(&1);
+    Some(((x0..=x1).find(|&x| col(x))?, (y0..=y1).find(|&y| row(y))?, (x0..=x1).rev().find(|&x| col(x))?, (y0..=y1).rev().find(|&y| row(y))?))
+}
+
+/// Lee una mancha suelta como ♯, ♭ o ♮ por sus trazos verticales.
+fn read_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32) -> Option<Sign> {
+    let (cw, ch) = ((x1 - x0 + 1) as f32 / sp, (y1 - y0 + 1) as f32 / sp);
+    if !(0.5..=1.4).contains(&cw) || !(1.8..=3.4).contains(&ch) {
+        return None;
+    }
+    // trazos verticales: (columna, inicio, fin), juntando las columnas seguidas
+    let mut strokes: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for x in x0..=x1 {
+        let (mut best, mut start, mut last) = ((0usize, 0usize), None, 0usize);
+        for y in y0..=y1 {
+            if clean[y * w + x] == 0 {
+                continue;
+            }
+            // (se toleran huecos de 2 px: los deja una línea del pentagrama al borrarla)
+            let s = match start {
+                Some(s) if y - last <= 3 => s,
+                _ => y,
+            };
+            (start, last) = (Some(s), y);
+            if y + 1 - s > best.1.saturating_sub(best.0) {
+                best = (s, y + 1);
+            }
+        }
+        let len = best.1 - best.0;
+        if (len as f32) < 1.3 * sp {
+            continue;
+        }
+        match strokes.last_mut() {
+            Some(t) if t.1 + 1 == x => {
+                t.1 = x;
+                (t.2, t.3) = (t.2.min(best.0), t.3.max(best.1));
+            }
+            _ => strokes.push((x, x, best.0, best.1)),
+        }
+    }
+    let thin = |t: &(usize, usize, usize, usize)| (t.1 - t.0 + 1) as f32 <= 0.4 * sp;
+    let (top_y, bottom) = (y0 as f32, y1 as f32);
+    // al pie de un ♯ sólo llegan sus trazos; si hay más tinta es la cabeza de una nota de adorno
+    let foot = {
+        let rows = y1 + 1 - (0.3 * sp) as usize..=y1;
+        let ink: usize = rows.clone().map(|y| clean[y * w + x0..=y * w + x1].iter().filter(|&&p| p == 1).count()).sum();
+        ink as f32 > 0.45 * (rows.count() * (x1 - x0 + 1)) as f32
+    };
+    let (kind, center) = match strokes[..] {
+        // ♭: un trazo a la izquierda y la panza abajo, a su derecha
+        [t] if thin(&t) && cw >= 0.55 && (t.0 - x0) as f32 <= 0.2 * sp && (x1 - t.1) as f32 >= 0.35 * sp => {
+            let top = (y0..=y1).find(|&y| (t.1 + 1 + (0.25 * sp) as usize..=x1).any(|x| clean[y * w + x] == 1))? as f32;
+            // la panza ocupa la mitad de abajo; un corchete o una cabeza de adorno no
+            if !(0.85 * sp..=1.6 * sp).contains(&(bottom - top)) || bottom - (t.3 as f32) > 0.35 * sp || top - top_y < 0.7 * sp {
+                return None;
+            }
+            ("b", bottom - 0.55 * sp)
+        }
+        [a, b] if thin(&a) && thin(&b) && (0.3 * sp..=0.9 * sp).contains(&((b.0 - a.0) as f32)) => {
+            let mid = (top_y + bottom) / 2.0;
+            let (dt, db) = (b.2 as f32 - a.2 as f32, b.3 as f32 - a.3 as f32);
+            if dt >= 0.5 * sp && db >= 0.5 * sp {
+                ("n", mid)
+            } else if dt.abs() <= 0.45 * sp && db.abs() <= 0.45 * sp && cw >= 0.75 && !foot {
+                ("#", mid)
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    Some(Sign { x0, x1, center, kind })
+}
+
+/// Nota de cada signo. El signo toca casi al acorde, o a otro signo que ya es de ese acorde.
+fn sign_owners(
+    signs: &[Sign],
+    staves: &[Staff],
+    header_ends: &[Option<usize>],
+    notes: &[Note],
+    edges: &[(usize, usize)],
+    note_boxes: &[(usize, f32)],
+) -> Vec<Option<usize>> {
+    // borde izquierdo y pentagrama del acorde al que está unido cada signo
+    let mut chord: Vec<Option<(usize, usize)>> = signs
+        .iter()
+        .map(|g| {
+            (0..notes.len())
+                .filter(|&i| {
+                    let (st, x0) = (&staves[notes[i].staff], edges[i].0);
+                    let gap = (x0 as f32 - g.x1 as f32) / st.sp;
+                    let header = header_ends[notes[i].staff].map_or(false, |hx| g.x0 <= hx);
+                    let barred = st.barlines.iter().any(|&b| b > g.x1 as f32 && b < x0 as f32);
+                    (-0.2..=0.9).contains(&gap) && !header && !barred && (note_boxes[i].1 - g.center).abs() <= 3.5 * st.sp
+                })
+                .min_by(|&a, &b| (note_boxes[a].1 - g.center).abs().total_cmp(&(note_boxes[b].1 - g.center).abs()))
+                .map(|i| (edges[i].0, notes[i].staff))
+        })
+        .collect();
+    loop {
+        let next = (0..signs.len()).find_map(|k| {
+            let g = &signs[k];
+            let to = chord[k].is_none().then(|| {
+                (0..signs.len()).find_map(|j| {
+                    let (x0, si) = chord[j]?;
+                    let sp = staves[si].sp;
+                    let gap = signs[j].x0 as f32 - g.x1 as f32;
+                    (g.x0 < signs[j].x0 && (-0.6 * sp..=0.5 * sp).contains(&gap) && (signs[j].center - g.center).abs() <= 4.0 * sp).then_some((x0, si))
+                })
+            })??;
+            Some((k, to))
+        });
+        match next {
+            Some((k, to)) => chord[k] = Some(to),
+            None => break,
+        }
+    }
+    signs
+        .iter()
+        .zip(chord)
+        .map(|(g, c)| {
+            let (x0, si) = c?;
+            let sp = staves[si].sp;
+            let dy = |i: usize| (notes[i].y - g.center).abs();
+            (0..notes.len())
+                .filter(|&i| notes[i].staff == si && edges[i].0.abs_diff(x0) as f32 <= 1.4 * sp && edges[i].0 > g.x0 && dy(i) <= 0.4 * sp)
+                .min_by(|&a, &b| dy(a).total_cmp(&dy(b)))
+        })
+        .collect()
 }
 
 /// Un sostenido abierto morfológicamente parece una cabeza con plica, pero tiene dos trazos verticales,
