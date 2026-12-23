@@ -2398,8 +2398,46 @@ fn has_hole(img: &[u8], w: usize, c: &Comp) -> bool {
     (0..bh).any(|y| (0..bw).any(|x| !out[y * bw + x] && img[(y0 + y) * w + x0 + x] == 0))
 }
 
+/// ¿Tiene la mancha el perfil izquierdo de un «3»? Visto desde la izquierda, un «3» tiene dos entrantes, uno arriba y otro
+/// abajo, separados por el brazo del centro y cerrados por sus dos ganchos. No los tienen un «4» o un «2» (digitaciones,
+/// casillas), un «1», un puntillo con un resto de línea, el extremo de una ligadura ni las letras de un matiz («sf», «fz»).
+/// Se mira en `bin`, la imagen sin borrar líneas, saltándose las filas donde una línea del pentagrama atraviesa la cifra
+/// (al borrarla se va también el brazo del centro, que suele quedar pegado a ella).
+fn three_like(bin: &[u8], w: usize, c: &Comp) -> bool {
+    let (la, lb) = (c.x0.saturating_sub(3), (c.x1 + 3).min(w - 1));
+    let cw = (c.x1 - c.x0 + 1) as f32;
+    // blanco a la izquierda de la cifra en cada fila, y si justo encima de la fila había una línea
+    let (mut left, mut under_line) = (Vec::<f32>::new(), Vec::<bool>::new());
+    let mut line = false;
+    for y in c.y0..=c.y1 {
+        if (la..=lb).all(|x| bin[y * w + x] == 1) {
+            line = true;
+            continue;
+        }
+        left.push((c.x0..=c.x1).position(|x| bin[y * w + x] == 1).map_or(cw, |k| k as f32));
+        under_line.push(line);
+        line = false;
+    }
+    let n = left.len();
+    if n < 8 {
+        return false;
+    }
+    let at = |f: f32| ((f * n as f32) as usize).min(n - 1);
+    // fila más metida de un entrante (la primera) y gancho que lo cierra por fuera
+    let deepest = |a: usize, b: usize| (a..b).fold(a, |m, y| if left[y] > left[m] { y } else { m });
+    let nearest = |a: usize, b: usize| (a..b).map(|y| left[y]).fold(cw, f32::min);
+    let need = (0.06 * cw).max(1.0);
+    (at(0.32)..=at(0.62)).any(|arm| {
+        let (up, down) = (deepest(at(0.12), arm), deepest(arm + 1, at(0.88) + 1));
+        // con la línea justo encima del brazo no se ve el entrante de arriba: basta con el de abajo
+        (under_line[arm] || left[up] - left[arm] >= need && left[up] - nearest(0, up) >= need)
+            && left[down] - left[arm] >= need
+            && left[down] - nearest(down + 1, n) >= 0.25 * cw
+    })
+}
+
 /// Reconoce la cifra de un grupo especial: 3, 5 o 6 (None si no lo parece).
-fn tuplet_digit(clean: &[u8], w: usize, c: &Comp) -> Option<u8> {
+fn tuplet_digit(clean: &[u8], bin: &[u8], w: usize, c: &Comp) -> Option<u8> {
     let g = digit_grid(clean, w, c);
     let row_any = |r: usize, a: usize, b: usize| (a..=b).any(|q| g[r][q]);
     let top = row_any(0, 0, 4);
@@ -2412,12 +2450,13 @@ fn tuplet_digit(clean: &[u8], w: usize, c: &Comp) -> Option<u8> {
     let left_mid_empty = !g[3][0] && !g[2][0];
     // la curva de abajo del 3 llega a la mitad izquierda; un 4 (digitación) sólo tiene ahí su palo derecho
     let bottom_left = row_any(6, 0, 2) || row_any(5, 0, 1);
-    if top && bottom && mid && right_up && right_down && left_mid_empty && bottom_left {
+    if top && bottom && mid && right_up && right_down && left_mid_empty && bottom_left && three_like(bin, w, c) {
         return Some(3);
     }
     // 5: barra arriba, trazo a la izquierda arriba, nada arriba a la derecha salvo la barra, panza abajo
     let top_bar = (0..5).filter(|&q| g[0][q]).count() >= 3;
-    if top_bar && bottom && mid && left_up && right_down && !right_up && !left_down {
+    // (abajo, la panza vuelve hacia la izquierda; el extremo de una ligadura pegado a una línea acaba a la derecha)
+    if top_bar && row_any(6, 0, 2) && mid && left_up && right_down && !right_up && !left_down {
         return Some(5);
     }
     // 6: curva arriba, trazo izquierdo continuo, panza abajo cerrada
@@ -2428,15 +2467,41 @@ fn tuplet_digit(clean: &[u8], w: usize, c: &Comp) -> Option<u8> {
     None
 }
 
-/// Componente de `bin` (imagen sin borrar líneas) que contiene la tinta de `c` en `clean`; None si no gana nada
-/// o crece más de `max` px (se ha pegado a una línea, plica o barra).
-fn regrow(clean: &[u8], bin: &[u8], w: usize, c: &Comp, max: f32) -> Option<Comp> {
+/// Lee la cifra de grupo de la mancha `c` de `clean` y devuelve también su caja completa.
+fn read_tuplet_digit(clean: &[u8], bin: &[u8], w: usize, c: &Comp, max: f32) -> (Option<u8>, Comp) {
+    // fuera del pentagrama el borrado de líneas adicionales puede comerse un trazo fino de la cifra
+    // (la cola de un «3» en cursiva de abcm2ps): se rehace con la imagen sin borrar si sigue siendo pequeña
+    let (digit, full) = match regrow(clean, bin, w, c, max, &|_| false) {
+        Some(r) => (tuplet_digit(bin, bin, w, &r), r),
+        None => (tuplet_digit(clean, bin, w, c), *c),
+    };
+    if digit.is_some() {
+        return (digit, full);
+    }
+    // un «3» apoyado en una línea del pentagrama pierde el pie al borrarla: se rehace sin pasar por las filas de la línea
+    let h = bin.len() / w;
+    let m = max as usize;
+    let (xa, xb, top) = (c.x0.saturating_sub(m), (c.x1 + m).min(w - 1), c.y0.saturating_sub(m));
+    let on_line: Vec<bool> = (top..=(c.y1 + m).min(h - 1)).map(|y| (xa..=xb).all(|x| bin[y * w + x] == 1)).collect();
+    if on_line.contains(&true) {
+        if let Some(r) = regrow(clean, bin, w, c, max, &|y| y >= top && on_line.get(y - top) == Some(&true)) {
+            if tuplet_digit(bin, bin, w, &r) == Some(3) {
+                return (Some(3), r);
+            }
+        }
+    }
+    (None, full)
+}
+
+/// Componente de `bin` (imagen sin borrar líneas) que contiene la tinta de `c` en `clean`, sin pasar por las filas
+/// `blocked`; None si no gana nada o crece más de `max` px (se ha pegado a una línea, plica o barra).
+fn regrow(clean: &[u8], bin: &[u8], w: usize, c: &Comp, max: f32, blocked: &dyn Fn(usize) -> bool) -> Option<Comp> {
     let h = bin.len() / w;
     let mut seen = std::collections::HashSet::new();
     let mut stack: Vec<usize> = Vec::new();
     for y in c.y0..=c.y1 {
         for x in c.x0..=c.x1 {
-            if clean[y * w + x] == 1 && bin[y * w + x] == 1 && seen.insert(y * w + x) {
+            if clean[y * w + x] == 1 && bin[y * w + x] == 1 && !blocked(y) && seen.insert(y * w + x) {
                 stack.push(y * w + x);
             }
         }
@@ -2458,13 +2523,14 @@ fn regrow(clean: &[u8], bin: &[u8], w: usize, c: &Comp, max: f32) -> Option<Comp
                     continue;
                 }
                 let ni = ny as usize * w + nx as usize;
-                if bin[ni] == 1 && seen.insert(ni) {
+                if bin[ni] == 1 && !blocked(ny as usize) && seen.insert(ni) {
                     stack.push(ni);
                 }
             }
         }
     }
-    if (r.x0, r.y0, r.x1, r.y1) == (c.x0, c.y0, c.x1, c.y1) {
+    // misma caja y misma tinta (una línea borrada puede haberse llevado un trazo del interior, como el brazo de un «3»)
+    if (r.x0, r.y0, r.x1, r.y1) == (c.x0, c.y0, c.x1, c.y1) && seen.len() <= c.area {
         return None;
     }
     r.area = seen.len();
@@ -2533,14 +2599,11 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
     // orden fijo (el del HashMap cambia en cada ejecución): si dos cifras se disputan una nota gana la última, y se
     // dejan para el final los «3», mucho más frecuentes que los demás grupos
     cands.sort_by_cached_key(|c| {
-        let digit = match regrow(clean, bin, w, c, 1.6 * sp0) { Some(r) => tuplet_digit(bin, w, &r), None => tuplet_digit(clean, w, c) };
-        (digit == Some(3), c.x0, c.y0)
+        (read_tuplet_digit(clean, bin, w, c, 1.6 * sp0).0 == Some(3), c.x0, c.y0)
     });
     let comps: &[Comp] = comps_all;
     for c0 in cands.iter() {
-        // fuera del pentagrama el borrado de líneas adicionales puede comerse un trazo fino de la cifra
-        // (la cola de un «3» en cursiva de abcm2ps): se rehace con la imagen sin borrar si sigue siendo pequeña
-        let (img, c) = match regrow(clean, bin, w, c0, 1.6 * sp0) { Some(r) => (bin, r), None => (clean, *c0) };
+        let (digit, c) = read_tuplet_digit(clean, bin, w, c0, 1.6 * sp0);
         let c = &c;
         let cw = (c.x1 - c.x0 + 1) as f32;
         let ch = (c.y1 - c.y0 + 1) as f32;
@@ -2611,7 +2674,7 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         if neighbour_text {
             continue;
         }
-        let Some(n) = tuplet_digit(img, w, c) else { continue };
+        let Some(n) = digit else { continue };
         let n = n as usize;
         // elementos del pentagrama ordenados por x (acordes agrupados)
         let mut items: Vec<(f32, Vec<usize>, Vec<usize>)> = Vec::new();
