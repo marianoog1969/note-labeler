@@ -2544,10 +2544,6 @@ fn detect_ties(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], notes: 
 // ---------------------------------------------------------------- tresillos
 
 /// ¿Parece un «3»? Se compara una rejilla de 7×5 celdas con el patrón de esa cifra.
-fn h_of(clean: &[u8], w: usize) -> usize {
-    clean.len() / w
-}
-
 fn digit_grid(clean: &[u8], w: usize, c: &Comp) -> [[bool; 5]; 7] {
     let cw = c.x1 - c.x0 + 1;
     let ch = c.y1 - c.y0 + 1;
@@ -2693,6 +2689,18 @@ fn read_tuplet_digit(clean: &[u8], bin: &[u8], w: usize, c: &Comp, max: f32) -> 
             if tuplet_digit(bin, bin, w, &r) == Some(3) {
                 return (Some(3), r);
             }
+            // la línea atraviesa la cifra: se mira también quitando sus filas
+            let (pw, x0) = (r.x1 - r.x0 + 9, r.x0.saturating_sub(4));
+            let mut p = vec![0u8; pw * 4];
+            for y in (r.y0..=r.y1).filter(|&y| on_line.get(y - top) != Some(&true)) {
+                p.extend((x0..x0 + pw).map(|x| if x >= r.x0 && x <= r.x1 { bin[y * w + x] } else { 0 }));
+            }
+            let ph = p.len() / pw;
+            p.extend(vec![0u8; pw * 4]);
+            let q = Comp { x0: r.x0 - x0, x1: r.x1 - x0, y0: 4, y1: ph.max(5) - 1, ..r };
+            if tuplet_digit(&p, &p, pw, &q) == Some(3) {
+                return (Some(3), r);
+            }
         }
     }
     (None, full)
@@ -2740,6 +2748,253 @@ fn regrow(clean: &[u8], bin: &[u8], w: usize, c: &Comp, max: f32, blocked: &dyn 
     }
     r.area = seen.len();
     Some(r)
+}
+
+/// ¿Es un «3» al que una línea o una ligadura le tapa el pie? Lo que asoma es el gancho de arriba, el entrante, el brazo
+/// del centro y el trazo de la derecha, que baja hasta el borde. `rows` son las filas a la vista, sin las tapadas.
+fn three_top(rows: &[&[u8]], sp: f32) -> bool {
+    let ink = |r: &[u8]| (r.iter().position(|&p| p == 1), r.iter().rposition(|&p| p == 1));
+    let spans: Vec<(usize, usize)> = rows.iter().filter_map(|r| ink(r).0.zip(ink(r).1)).collect();
+    let n = spans.len();
+    if n < 8 || n != rows.len() {
+        return false;
+    }
+    let (x0, x1) = (spans.iter().map(|s| s.0).min().unwrap(), spans.iter().map(|s| s.1).max().unwrap());
+    let cw = x1 - x0 + 1;
+    if !(0.65..=1.4).contains(&(n as f32 / sp)) || !(0.4..=1.0).contains(&(cw as f32 / sp)) {
+        return false;
+    }
+    let left: Vec<usize> = spans.iter().map(|s| s.0 - x0).collect();
+    let need = (cw / 5).max(2);
+    // el brazo queda hacia la mitad de lo que se ve; por debajo sólo hay un trazo fino que se separa hacia la derecha
+    (n * 3 / 10..=n * 7 / 10).any(|arm| {
+        let deep = (1..arm).fold(0, |m, y| if left[y] > left[m] { y } else { m });
+        let hook = left[..=deep].iter().min().unwrap();
+        left[deep] >= left[arm] + need
+            && left[deep] >= hook + need
+            && spans[..arm].iter().any(|s| s.1 + 1 >= x1)
+            && arm + 5 <= n
+            && (arm + 2..n).all(|y| left[y] >= left[arm] + need && spans[y].1 - spans[y].0 < cw / 2 + 1)
+    })
+}
+
+/// Un «3» con el pie tapado por una línea del pentagrama o una ligadura (o borrado con ella): devuelve su caja visible.
+fn covered_three(clean: &[u8], bin: &[u8], w: usize, c: &Comp, sp: f32) -> Option<Comp> {
+    let h = bin.len() / w;
+    // la primera fila tapada de la parte de abajo cierra la cifra; el ancho se mide por encima
+    let from = c.y0 + (0.65 * sp) as usize;
+    let seen = |x: usize| (c.y0..from.min(c.y1)).any(|y| clean[y * w + x] == 1);
+    let (xa, xb) = ((c.x0..=c.x1).find(|&x| seen(x))?, (c.x0..=c.x1).rev().find(|&x| seen(x))?);
+    let covered = |y: usize| (xa.saturating_sub(1)..=(xb + 1).min(w - 1)).all(|x| bin[y * w + x] == 1);
+    let end = (from..=(c.y1 + 4).min(h - 1)).find(|&y| covered(y))?;
+    let y1 = c.y1.min(end - 1);
+    let rows: Vec<&[u8]> = (c.y0..=y1).filter(|&y| !covered(y)).map(|y| &clean[y * w + c.x0..=y * w + c.x1]).collect();
+    if !three_top(&rows, sp) {
+        return None;
+    }
+    let cols: Vec<usize> = (c.x0..=c.x1).filter(|&x| (c.y0..=y1).any(|y| !covered(y) && clean[y * w + x] == 1)).collect();
+    Some(Comp { x0: cols[0], x1: *cols.last().unwrap(), y1, ..*c })
+}
+
+/// Cifras «3» pegadas a una ligadura de expresión: en `clean` forman una sola mancha ancha. Se sigue el trazo de la
+/// ligadura a los dos lados de la cifra, se borra entre medias y se mira si lo que queda es un «3».
+fn threes_on_slurs(comps: &[Comp], clean: &[u8], w: usize, sp: f32) -> Vec<Comp> {
+    let mut out = Vec::new();
+    let thin = (0.4 * sp).round() as usize;
+    for c in comps {
+        let (cw, ch) = (c.x1 - c.x0 + 1, c.y1 - c.y0 + 1);
+        if (cw as f32) < 1.6 * sp || (ch as f32) < 0.8 * sp || ch as f32 > 8.0 * sp {
+            continue;
+        }
+        // sólo la tinta de esta mancha, con un margen
+        let (pw, ph, m) = (cw + 8, ch + 8, 4);
+        let mut img = vec![0u8; pw * ph];
+        let Some(seed) = (c.x0..=c.x1).find(|&x| clean[c.y0 * w + x] == 1) else { continue };
+        let mut stack = vec![(seed, c.y0)];
+        img[m * pw + seed - c.x0 + m] = 1;
+        while let Some((x, y)) = stack.pop() {
+            for ny in y.saturating_sub(1).max(c.y0)..=(y + 1).min(c.y1) {
+                for nx in x.saturating_sub(1).max(c.x0)..=(x + 1).min(c.x1) {
+                    let i = (ny - c.y0 + m) * pw + nx - c.x0 + m;
+                    if clean[ny * w + nx] == 1 && img[i] == 0 {
+                        img[i] = 1;
+                        stack.push((nx, ny));
+                    }
+                }
+            }
+        }
+        // tramos verticales de tinta de cada columna
+        let runs: Vec<Vec<(usize, usize)>> = (0..pw)
+            .map(|x| {
+                let mut v: Vec<(usize, usize)> = Vec::new();
+                for y in 0..ph {
+                    if img[y * pw + x] == 1 {
+                        match v.last_mut() {
+                            Some(r) if r.1 + 1 == y => r.1 = y,
+                            _ => v.push((y, y)),
+                        }
+                    }
+                }
+                v
+            })
+            .collect();
+        let slur = |x: usize| runs[x].len() == 1 && runs[x][0].1 - runs[x][0].0 < thin;
+        let mut x = m;
+        while x < pw - m {
+            if slur(x) {
+                x += 1;
+                continue;
+            }
+            // bulto entre dos tramos de ligadura
+            let a = x;
+            let mut b = x;
+            while x < pw - m && x <= b + 5 {
+                if !slur(x) {
+                    b = x;
+                }
+                x += 1;
+            }
+            x = b + 1;
+            let bw = (b - a + 1) as f32;
+            if a < m + 4 || b + 4 >= pw - m || bw < 0.3 * sp || bw > 1.3 * sp || !(1..=4).all(|k| slur(a - k) && slur(b + k)) {
+                continue;
+            }
+            // la cifra se apoya en una fila llena de lado a lado: sin esa fila queda suelta
+            {
+                let (qa, qb) = (a - 4, b + 4);
+                let full = |y: usize| (qa..=qb).all(|q| img[y * pw + q] == 1);
+                let mut p = vec![0u8; pw * ph];
+                let mut k = Comp { x0: pw, y0: ph, x1: 0, y1: 0, area: 0, ..*c };
+                let top = (0..ph).find(|&y| (a..=b).any(|q| img[y * pw + q] == 1)).unwrap_or(0);
+                let mut stack: Vec<(usize, usize)> = (a..=b).filter(|&q| img[top * pw + q] == 1).map(|q| (q, top)).collect();
+                while let Some((x, y)) = stack.pop() {
+                    if x < qa || x > qb || y >= ph || img[y * pw + x] == 0 || p[y * pw + x] == 1 || full(y) {
+                        continue;
+                    }
+                    p[y * pw + x] = 1;
+                    k = Comp { x0: k.x0.min(x), x1: k.x1.max(x), y0: k.y0.min(y), y1: k.y1.max(y), area: k.area + 1, ..k };
+                    for ny in y.saturating_sub(1)..=y + 1 {
+                        for nx in x - 1..=x + 1 {
+                            stack.push((nx, ny));
+                        }
+                    }
+                }
+                if k.area > 0 && ((k.y1 - k.y0 + 1) as f32) < 1.6 * sp && tuplet_digit(&p, &p, pw, &k) == Some(3) {
+                    out.push(Comp { x0: k.x0 + c.x0 - m, x1: k.x1 + c.x0 - m, y0: k.y0 + c.y0 - m, y1: k.y1 + c.y0 - m, ..k });
+                    continue;
+                }
+            }
+            let (l, r) = (runs[a - 3][0], runs[b + 3][0]);
+            for trim in [false, true] {
+                let mut p = img.clone();
+                let mut keep = Comp { x0: pw, y0: ph, x1: 0, y1: 0, area: 0, ..*c };
+                let mut band_bottom = 0;
+                for q in a - 2..=b + 2 {
+                    let t = (q + 3 - a) as f32 / (b + 6 - a) as f32;
+                    let lerp = |u: usize, v: usize| (u as f32 + (v as f32 - u as f32) * t).round() as usize;
+                    let (y0, y1) = (lerp(l.0, r.0), lerp(l.1, r.1));
+                    band_bottom = band_bottom.max(y1);
+                    for &(ra, rb) in &runs[q] {
+                        if rb + 1 < y0 || ra > y1 + 1 {
+                            continue;
+                        }
+                        if rb - ra <= y1 - y0 + 2 {
+                            (ra..=rb).for_each(|y| p[y * pw + q] = 0);
+                        } else if trim {
+                            (ra.max(y0.saturating_sub(1))..=rb).for_each(|y| p[y * pw + q] = 0);
+                        }
+                    }
+                    for y in 0..ph {
+                        if p[y * pw + q] == 1 {
+                            keep.x0 = keep.x0.min(q);
+                            keep.x1 = keep.x1.max(q);
+                            keep.y0 = keep.y0.min(y);
+                            keep.y1 = keep.y1.max(y);
+                            keep.area += 1;
+                        }
+                    }
+                }
+                if keep.area == 0 {
+                    continue;
+                }
+                // fuera del bulto no queda nada: la ligadura no debe parecer una línea que atraviesa la cifra
+                for y in 0..ph {
+                    for q in (0..a - 2).chain(b + 3..pw) {
+                        p[y * pw + q] = 0;
+                    }
+                }
+                let h = (keep.y1 - keep.y0 + 1) as f32;
+                let three = if trim {
+                    keep.y1 + 3 >= l.0.min(r.0) && keep.y1 <= band_bottom && three_top(&(keep.y0..=keep.y1).map(|y| &p[y * pw + keep.x0..=y * pw + keep.x1]).collect::<Vec<_>>(), sp)
+                } else {
+                    (0.7..=1.6).contains(&(h / sp)) && tuplet_digit(&p, &p, pw, &keep) == Some(3)
+                };
+                if three {
+                    out.push(Comp { x0: keep.x0 + c.x0 - m, x1: keep.x1 + c.x0 - m, y0: keep.y0 + c.y0 - m, y1: keep.y1 + c.y0 - m, ..keep });
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Duración escrita, en negras, sin contar grupos especiales.
+fn note_value(n: &Note) -> f32 {
+    let base = if n.hollow { if n.stem { 2.0 } else { 4.0 } } else { 0.5f32.powi(n.beams as i32) };
+    base * [1.0, 1.5, 1.75][(n.dots as usize).min(2)]
+}
+
+fn rest_value(r: &Rest) -> f32 {
+    let base = match r.kind.as_str() {
+        "whole" => 4.0,
+        "half" => 2.0,
+        "eighth" => 0.5,
+        "sixteenth" => 0.25,
+        _ => 1.0,
+    };
+    base * [1.0, 1.5, 1.75][(r.dots as usize).min(2)]
+}
+
+/// Corchete de una cifra de grupo: raya horizontal que sale a los dos lados de la cifra, a media altura.
+/// Devuelve dónde empieza, dónde acaba y si los ganchos miran hacia abajo (las notas están de ese lado).
+fn tuplet_bracket(bin: &[u8], w: usize, c: &Comp, sp: f32) -> Option<(f32, f32, bool)> {
+    let h = bin.len() / w;
+    let ink = |x: i32, y: i32| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && bin[y as usize * w + x as usize] == 1;
+    let (cy, ch) = ((c.y0 + c.y1) as i32 / 2, (c.y1 - c.y0 + 1) as i32);
+    let side = |dir: i32| -> Option<(i32, bool)> {
+        let from = if dir < 0 { c.x0 as i32 - 1 } else { c.x1 as i32 + 1 };
+        for y0 in cy - ch / 3..=cy + ch / 3 {
+            let Some(start) = (1..=(1.2 * sp) as i32).map(|k| from + dir * k).find(|&x| ink(x, y0)) else { continue };
+            // se sigue la raya (puede ir inclinada) mientras sea fina; acaba en el gancho
+            let (mut x, mut y) = (start, y0);
+            let mut end = None;
+            loop {
+                let (mut a, mut b) = (y, y);
+                while ink(x, a - 1) && y - a <= sp as i32 { a -= 1 }
+                while ink(x, b + 1) && b - y <= sp as i32 { b += 1 }
+                if (b - a + 1) as f32 > 0.4 * sp {
+                    // el gancho sale hacia un solo lado, es corto y detrás no sigue la raya (una línea o una barra sí)
+                    let one_way = (y - a).min(b - y) as f32 <= 0.3 * sp && (b - a) as f32 <= 1.5 * sp;
+                    let stops = (4..=(0.5 * sp) as i32).all(|k| !ink(x + dir * k, y));
+                    end = Some((x, b - y > y - a)).filter(|_| one_way && stops);
+                    break;
+                }
+                match [y, y - 1, y + 1].into_iter().find(|&q| ink(x + dir, q)) {
+                    Some(q) => { x += dir; y = q }
+                    None => break,
+                }
+            }
+            if let Some(e) = end {
+                if (e.0 - start).abs() as f32 >= 0.4 * sp {
+                    return Some(e);
+                }
+            }
+        }
+        None
+    };
+    let (l, r) = (side(-1)?, side(1)?);
+    (l.1 == r.1).then_some((l.0 as f32, r.0 as f32, l.1))
 }
 
 /// Cifras «3» sobre o bajo un grupo: las tres notas (o silencios) más cercanas a su centro pasan a ser un tresillo.
@@ -2800,40 +3055,41 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             })
             .or_insert(Comp { x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1, area: c.area, sx: 0.0, sy: 0.0, wide_scan: false });
     }
-    let mut cands: Vec<Comp> = merged.into_values().collect();
+    let mut cands: Vec<(Comp, Option<u8>)> = merged
+        .into_values()
+        .map(|c0| {
+            let (digit, c) = read_tuplet_digit(clean, bin, w, &c0, 1.6 * sp0);
+            match covered_three(clean, bin, w, &c0, sp0) {
+                Some(r) if digit.is_none() => (r, Some(3)),
+                _ => (c, digit),
+            }
+        })
+        .collect();
+    cands.extend(threes_on_slurs(comps_all, clean, w, sp0).into_iter().map(|c| (c, Some(3))));
     // orden fijo (el del HashMap cambia en cada ejecución): si dos cifras se disputan una nota gana la última, y se
     // dejan para el final los «3», mucho más frecuentes que los demás grupos
-    cands.sort_by_cached_key(|c| {
-        (read_tuplet_digit(clean, bin, w, c, 1.6 * sp0).0 == Some(3), c.x0, c.y0)
-    });
+    cands.sort_by_key(|(c, digit)| (*digit == Some(3), c.x0, c.y0));
     let comps: &[Comp] = comps_all;
-    for c0 in cands.iter() {
-        let (digit, c) = read_tuplet_digit(clean, bin, w, c0, 1.6 * sp0);
-        let c = &c;
+    for (c, digit) in cands.iter() {
         let cw = (c.x1 - c.x0 + 1) as f32;
         let ch = (c.y1 - c.y0 + 1) as f32;
         let cx = (c.x0 + c.x1) as f32 / 2.0;
         let cy = (c.y0 + c.y1) as f32 / 2.0;
-        let Some(si) = (0..staves.len())
+        let bracket = tuplet_bracket(bin, w, c, sp0);
+        // pentagramas a los que puede pertenecer: el del lado de los ganchos del corchete y, si no, el más cercano
+        let mut near: Vec<(bool, f32, usize)> = (0..staves.len())
             .filter(|&i| {
                 let s = &staves[i];
                 cx >= s.x0 && cx <= s.x1 && (cy > s.top - 6.0 * s.sp && cy < s.bottom + 6.0 * s.sp)
             })
-            .min_by(|&a, &b| {
-                let da = (cy - staves[a].top).abs().min((cy - staves[a].bottom).abs());
-                let db = (cy - staves[b].top).abs().min((cy - staves[b].bottom).abs());
-                da.partial_cmp(&db).unwrap()
+            .map(|i| {
+                let (dt, db) = ((cy - staves[i].top).abs(), (cy - staves[i].bottom).abs());
+                (bracket.is_some_and(|b| if b.2 { cy > staves[i].bottom } else { cy < staves[i].top }), dt.min(db), i)
             })
-        else {
-            continue;
-        };
+            .collect();
+        near.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap());
+        let Some(&(_, _, si)) = near.first() else { continue };
         let sp = staves[si].sp;
-        // cifras de la cabecera (clave de octava «8», compás) no son grupos especiales
-        if let Some(he) = header_end(clean, w, h_of(clean, w), &staves[si], &[], 0) {
-            if cx < he as f32 + 0.5 * sp {
-                continue;
-            }
-        }
         // una cabeza de nota hueca (blanca/redonda) no es una cifra
         if notes.iter().any(|n| (n.x - cx).abs() < 0.9 * sp && (n.y - cy).abs() < 0.9 * sp) {
             continue;
@@ -2842,15 +3098,17 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         if notes.iter().any(|n| n.staff == si && (n.x - cx).abs() < 0.85 * sp + cw / 2.0 && (n.y - cy).abs() < 0.7 * sp + ch / 2.0) {
             continue;
         }
+        // cifras de la cabecera (clave de octava «8», compás): no hay ninguna nota antes
         let first_x = notes.iter().filter(|n| n.staff == si).map(|n| n.x).fold(f32::MAX, f32::min);
         if cx < first_x - 0.2 * sp {
             continue;
         }
-        // dos cifras apiladas (6 sobre 8): indicación de compás
-        if cands.iter().any(|o| {
+        // dos cifras apiladas (6 sobre 8): indicación de compás; fuera del pentagrama puede ser un «3» con un acorde debajo
+        let stack = if cy > staves[si].top && cy < staves[si].bottom { 1.5 } else { 0.5 };
+        if cands.iter().any(|(o, _)| {
             let ocx = (o.x0 + o.x1) as f32 / 2.0;
             let (oy0, oy1) = (o.y0 as f32, o.y1 as f32);
-            (ocx - cx).abs() < 0.7 * sp && ((oy0 > c.y1 as f32 && oy0 - (c.y1 as f32) < 1.5 * sp) || (c.y0 as f32 > oy1 && (c.y0 as f32) - oy1 < 1.5 * sp)) && (o.y1 - o.y0 + 1) as f32 <= 1.6 * sp
+            (ocx - cx).abs() < 0.7 * sp && ((oy0 > c.y1 as f32 && oy0 - (c.y1 as f32) < stack * sp) || (c.y0 as f32 > oy1 && (c.y0 as f32) - oy1 < stack * sp)) && (o.y1 - o.y0 + 1) as f32 <= 1.6 * sp
         }) {
             continue;
         }
@@ -2876,10 +3134,10 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
                 && o.y0 as f32 <= c.y1 as f32 - 0.3 * ch
                 && ((o.x1 as f32 >= c.x0 as f32 - 0.5 * sp && o.x1 < c.x0) || (o.x0 as f32 <= c.x1 as f32 + 0.5 * sp && o.x0 > c.x1))
         });
-        if neighbour_text {
+        if neighbour_text && bracket.is_none() {
             continue;
         }
-        let Some(n) = digit else { continue };
+        let Some(n) = *digit else { continue };
         let n = n as usize;
         // elementos del pentagrama ordenados por x (acordes agrupados)
         let mut items: Vec<(f32, Vec<usize>, Vec<usize>)> = Vec::new();
@@ -2919,10 +3177,39 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
                 best = (d, k, score);
             }
         }
-        if best.0 > 1.3 * sp {
+        // ¿suman las figuras tres iguales (negra y corchea; corchea con puntillo, semicorchea y corchea)?
+        let adds_three = |r: std::ops::Range<usize>| {
+            let sum: f32 = items[r]
+                .iter()
+                .map(|it| match (it.1.first(), it.2.first()) {
+                    (Some(&i), _) => note_value(&notes[i]),
+                    (_, Some(&i)) => rest_value(&rests[i]),
+                    _ => 0.0,
+                })
+                .sum();
+            let unit = (sum / 3.0).log2();
+            (unit - unit.round()).abs() < 1e-3
+        };
+        let mut span = best.1..best.1 + n;
+        // con corchete, el grupo es lo que abarca, aunque la cifra no quede centrada (corchea con puntillo, semicorchea y
+        // corchea) o no sean tantas figuras como dice la cifra (blanca y negra)
+        let mut found = best.0 <= 1.3 * sp;
+        if let Some((bl, br, _)) = bracket {
+            let inside: Vec<usize> = (0..items.len()).filter(|&k| items[k].0 > bl - 0.5 * sp && items[k].0 < br + 0.7 * sp).collect();
+            // con otro número de figuras, tienen que sumar tres iguales
+            if inside.len() == n || n == 3 && inside.len() == 2 && adds_three(inside[0]..inside[0] + 2) {
+                (span, found) = (inside[0]..inside[0] + inside.len(), true);
+            }
+        }
+        if !found {
             continue;
         }
-        for it in &items[best.1..best.1 + n] {
+        // un «3» suelto, lejos del pentagrama y sobre figuras que no suman un tresillo es un número (de movimiento, de compás)
+        let away = (staves[si].top - cy).max(cy - staves[si].bottom);
+        if n == 3 && bracket.is_none() && away > 3.0 * sp && !adds_three(span.clone()) {
+            continue;
+        }
+        for it in &items[span] {
             for &i in &it.1 {
                 notes[i].tuplet = n as u8;
             }

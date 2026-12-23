@@ -19,7 +19,7 @@ lleve un aviso de derechos o de permiso.
 Uso:
   apt install abcm2ps ghostscript; cd coretest && cargo build --release && cd ..
   python3 bench_abc.py {gaita|folk|tuneworks|clc|gaita_libre|privada} [carpeta_trabajo]
-  V=1 enseña los errores de cada melodía.
+  V=1 enseña los errores de cada melodía. tresillo_* cuenta las notas de grupos especiales (tresillos y demás) perdidas y falsas.
 """
 import collections, difflib, glob, json, multiprocessing, os, re, subprocess, sys
 from fractions import Fraction as F
@@ -47,7 +47,7 @@ def limpiar(txt):
     return '\n'.join(ls) + '\n'
 
 def solucion(abc):
-    """[(paso desde Mi4, duración en negras)] de una melodía de una voz, o None si tiene algo que aquí no se mide
+    """[(paso desde Mi4, duración en negras, en un grupo especial)] de una melodía de una voz, o None si tiene algo que aquí no se mide
     (acordes, varias voces, otra clave, figuras que no caben en una nota)."""
     L = M = None; cuerpo = []; k = False
     for l in abc.split('\n'):
@@ -93,7 +93,7 @@ def solucion(abc):
             a, roto = (larga, corta) if m.group(12)[0] == '>' else (corta, larga)
             out[-1][1] *= a
     if any(p is not None and d not in FIGURAS for p, d, _ in out): return None
-    return [(p, float(d * f)) for p, d, f in out if p is not None]
+    return [(p, float(d * f), f != 1) for p, d, f in out if p is not None]
 
 def ndur(n):
     b = (8 if n['stem'] else 16) if n['hollow'] else [4, 2, 1, 0.5][min(max(n['beams'], 0), 3)]
@@ -118,12 +118,13 @@ def medir(tarea):
     png = grabar(abc, base)
     if not png: return nombre, None
     a = json.loads(subprocess.run([BIN, png], capture_output=True, text=True).stdout)
-    det = [(n['step'], ndur(n)) for n in sorted(a['notes'], key=lambda n: (n['staff'], n['x']))]
+    det = [(n['step'], ndur(n), n['tuplet'] > 0) for n in sorted(a['notes'], key=lambda n: (n['staff'], n['x']))]
     c = collections.Counter(obras=1, gt=len(g), det=len(det)); conf = collections.Counter()
     sm = difflib.SequenceMatcher(None, [x[0] for x in det], [x[0] for x in g], autojunk=False)
     for b in sm.get_matching_blocks():
         for j in range(b.size):
-            v, d = g[b.b + j][1], det[b.a + j][1]; c['altura'] += 1
+            (_, v, tv), (_, d, td) = g[b.b + j], det[b.a + j]; c['altura'] += 1
+            c['tresillo'] += tv; c['tresillo_perdido'] += tv and not td; c['tresillo_falso'] += td and not tv
             if abs(v - d) < 1e-3: c['dur'] += 1
             else: conf[(round(v, 3), round(d, 3))] += 1
     c['perdidas'] = c['gt'] - c['altura']; c['sobrantes'] = c['det'] - c['altura']
