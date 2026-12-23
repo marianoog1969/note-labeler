@@ -197,7 +197,8 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
                 .map(|(b, _)| *b)
                 .collect();
             if !small.is_empty() {
-                let keep: Vec<bool> = rhy_src.iter().map(|r| !small.iter().any(|b| b.0 == r.0 && b.2 == r.1)).collect();
+                // (se mira también la altura: el trozo de barra puede ocupar justo las mismas columnas que la cabeza de su plica)
+                let keep: Vec<bool> = rhy_src.iter().map(|r| !small.iter().any(|b| b.0 == r.0 && b.2 == r.1 && r.2 >= b.1 as f32 && r.2 <= b.3 as f32)).collect();
                 let mut k = keep.iter();
                 notes.retain(|_| *k.next().unwrap());
                 let mut k = keep.iter();
@@ -356,16 +357,25 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     // Trozo de barra de semicorchea y barra principal casi pegados (abcm2ps: «B1/2 e3/2», «e3/4 B/4»): la apertura los
     // funde en un bulto del tamaño de una cabeza, colgado de la punta de la plica de la nota de verdad.
     {
+        // notas tan juntas que las cabezas se tocan: la cabeza vecina no es una barra
+        let packed = |g: usize| {
+            let (b, sp) = (rhy_src[g], staves[notes[g].staff].sp);
+            rhy_src.iter().any(|o| {
+                let gap = (o.0 as f32 - b.1 as f32).max(b.0 as f32 - o.1 as f32);
+                o.0 != b.0 && gap < 0.6 * sp && (o.2 - b.2).abs() <= 1.3 * sp
+            })
+        };
+        // (una cabeza de adorno pegada a la barra que tiene debajo forma otro bulto: la barra le sale por los dos lados)
         let ghost: Vec<bool> = (0..notes.len())
             .map(|g| {
                 !notes[g].hollow
-                    && notes[g].dir != 0
-                    && (0..notes.len()).any(|r| {
+                    && (!packed(g) && raw_beam_sides(&bin_line, w, h, rhy_src[g], staves[notes[g].staff].sp, 0) == (true, true)
+                        || notes[g].dir != 0 && (0..notes.len()).any(|r| {
                         notes[r].staff == notes[g].staff
                             && !notes[r].hollow
                             && notes[r].beams >= 1
-                            && beam_blob(&bin_line, &clean0, w, h, rhy_src[r], rhy_src[g], &rhy_src, notes[r].dir, staves[notes[g].staff].sp)
-                    })
+                            && beam_blob(&bin_line, &clean0, w, h, rhy_src[r], rhy_src[g], &rhy_src, notes[r].dir, staves[notes[g].staff].sp, packed(g))
+                    }))
             })
             .collect();
         let mut k = 0;
@@ -2125,7 +2135,8 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
 /// ¿Es `blob` un trozo de barra y no una cabeza? `head` y `blob` son (x0, x1, y central, hueca) y `dir` la plica de `head`.
 /// Lo es si una misma plica sale de `head`, llega a `blob` y acaba ahí (la de un acorde sigue más allá de la última
 /// cabeza), y de `blob` sale una barra hacia un lado que `head` no tiene o la plica de otra de las cabezas `heads`.
-fn beam_blob(bin: &[u8], clean: &[u8], w: usize, h: usize, head: (usize, usize, f32, bool), blob: (usize, usize, f32, bool), heads: &[(usize, usize, f32, bool)], dir: i8, sp: f32) -> bool {
+/// `packed`: `blob` tiene otra cabeza pegada al lado.
+fn beam_blob(bin: &[u8], clean: &[u8], w: usize, h: usize, head: (usize, usize, f32, bool), blob: (usize, usize, f32, bool), heads: &[(usize, usize, f32, bool)], dir: i8, sp: f32, packed: bool) -> bool {
     let len = (blob.2 - head.2) * -(dir as f32);
     if dir == 0 || len < 1.8 * sp || len > 6.0 * sp {
         return false;
@@ -2151,6 +2162,12 @@ fn beam_blob(bin: &[u8], clean: &[u8], w: usize, h: usize, head: (usize, usize, 
         return false;
     };
     if beyond(c, blob.2 as usize, dir < 0) <= 1.2 * sp && beam_beside(clean, w, h, blob, sp) && !beam_beside(clean, w, h, head, sp) {
+        return true;
+    }
+    // la barra puede ir casi toda por encima de una línea del pentagrama, que al borrarse se la lleva: se mira sin borrarla
+    let (l, r) = raw_beam_sides(bin, w, h, blob, sp, dir);
+    let (hl, hr) = raw_beam_sides(bin, w, h, head, sp, 0);
+    if !packed && (l || r) && !hl && !hr {
         return true;
     }
     // dos notas muy juntas: el bulto ocupa toda la barra y de su otro extremo sale, hacia el mismo lado, la plica de la
@@ -2184,6 +2201,38 @@ fn beam_beside(clean: &[u8], w: usize, h: usize, b: (usize, usize, f32, bool), s
         })
     };
     side(true) || side(false)
+}
+
+/// Como `beam_beside`, pero en la imagen con las líneas del pentagrama, que solas no llegan al grosor de una barra. La barra
+/// puede ser corta si acaba en la plica de la nota vecina, que con `dir` ha de ir hacia el mismo lado que la de una cabeza
+/// con esa plica (la de un adorno pegado va al revés). Devuelve (izquierda, derecha).
+fn raw_beam_sides(bin: &[u8], w: usize, h: usize, b: (usize, usize, f32, bool), sp: f32, dir: i8) -> (bool, bool) {
+    let (ya, yb) = ((b.2 - 1.1 * sp).max(0.0) as usize, ((b.2 + 1.1 * sp) as usize).min(h - 1));
+    let side = |right: bool| -> bool {
+        for k in 2..=(1.2 * sp).round() as usize {
+            let x = if right { b.1 + k } else { b.0.wrapping_sub(k) };
+            if x >= w {
+                return false;
+            }
+            let (mut run, mut longest) = (0usize, 0usize);
+            for y in ya..=yb {
+                run = if bin[y * w + x] == 1 { run + 1 } else { 0 };
+                longest = longest.max(run);
+            }
+            if longest as f32 >= 1.0 * sp && k as f32 >= 0.4 * sp {
+                let line = |side: f32| {
+                    let at = |d: f32| (b.2 + side * d * sp).clamp(0.0, (h - 1) as f32) as usize;
+                    (at(0.9).min(at(1.5))..=at(0.9).max(at(1.5))).all(|y| bin[y * w + x] == 1)
+                };
+                return dir == 0 || line(dir as f32) || !line(-dir as f32);
+            }
+            if (longest as f32) < 0.42 * sp {
+                return false;
+            }
+        }
+        true
+    };
+    (side(false), side(true))
 }
 
 /// Puntillos (0, 1 o 2) a la derecha de una cabeza o de un silencio que acaba en `x1`. No valen los que están tras una
