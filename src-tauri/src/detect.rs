@@ -2036,6 +2036,33 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                 }
                 false
             };
+            // A la izquierda de la plica sólo hay barras, y una barra llega a ella recta y con su grosor. El trocito de la nota
+            // vecina se queda corto, un sostenido está suelto y la ligadura de un adorno llega afinándose.
+            let reaches = |y0: usize, y1: usize| -> bool {
+                let thick = ((0.2 * sp).round() as usize).max(2);
+                let (mut a, mut b) = (y0, y1);
+                for cx in x + 1..col.saturating_sub(1) {
+                    let ink = |y: usize| dark[y * w + cx] == 1;
+                    // racha más larga de esta columna que toca la de la anterior
+                    let mut next: Option<(usize, usize)> = None;
+                    let mut y = a.saturating_sub(1);
+                    while y <= (b + 1).min(h - 1) {
+                        if ink(y) {
+                            let (mut p, mut q) = (y, y);
+                            while p > 0 && ink(p - 1) { p -= 1; }
+                            while q + 1 < h && ink(q + 1) { q += 1; }
+                            if next.map_or(true, |(u, v)| q - p > v - u) { next = Some((p, q)); }
+                            y = q;
+                        }
+                        y += 1;
+                    }
+                    match next {
+                        Some((p, q)) if q + 1 - p >= thick => (a, b) = (p, q),
+                        _ => return false,
+                    }
+                }
+                true
+            };
             // quita de los extremos de una racha (inicio, largo) los trozos de grosor menor que una barra, sueltos por 1 px
             let trim_line = |rs: usize, len: usize| -> (usize, usize) {
                 let ink = |y: usize| dark[y * w + x] == 1;
@@ -2068,11 +2095,20 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                     if gap > 1 || y > wb {
                         // una línea del pentagrama a 1 px de la barra se une a la racha: su grosor no cuenta
                         let (rs, bar) = trim_line(rs, len);
-                        if bar >= min_t.max(2) && attached(rs, rs + bar - 1) {
+                        if bar >= min_t.max(2) && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
                             // dos barras casi pegadas se funden en una sola racha gruesa (abcm2ps: dos barras gruesas
                             // con 1 px de hueco miden ~1,5 espacios; tres barras miden 2 o más)
-                            runs += if len + 1 >= wb - wa { 0 } else if bar as f32 >= 1.65 * sp { 3 } else if bar as f32 >= 0.9 * sp { 2 } else { 1 };
+                            // si llena la ventana es una plica vecina o una cabeza, salvo que sean tres barras: acaba poco después
+                            // y empieza en la punta de la plica
+                            let three_beams = || {
+                                let (mut p, mut q) = (rs, rs + bar - 1);
+                                while p > 0 && dark[(p - 1) * w + x] == 1 { p -= 1; }
+                                while q + 1 < h && dark[(q + 1) * w + x] == 1 { q += 1; }
+                                let off = if up { p.abs_diff(s) } else { q.abs_diff(e) };
+                                bar as f32 >= 1.65 * sp && (q + 1 - p) as f32 <= 2.6 * sp && off as f32 <= 0.4 * sp
+                            };
+                            runs += if len + 1 >= wb - wa && !three_beams() { 0 } else if bar as f32 >= 1.65 * sp { 3 } else if bar as f32 >= 0.9 * sp { 2 } else { 1 };
                         }
                         len = 0;
                         gap = 0;

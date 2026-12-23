@@ -7,6 +7,9 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: silencios que no se leían: el de negra de abcm2ps cuando su trazo sale casi recto, y los de corchea y semicorchea pegados al corchete de la nota anterior o a la cabeza de la siguiente.
 - Detector: ya no se leen como silencio los becuadros y bemoles de un cambio de armadura, el «3» de un tresillo apoyado en una línea del pentagrama ni las cifras de un cambio de compás. Ese «3» además dejaba fuera del tresillo a una de sus notas.
 - `bench_abc.py` mide ahora los silencios. En sus 1.044 melodías, perdidos: 56 → 8 de 417; falsos: 27 → 1; con otra figura: 8 → 3. Mutopia: 81,1 % → 82,2 % de compases que cuadran.
+- Detector (sobre todo gaita y abcm2ps): barras contadas de más. A la izquierda de la plica contaba como barra el trocito de la nota vecina en las parejas de strathspey (semicorchea y corchea con puntillo), el sostenido o becuadro de la propia nota y la ligadura de un adorno. Ahora la barra tiene que llegar recta y con su grosor hasta la plica.
+- Detector (abcm2ps): tres barras juntas que llenaban la plica se leían como una negra en vez de una fusa.
+- Notas con la duración mal en las 1.044 melodías de `bench_abc.py`: 178 → 143. Compases que cuadran: `real_abc` 82,4 % → 84,6 %, `real_ly` 86,9 % → 87,7 %, `bww` 78,8 % → 79,6 %. Ningún banco baja.
 
 ## 2.6.0
 - Detector: la figura de la indicación de tempo («♩ = 85», «♩. = 100») se leía como una nota muy aguda y descuadraba el primer compás. Ahora una cabeza fuera del pentagrama junto a un signo «=» a su misma altura no cuenta como nota.
