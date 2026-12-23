@@ -378,12 +378,14 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
                     }))
             })
             .collect();
-        let mut k = 0;
-        notes.retain(|_| {
-            k += 1;
-            !ghost[k - 1]
-        });
+        let mut k = ghost.iter();
+        notes.retain(|_| !*k.next().unwrap());
+        let mut k = ghost.iter();
+        note_boxes.retain(|_| !*k.next().unwrap());
+        let mut k = ghost.iter();
+        rhy_src.retain(|_| !*k.next().unwrap());
     }
+    share_chord_rhythm(&bin_line, &clean0, w, h, &staves, &rhy_src, &note_boxes, &mut notes);
 
     notes.sort_by(|a, b| {
         a.staff
@@ -435,6 +437,94 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     mark_joined(&bin_line, w, h, &mut staves);
     assign_lanes(&staves, &mut notes, &mut rests);
     Analysis { width: w as u32, height: h as u32, staves, notes, rests }
+}
+
+/// Las notas de un acorde comparten plica y, por tanto, barras: se cuentan una vez, desde la cabeza más cercana a la punta.
+/// Cada cabeza por su cuenta se equivoca de sentido cuando el acorde es ancho: la de abajo de una octava con la plica hacia
+/// abajo ve más plica por encima, y toma la cabeza de arriba por una barra.
+fn share_chord_rhythm(
+    bin: &[u8],
+    dark: &[u8],
+    w: usize,
+    h: usize,
+    staves: &[Staff],
+    src: &[(usize, usize, f32, bool)],
+    note_boxes: &[(usize, f32)],
+    notes: &mut [Note],
+) {
+    // plica (columna, inicio, fin) de cada cabeza maciza
+    let stems: Vec<Option<(usize, usize, usize)>> = (0..notes.len())
+        .map(|i| if src[i].3 { None } else { stem_run(bin, w, h, src[i].0, src[i].1, note_boxes[i].1, staves[notes[i].staff].sp) })
+        .collect();
+    let mut done = vec![false; notes.len()];
+    for i in 0..notes.len() {
+        let Some((col, s, e)) = stems[i] else { continue };
+        if done[i] {
+            continue;
+        }
+        let sp = staves[notes[i].staff].sp;
+        let tol = (0.7 * sp) as usize;
+        let group: Vec<usize> = (0..notes.len())
+            .filter(|&j| {
+                // una encima de otra: la nota de al lado también puede rozar esta plica
+                let column = src[j].0.abs_diff(src[i].0) as f32 <= 0.35 * sp;
+                column && notes[j].staff == notes[i].staff && stems[j].map_or(false, |t| t.0.abs_diff(col) <= 3 && t.1.abs_diff(s) <= tol && t.2.abs_diff(e) <= tol)
+            })
+            .collect();
+        for &j in &group {
+            done[j] = true;
+        }
+        let y = |j: usize| note_boxes[j].1;
+        let top = group.iter().copied().min_by(|&a, &b| y(a).total_cmp(&y(b))).unwrap();
+        let low = group.iter().copied().max_by(|&a, &b| y(a).total_cmp(&y(b))).unwrap();
+        if y(low) - y(top) < 0.7 * sp {
+            continue;
+        }
+        // lo que sobresale la plica por cada lado: si sobresale por los dos son dos voces
+        let (over, under) = (y(top) - s as f32, e as f32 - y(low));
+        if over.max(under) < 1.8 * sp || over.min(under) > 0.8 * sp {
+            continue;
+        }
+        let (tip, dir) = if over > under { (top, 1) } else { (low, -1) };
+        let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir);
+        if stem {
+            for j in group {
+                notes[j].stem = true;
+                notes[j].dir = dir;
+                notes[j].beams = beams;
+            }
+        }
+    }
+}
+
+/// Racha vertical más larga (columna, inicio, fin) que toca un lado de la cabeza a la altura `cy`.
+fn stem_run(bin: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32) -> Option<(usize, usize, usize)> {
+    let mut best: Option<(usize, usize, usize)> = None;
+    for x in (x0.saturating_sub(1)..x0 + 3).chain(x1.saturating_sub(3)..x1 + 3).filter(|&x| x < w) {
+        let ink = |y: usize| bin[y * w + x] == 1;
+        // la plica toca la cabeza un poco por encima (a la derecha) o por debajo (a la izquierda) de su centro
+        let near = 0.5 * sp;
+        let (mut y0, y1) = ((cy - near).max(0.0) as usize, ((cy + near) as usize).min(h - 1));
+        // (en la misma columna puede haber antes una línea del pentagrama suelta)
+        while y0 <= y1 {
+            if !ink(y0) {
+                y0 += 1;
+                continue;
+            }
+            let (mut s, mut e) = (y0, y0);
+            while let Some(y) = (1..=3).map(|d| s.wrapping_sub(d)).find(|&y| y < h && ink(y)) {
+                s = y;
+            }
+            while let Some(y) = (1..=3).map(|d| e + d).find(|&y| y < h && ink(y)) {
+                e = y;
+            }
+            if (e + 1 - s) as f32 >= 2.4 * sp && best.map_or(true, |(_, a, b)| e - s > b - a) {
+                best = Some((x, s, e));
+            }
+            y0 = e + 1;
+        }
+    }
+    best
 }
 
 /// Marca los pentagramas unidos al siguiente por una barra vertical continua que cruza el hueco entre ambos.
@@ -1938,6 +2028,7 @@ fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f32)]
 /// Busca la plica de una cabeza (columnas de sus bordes) y cuenta las barras o corchetes de su extremo.
 /// Devuelve (tiene plica, nº de barras).
 /// `want`: 0 = la plica que haya; 1 / -1 = sólo una plica hacia arriba / abajo.
+/// 2 / -2 = la plica va hacia arriba / abajo aunque por el otro lado sea más larga (cruza las demás cabezas del acorde).
 fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32, want: i8) -> (bool, u8, i8) {
     let need = (2.4 * sp) as usize;
     let reach = (8.0 * sp) as isize;
@@ -1965,14 +2056,14 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                 gap += 1;
                 if gap > 2 || y > yb {
                     let run = e + 1 - s;
-                    let up_dir = if (cy - s as f32) > (e as f32 - cy) { 1 } else { -1 };
+                    let up_dir = if want.abs() == 2 { want } else if (cy - s as f32) > (e as f32 - cy) { 1 } else { -1 };
                     if run >= need && (s as f32) <= cy + 0.75 * sp && (e as f32) >= cy - 0.75 * sp && (want == 0 || want == up_dir) {
                         if best.map_or(true, |(_, bs, be)| run > be + 1 - bs) {
                             best = Some((x, s, e));
                         }
                         // plica «propia»: hacia arriba por la derecha o hacia abajo por la izquierda. A dos voces, la
                         // plica de la nota vecina (una segunda más allá) puede rozar el borde equivocado y ser más larga.
-                        let up_run = (cy - s as f32) > (e as f32 - cy);
+                        let up_run = up_dir > 0;
                         if (x > x0 + 2) == up_run && proper.map_or(true, |(_, bs, be)| run > be + 1 - bs) {
                             proper = Some((x, s, e));
                         }
@@ -1984,7 +2075,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         }
     }
     let Some((col, s, e)) = proper.or(best) else { return (false, 0, 0) };
-    let up = (cy - s as f32) > (e as f32 - cy);
+    let up = if want.abs() == 2 { want > 0 } else { (cy - s as f32) > (e as f32 - cy) };
     let win = (1.6 * sp) as usize;
     // Ventana de búsqueda desde la punta de la plica. Los corchetes sueltos de una semicorchea con plica corta
     // (gaita, LilyPond) y la 2.ª/3.ª barra de un grupo pueden quedar a más de 1,6 espacios de la punta: se mira
