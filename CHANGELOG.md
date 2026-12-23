@@ -3,6 +3,12 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Detector: la figura de la indicación de tempo («♩ = 85», «♩. = 100») se leía como una nota muy aguda y descuadraba el primer compás. Ahora una cabeza fuera del pentagrama junto a un signo «=» a su misma altura no cuenta como nota.
+- Detector (LilyPond, gaita y bombarda): en los compases 6/8, 12/8, 10/8, 15/8... el hueco del «8» (y a veces el del «2») se leía como una blanca. Las cifras no se reconocían como indicación de compás porque el «6» y el «8» se tocan, o porque las de arriba son dos y ocupan más ancho.
+- Con los dos cambios desaparecen 96 notas falsas y no se pierde ninguna de verdad. Compases que cuadran: `bombarda` 88,7 % → 91,7 %, `privada` 92,7 % → 93,0 %. El resto de bancos no cambia.
+- Bancos nuevos: `bench_tempo.py` (sintético, tempos y cambios de compás; con LilyPond, 70 notas falsas → 0) y las melodías de prueba de andyrblank/bww-render (MIT) en `bench_gaita.py bww`.
+
 ## 2.5.0
 - Detector (gaita y abcm2ps): el trozo de barra de semicorchea pegado a la barra principal («B1/2 e3/2», «e3/4 B/4»), o una barra pegada a una línea del pentagrama, se leía como una nota de más en la punta de la plica. Ahora se descarta el bulto si de él sale una barra, o la plica de la nota vecina, y la plica acaba ahí. Son 255 notas falsas menos entre todos los bancos.
 - Detector (gaita y abcm2ps): si una línea del pentagrama quedaba a 1 píxel de dos barras, las semicorcheas se leían como fusas (y las corcheas como semicorcheas). Ahora el grosor de la línea no cuenta.
