@@ -11,6 +11,10 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: el «3» de tresillo se confundía con otras manchas parecidas: digitaciones «4», casillas «1» y «2», el puntillo pegado a una línea, matices («sf», «fz»), acentos y extremos de ligadura. Las notas de al lado salían como tresillo. Ahora se exige el perfil de un «3» (dos entrantes a la izquierda separados por el brazo del centro), y el extremo de una ligadura ya no se lee como un «5».
 - Detector: se reconoce el «3» que se apoya en una línea del pentagrama, que antes perdía el pie al borrar la línea.
 - En `bench_tresillos.py`, notas marcadas como tresillo sin serlo: 110 → 2; tresillos perdidos: 34 → 27 notas de 637. Compases que cuadran: abcm2ps 70,2 % → 74,0 %, LilyPond 81,8 % → 83,2 %, `bombarda` 91,7 % → 92,2 %, `abc` 92,5 % → 93,0 %. Ningún banco baja.
+- Detector (sobre todo gaita): se perdían pentagramas enteros cuando una barra larga (ocho corcheas de lado a lado) quedaba pegada a una línea o entre dos: desplazaba la línea y las cinco dejaban de parecer equidistantes. Ahora la barra no cuenta como línea.
+- Detector: se lee la última línea de una melodía aunque sea muy corta (uno o dos compases, o una coda), que antes se ignoraba por no llegar al 30 % del ancho de la página.
+- Notas perdidas en el banco nuevo `gaita`: 435 → 14 de 19.016. En los de siempre: essen 96,8 % → 98,8 % de las notas, bach 99,0 % → 99,9 %, mozart 96,9 % → 97,7 %, y 13 notas más en gaita gallega.
+- Bancos nuevos: `bench_abc.py`, con más de 1.000 melodías en ABC y la solución nota a nota (gaita escocesa, danzas bretonas, música popular de medio mundo), y las muiñeiras de admogar/folk (Unlicense) en `bench_gaita.py gallega`. Las fuentes sin licencia sólo se descargan en local para medir.
 
 ## 2.5.0
 - Detector (gaita y abcm2ps): el trozo de barra de semicorchea pegado a la barra principal («B1/2 e3/2», «e3/4 B/4»), o una barra pegada a una línea del pentagrama, se leía como una nota de más en la punta de la plica. Ahora se descarta el bulto si de él sale una barra, o la plica de la nota vecina, y la plica acaba ahí. Son 255 notas falsas menos entre todos los bancos.

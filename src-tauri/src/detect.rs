@@ -457,6 +457,7 @@ fn mark_joined(bin: &[u8], w: usize, h: usize, staves: &mut [Staff]) {
 fn find_staves(bin: &[u8], w: usize, h: usize) -> Vec<Staff> {
     // filas con una línea horizontal larga
     let mut rows: Vec<(usize, usize, usize)> = Vec::new(); // (y, x_ini, x_fin) de la racha más larga
+    let mut short_rows: Vec<(usize, usize, usize)> = Vec::new(); // lo mismo, las que no llegan a 0,3 del ancho
     for y in 0..h {
         let row = &bin[y * w..(y + 1) * w];
         let (mut best, mut bs) = (0usize, 0usize);
@@ -482,39 +483,98 @@ fn find_staves(bin: &[u8], w: usize, h: usize) -> Vec<Staff> {
         }
         if best as f32 >= 0.3 * w as f32 {
             rows.push((y, bs, bs + best - 1));
+        } else if best as f32 >= 0.06 * w as f32 {
+            short_rows.push((y, bs, bs + best - 1));
         }
     }
+    let mut staves = staves_from_rows(&rows);
+    add_short_staves(&short_rows, &mut staves);
+    staves
+}
+
+/// La última línea de una melodía suele quedarse corta (uno o dos compases) y no llega al largo mínimo. Se acepta si es
+/// igual que los demás pentagramas de la página: mismo espacio, mismo margen izquierdo y sus 5 líneas igual de largas.
+fn add_short_staves(rows: &[(usize, usize, usize)], staves: &mut Vec<Staff>) {
+    if staves.is_empty() {
+        return;
+    }
+    let mut sps: Vec<f32> = staves.iter().map(|s| s.sp).collect();
+    sps.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let sp = sps[sps.len() / 2];
+    let free: Vec<(usize, usize, usize)> = rows
+        .iter()
+        .copied()
+        .filter(|r| staves.iter().all(|s| (r.0 as f32) < s.top - sp || r.0 as f32 > s.bottom + sp))
+        .filter(|r| staves.iter().any(|s| (r.1 as f32 - s.x0).abs() <= 0.5 * sp))
+        .collect();
+    let mut found = staves_from_rows(&free);
+    found.retain(|n| {
+        (n.sp - sp).abs() <= 0.04 * sp
+            && [0, 1, 2, 3, 4].iter().all(|&k| {
+                let y = n.top + k as f32 * n.sp;
+                free.iter().any(|r| (r.0 as f32 - y).abs() <= 1.5 && (r.2 as f32 - n.x1).abs() <= 0.5 * sp)
+            })
+    });
+    staves.append(&mut found);
+    staves.sort_by(|a, b| a.top.partial_cmp(&b.top).unwrap());
+}
+
+/// Pentagramas a partir de las filas con una racha horizontal larga: (y, x inicial, x final).
+fn staves_from_rows(rows: &[(usize, usize, usize)]) -> Vec<Staff> {
     // agrupar filas consecutivas -> líneas
-    let mut lines: Vec<(f32, usize, usize, usize)> = Vec::new(); // (y medio, x0, x1, grosor)
+    let mut groups: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
     while i < rows.len() {
         let mut j = i;
         while j + 1 < rows.len() && rows[j + 1].0 - rows[j].0 <= 2 {
             j += 1;
         }
-        let ym = rows[i..=j].iter().map(|r| r.0 as f32).sum::<f32>() / (j - i + 1) as f32;
-        let x0 = rows[i..=j].iter().map(|r| r.1).min().unwrap();
-        let x1 = rows[i..=j].iter().map(|r| r.2).max().unwrap();
-        lines.push((ym, x0, x1, j - i + 1));
+        groups.push((i, j));
         i = j + 1;
+    }
+    let mut thick: Vec<usize> = groups.iter().map(|&(i, j)| j - i + 1).collect();
+    thick.sort_unstable();
+    let typical = thick.get(thick.len() / 2).copied().unwrap_or(1) as f32;
+    let mut lines: Vec<(f32, usize, usize, usize)> = Vec::new(); // (y medio, x0, x1, grosor)
+    for (i, j) in groups {
+        let len = |r: &(usize, usize, usize)| r.2 - r.1 + 1;
+        // una barra larga (ocho corcheas de lado a lado) pegada a la línea la engorda y la desplaza: en los grupos
+        // demasiado gruesos sólo cuentan las filas que llegan casi tan lejos como la más larga, que son las de la línea
+        let min_len = if (j - i + 1) as f32 > 1.6 * typical {
+            0.9 * rows[i..=j].iter().map(len).max().unwrap() as f32
+        } else {
+            0.0
+        };
+        let own: Vec<&(usize, usize, usize)> = rows[i..=j].iter().filter(|r| len(r) as f32 >= min_len).collect();
+        let ym = own.iter().map(|r| r.0 as f32).sum::<f32>() / own.len() as f32;
+        let x0 = own.iter().map(|r| r.1).min().unwrap();
+        let x1 = own.iter().map(|r| r.2).max().unwrap();
+        lines.push((ym, x0, x1, own.len()));
     }
     // secuencias de 5 líneas equidistantes
     let mut staves = Vec::new();
     let mut i = 0;
     while i + 5 <= lines.len() {
-        let d: Vec<f32> = (0..4).map(|k| lines[i + k + 1].0 - lines[i + k].0).collect();
-        let m = d.iter().sum::<f32>() / 4.0;
-        if m >= 5.0 && m <= 80.0 && d.iter().all(|&v| v >= 0.85 * m && v <= 1.15 * m) {
-            let x0 = lines[i..i + 5].iter().map(|l| l.1).min().unwrap() as f32;
-            let x1 = lines[i..i + 5].iter().map(|l| l.2).max().unwrap() as f32;
+        let found = five_lines(&lines, i);
+        // una barra larga a un espacio por encima parece la primera línea: gana el pentagrama que empieza debajo
+        let beam_first = found.is_some_and(|f| {
+            let len = |k: usize| (lines[k].2 - lines[k].1 + 1) as f32;
+            len(i) < 0.9 * f[1..].iter().map(|&k| len(k)).fold(f32::MAX, f32::min) && five_lines(&lines, i + 1).is_some()
+        });
+        if let Some(five) = found.filter(|_| !beam_first) {
+            let next = five[4] + 1;
+            let lines: Vec<(f32, usize, usize, usize)> = five.iter().map(|&k| lines[k]).collect();
+            let m = (lines[4].0 - lines[0].0) / 4.0;
+            let x0 = lines.iter().map(|l| l.1).min().unwrap() as f32;
+            let x1 = lines.iter().map(|l| l.2).max().unwrap() as f32;
             staves.push(Staff {
-                top: lines[i].0,
-                bottom: lines[i + 4].0,
+                top: lines[0].0,
+                bottom: lines[4].0,
                 sp: m,
                 x0,
                 x1,
                 barlines: vec![],
-                line_px: lines[i..i + 5].iter().map(|l| l.3 as f32).sum::<f32>() / 5.0,
+                line_px: lines.iter().map(|l| l.3 as f32).sum::<f32>() / 5.0,
                 clef: None,
                 key: None,
                 joined: false,
@@ -522,12 +582,42 @@ fn find_staves(bin: &[u8], w: usize, h: usize) -> Vec<Staff> {
                 voltas: vec![],
                 meters: vec![],
             });
-            i += 5;
+            i = next;
         } else {
             i += 1;
         }
     }
     staves
+}
+
+/// Las 5 líneas equidistantes de un pentagrama que empieza en la línea `i`. Entre ellas puede colarse una barra larga
+/// horizontal, que también pasa por línea: se salta si es claramente más corta que las líneas del pentagrama.
+fn five_lines(lines: &[(f32, usize, usize, usize)], i: usize) -> Option<[usize; 5]> {
+    let len = |k: usize| (lines[k].2 - lines[k].1 + 1) as f32;
+    for second in i + 1..(i + 4).min(lines.len()) {
+        let mut five = [i, second, 0, 0, 0];
+        let gap = lines[second].0 - lines[i].0;
+        let found = (2..5).all(|n| {
+            let y = lines[five[n - 1]].0 + gap;
+            let near = (five[n - 1] + 1..lines.len())
+                .min_by(|&a, &b| (lines[a].0 - y).abs().partial_cmp(&(lines[b].0 - y).abs()).unwrap());
+            five[n] = near.unwrap_or(0);
+            near.is_some()
+        });
+        if !found {
+            continue;
+        }
+        let d: Vec<f32> = five.windows(2).map(|p| lines[p[1]].0 - lines[p[0]].0).collect();
+        let m = d.iter().sum::<f32>() / 4.0;
+        if !(5.0..=80.0).contains(&m) || d.iter().any(|&v| v < 0.85 * m || v > 1.15 * m) {
+            continue;
+        }
+        let shortest = five.iter().map(|&k| len(k)).fold(f32::MAX, f32::min);
+        if (i..five[4]).all(|k| five.contains(&k) || len(k) < 0.9 * shortest) {
+            return Some(five);
+        }
+    }
+    None
 }
 
 // ------------------------------------------------------------------ morfología
