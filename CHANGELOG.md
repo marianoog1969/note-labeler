@@ -27,6 +27,9 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector (sobre todo gaita y abcm2ps): desaparecían notas normales cuando un trozo de su barra ocupaba justo las mismas columnas que la cabeza: al descartar el trozo se descartaba también la nota. Ahora se mira también la altura.
 - Detector: la punta de una barra apoyada en una línea del pentagrama, y la cabeza de un adorno pegada a la barra que tiene debajo, se leían como una nota de más. Ahora la barra se busca también sin borrar las líneas.
 - En las 1.044 melodías de `bench_abc.py`, notas perdidas: 284 → 88 de 97.567; notas que no existen: 125 → 44. Altura y duración bien: `gaita` 99,86 % → 99,92 %, `folk` 99,44 % → 99,72 %, `privada` 99,59 % → 99,85 %, `clc` 99,59 % → 99,86 %, `tuneworks` 99,73 % → 99,92 %. Ningún banco baja.
+- Detector: silencios que no se leían: el de negra de abcm2ps cuando su trazo sale casi recto, y los de corchea y semicorchea pegados al corchete de la nota anterior o a la cabeza de la siguiente.
+- Detector: ya no se leen como silencio los becuadros y bemoles de un cambio de armadura, el «3» de un tresillo apoyado en una línea del pentagrama ni las cifras de un cambio de compás. Ese «3» además dejaba fuera del tresillo a una de sus notas.
+- `bench_abc.py` mide ahora los silencios. En sus 1.044 melodías, perdidos: 56 → 8 de 417; falsos: 27 → 1; con otra figura: 8 → 3. Mutopia: 81,1 % → 82,2 % de compases que cuadran.
 
 ## 2.5.0
 - Detector (gaita y abcm2ps): el trozo de barra de semicorchea pegado a la barra principal («B1/2 e3/2», «e3/4 B/4»), o una barra pegada a una línea del pentagrama, se leía como una nota de más en la punta de la plica. Ahora se descarta el bulto si de él sale una barra, o la plica de la nota vecina, y la plica acaba ahí. Son 255 notas falsas menos entre todos los bancos.

@@ -20,6 +20,8 @@ Uso:
   apt install abcm2ps ghostscript; cd coretest && cargo build --release && cd ..
   python3 bench_abc.py {gaita|folk|tuneworks|clc|gaita_libre|privada} [carpeta_trabajo]
   V=1 enseña los errores de cada melodía. tresillo_* cuenta las notas de grupos especiales (tresillos y demás) perdidas y falsas.
+  silencio* cuenta los silencios: los que hay, los perdidos, los falsos y los leídos con otra figura (sin mirar los de redonda,
+  que también se usan para callar un compás entero). Se casan aparte, sobre la sucesión de notas y silencios.
 """
 import collections, difflib, glob, json, multiprocessing, os, re, subprocess, sys
 from fractions import Fraction as F
@@ -47,7 +49,7 @@ def limpiar(txt):
     return '\n'.join(ls) + '\n'
 
 def solucion(abc):
-    """[(paso desde Mi4, duración en negras, en un grupo especial)] de una melodía de una voz, o None si tiene algo que aquí no se mide
+    """[(paso desde Mi4, duración en negras, en un grupo especial)] de una melodía de una voz (el paso de un silencio es None), o None si tiene algo que aquí no se mide
     (acordes, varias voces, otra clave, figuras que no caben en una nota)."""
     L = M = None; cuerpo = []; k = False
     for l in abc.split('\n'):
@@ -85,7 +87,8 @@ def solucion(abc):
             d *= roto; roto = F(1); f = F(1)
             if tup[1]: f = tup[0]; tup[1] -= 1
             paso = None
-            if m.group(7) not in 'zx':
+            if m.group(7) == 'x': continue  # silencio invisible
+            if m.group(7) != 'z':
                 n = m.group(7); paso = 'CDEFGAB'.index(n.upper()) - 2 + (7 if n.islower() else 0) + 7 * (m.group(8).count("'") - m.group(8).count(','))
             out.append([paso, d, f])
         elif m.group(12) and out:
@@ -93,7 +96,7 @@ def solucion(abc):
             a, roto = (larga, corta) if m.group(12)[0] == '>' else (corta, larga)
             out[-1][1] *= a
     if any(p is not None and d not in FIGURAS for p, d, _ in out): return None
-    return [(p, float(d * f), f != 1) for p, d, f in out if p is not None]
+    return [(p, float(d * f), f != 1) for p, d, f in out]
 
 def ndur(n):
     b = (8 if n['stem'] else 16) if n['hollow'] else [4, 2, 1, 0.5][min(max(n['beams'], 0), 3)]
@@ -113,8 +116,8 @@ def grabar(abc, base):
 
 def medir(tarea):
     nombre, abc, base = tarea
-    g = solucion(abc)
-    if not g or len(g) < 8: return nombre, None
+    todo = solucion(abc); g = [x for x in todo or [] if x[0] is not None]
+    if len(g) < 8: return nombre, None
     png = grabar(abc, base)
     if not png: return nombre, None
     a = json.loads(subprocess.run([BIN, png], capture_output=True, text=True).stdout)
@@ -128,7 +131,23 @@ def medir(tarea):
             if abs(v - d) < 1e-3: c['dur'] += 1
             else: conf[(round(v, 3), round(d, 3))] += 1
     c['perdidas'] = c['gt'] - c['altura']; c['sobrantes'] = c['det'] - c['altura']
+    c.update(silencios(todo, a))
     return nombre, (c, conf)
+
+def silencios(g, a):
+    """Silencios que hay, perdidos, falsos y con otra figura."""
+    BASE = {'whole': 4, 'half': 2, 'quarter': 1, 'eighth': 0.5, 'sixteenth': 0.25}
+    rdur = lambda r: BASE[r['kind']] * (1.75 if r['dots'] >= 2 else 1.5 if r['dots'] == 1 else 1) * float(TF.get(r['tuplet'], 1))
+    d = [(n['staff'], n['x'], n['step'], 0) for n in a['notes']] + [(r['staff'], r['x'], None, rdur(r)) for r in a['rests']]
+    d.sort(key=lambda e: e[:2])
+    c = collections.Counter(silencio=sum(p is None for p, _, _ in g), silencio_falso=len(a['rests']))
+    c['silencio_perdido'] = c['silencio']
+    for b in difflib.SequenceMatcher(None, [e[2] for e in d], [p for p, _, _ in g], autojunk=False).get_matching_blocks():
+        for j in range(b.size):
+            if g[b.b + j][0] is None:
+                c['silencio_perdido'] -= 1; c['silencio_falso'] -= 1
+                c['silencio_dur_mal'] += d[b.a + j][3] != 4 and abs(d[b.a + j][3] - g[b.b + j][1]) > 1e-3
+    return c
 
 def melodias(banco, W):
     for repo, sel in FUENTES[banco]:
