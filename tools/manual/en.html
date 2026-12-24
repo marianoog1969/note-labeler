@@ -98,7 +98,7 @@
 <h2>5. Review and correct</h2>
 <h3>What the program detects by itself</h3>
 <ul>
-<li>The staves and all notes with stems, including very low or very high ones with <strong>4, 5 or 6 ledger lines</strong>.</li>
+<li>The staves and all notes with stems, including very low or very high ones with <strong>4, 5 or 6 ledger lines</strong>, even when the staves on a page have different sizes (for example, a smaller second bagpipe).</li>
 <li>The clef and <strong>key signature</strong> of each staff, also with several sharps.</li>
 <li>Barlines and <strong>time signatures</strong> (numbers, «C» and «¢»), also when they change in the middle of a line.</li>
 <li>The value of each note, from whole note to <strong>thirty-second note</strong>, dots, rests, and <strong>triplets</strong> and other groups by their number, with or without bracket.</li>
@@ -204,7 +204,7 @@
 <li>It works best with <strong>clean PDFs</strong> exported from a notation editor (Finale, MuseScore, Sibelius…). Skewed or low-quality scans can give poor results.</li>
 <li><strong>Rotated</strong> pages are not supported.</li>
 <li>Naturals and sharps have been checked against real scores. <strong>Accidental flats</strong> have been tested less: check those with special care.</li>
-<li>Groups of 5, 6 and 7 notes (quintuplets, sextuplets, septuplets) and double dots are recognised, but they have been tested on few real scores: check them. Slurs (curves between different notes) are not interpreted because they do not change the sound.</li>
+<li>Groups of 5, 6, 7 and 9 notes (quintuplets, sextuplets, septuplets, nonuplets) and double dots are recognised, but they have been tested on few real scores: check them. Slurs (curves between different notes) are not interpreted because they do not change the sound.</li>
 <li>It does not write music: it only labels a score that already exists.</li>
 </ul>
 </section>
@@ -251,7 +251,7 @@
 <ul>
 <li><strong>Rests:</strong> detected and marked with a green box. They count in time when playing and exporting. You can click them to change their duration, delete them or add missing ones (see «Advanced editing»).</li>
 <li><strong>Ties:</strong> if two notes of the same pitch are joined by an arc, the second is not played again and lengthens the first. You can switch it on or off with the note's <strong>Tied</strong> button.</li>
-<li><strong>Tuplets:</strong> recognised by the figure («3», «5», «6», «7») above or below the group. Fix them with the group button, which cycles through triplet, quintuplet, sextuplet, septuplet and none.</li>
+<li><strong>Tuplets:</strong> recognised by the figure («2» to «7» and «9») above or below the group. Fix them with the group button, which cycles through triplet, duplet, quadruplet, quintuplet, sextuplet, septuplet, nonuplet and none.</li>
 </ul>
 <h3>Exporting MIDI and MusicXML</h3>
 <p>The <strong>MIDI</strong> button saves a <code>.mid</code> file with the chosen instrument, tempo and time signature (if the time signature is <em>Auto</em>, it is deduced from the score).</p>
@@ -270,8 +270,8 @@
 <h3>Editable rests</h3>
 <p>Click a rest (green box) to select it and change its <strong>duration</strong> (1, 1/2, 1/4, 1/8, 1/16), <strong>dot</strong> and <strong>group</strong>, or to <strong>delete</strong> it. To add a missing one, press <kbd>R</kbd> (or the R button in the toolbar), click on the staff and set its duration. Everything can be undone.</p>
 <figure><img src="{{img:man_rest.jpg}}" alt="Rest panel with duration, dot and group"><figcaption>Panel of a selected rest.</figcaption></figure>
-<h3>Double dot and groups of 3, 5, 6 and 7</h3>
-<p>The <strong>Dot</strong> button cycles through no dot, dot (×1.5) and double dot (×1.75). The group button cycles through <strong>triplet</strong> (3 in the time of 2), <strong>quintuplet</strong> (5 in the time of 4), <strong>sextuplet</strong> (6 in the time of 4), <strong>septuplet</strong> (7 in the time of 4) and none. They count in the bar sum, in playback, MIDI and MusicXML.</p>
+<h3>Double dot and groups of 2, 3, 4, 5, 6 and 7</h3>
+<p>The <strong>Dot</strong> button cycles through no dot, dot (×1.5) and double dot (×1.75). The group button cycles through <strong>triplet</strong> (3 in the time of 2), <strong>duplet</strong> (2 in the time of 3), <strong>quadruplet</strong> (4 in the time of 3), <strong>quintuplet</strong> (5 in the time of 4), <strong>sextuplet</strong> (6 in the time of 4), <strong>septuplet</strong> (7 in the time of 4), <strong>nonuplet</strong> (9 in the time of 8) and none. They count in the bar sum, in playback, MIDI and MusicXML.</p>
 <h3>Fixing a measure from the warning</h3>
 <p>When a measure is marked in amber, the right panel suggests <strong>duration changes</strong> that would make it add up, smallest changes first: changing the figure of one note (or two). Hovering over a suggestion highlights the affected notes; clicking applies it (and it can be undone). If there is none, check the notes by hand.</p>
 <figure><img src="{{img:man_fix.jpg}}" alt="Amber measure and fix suggestions in the right panel"><figcaption>Amber measure and, bottom right, the «Fix measure» suggestions.</figcaption></figure>

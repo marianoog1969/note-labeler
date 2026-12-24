@@ -4,7 +4,12 @@ casar sucesiones (los otros bancos de verovio sólo miran la primera parte y sal
 
 Uso:
   pip install verovio cairosvg; ./bancos_libres.sh CARPETA; cd coretest && cargo build --release && cd ..
-  python3 bench_pos.py CARPETA/{lieder|cuartetos|joplin|mozart|violin} N [carpeta_trabajo] [errores.json]
+  python3 bench_pos.py CARPETA/{lieder|cuartetos|joplin|mozart|violin|gallego} N [carpeta_trabajo] [errores.json]
+  gallego  300 melodías gallegas (muiñeiras, alboradas, jotas, pasodobles...) en MusicXML de github.com/hromerovelo/folkroot (BSD-2,
+           fichero LICENSE), carpeta folkroot/data/origin/musicxml_gal_dataset; ./bancos_libres.sh la descarga. La carpeta
+           musicxml_irl_dataset NO se usa (sale de TheSession), ni el corpus FGRC de la misma autora (su licencia sólo permite
+           investigación científica).
+  gralla   gralla y dulzaina, los .mxl de github.com/josepsanzcamp/gralla: sin licencia, sólo en local (ver bench_pdf.py).
 Mide sobre las notas que no son adorno: perdidas, sobrantes (una cabeza de adorno no cuenta), duración mal y
 alteración impresa mal leída. Dos voces al unísono que comparten cabeza cuentan como una nota, con cualquiera de sus figuras.
 """
@@ -65,7 +70,7 @@ def grabar(p, base):
 
 def dur(n):
     b = (2 if n['stem'] else 4) if n['hollow'] else [1, 0.5, 0.25, 0.125][min(max(n['beams'], 0), 3)]
-    return b * puntos(n['dots']) * {3: 2 / 3, 5: 4 / 5, 6: 4 / 6, 7: 4 / 7}.get(n['tuplet'], 1)
+    return b * puntos(n['dots']) * {2: 3 / 2, 3: 2 / 3, 4: 3 / 4, 5: 4 / 5, 6: 4 / 6, 7: 4 / 7, 9: 8 / 9}.get(n['tuplet'], 1)
 
 def medir(t):
     p, base = t

@@ -98,7 +98,7 @@
 <h2>5. Revisar y corregir</h2>
 <h3>Qué detecta el programa solo</h3>
 <ul>
-<li>Los pentagramas y todas las notas con plica, también las muy graves o muy agudas con <strong>4, 5 o 6 líneas adicionales</strong>.</li>
+<li>Los pentagramas y todas las notas con plica, también las muy graves o muy agudas con <strong>4, 5 o 6 líneas adicionales</strong>, y aunque los pentagramas de una página sean de distinto tamaño (por ejemplo, la segunda gaita más pequeña).</li>
 <li>La clave y la <strong>armadura</strong> de cada pentagrama, también con varios sostenidos.</li>
 <li>Las barras de compás y las <strong>indicaciones de compás</strong> (cifras, «C» y «¢»), también cuando cambian a mitad de línea.</li>
 <li>La figura de cada nota, de la redonda a la <strong>fusa</strong>, los puntillos, los silencios y los <strong>tresillos</strong> y otros grupos por su cifra, con o sin corchete.</li>
@@ -201,7 +201,7 @@
 <li>Funciona mejor con <strong>PDF «limpios»</strong> exportados desde un editor de partituras (Finale, MuseScore, Sibelius…). Los escaneos torcidos o de baja calidad pueden dar resultados pobres.</li>
 <li>Las páginas <strong>rotadas</strong> no están soportadas.</li>
 <li>Los becuadros y sostenidos están comprobados con partituras reales. Los <strong>bemoles accidentales</strong> aún no se han probado tanto: revisa estos con especial atención.</li>
-<li>Los grupos de 5, 6 y 7 notas (quintillos, seisillos, septillos) y los dobles puntillos se reconocen, pero se han probado con pocas partituras reales: revísalos. Las ligaduras de expresión (curvas entre notas distintas) no se interpretan porque no cambian el sonido.</li>
+<li>Los grupos de 5, 6, 7 y 9 notas (quintillos, seisillos, septillos, nonillos) y los dobles puntillos se reconocen, pero se han probado con pocas partituras reales: revísalos. Las ligaduras de expresión (curvas entre notas distintas) no se interpretan porque no cambian el sonido.</li>
 <li>No escribe música: solo rotula la partitura que ya existe.</li>
 </ul>
 </section>
@@ -249,7 +249,7 @@
 <ul>
 <li><strong>Silencios:</strong> se detectan y se marcan con un recuadro verde. Cuentan en el tiempo al reproducir y exportar. Puedes pulsarlos para cambiar su duración, borrarlos o añadir los que falten (ver «Edición avanzada»).</li>
 <li><strong>Ligaduras:</strong> si dos notas de la misma altura están unidas por un arco, la segunda no se vuelve a tocar y alarga a la primera. Puedes activarlo o quitarlo con el botón <strong>Ligada</strong> de la nota.</li>
-<li><strong>Grupos especiales:</strong> se reconocen por la cifra («3», «5», «6», «7») sobre o bajo el grupo. Se corrigen con el botón de grupo, que va rotando entre tresillo, quintillo, seisillo, septillo y ninguno.</li>
+<li><strong>Grupos especiales:</strong> se reconocen por la cifra («2» a «7» y «9») sobre o bajo el grupo. Se corrigen con el botón de grupo, que va rotando entre tresillo, dosillo, cuatrillo, quintillo, seisillo, septillo, nonillo y ninguno.</li>
 </ul>
 <h3>Exportar MIDI y MusicXML</h3>
 <p>El botón <strong>MIDI</strong> guarda un archivo <code>.mid</code> con el instrumento, el tempo y el compás elegidos (si el compás está en <em>Auto</em>, se deduce de la partitura).</p>
@@ -268,8 +268,8 @@
 <h3>Silencios editables</h3>
 <p>Pulsa un silencio (recuadro verde) para seleccionarlo y cambiar su <strong>duración</strong> (1, 1/2, 1/4, 1/8, 1/16), el <strong>puntillo</strong> y el <strong>grupo</strong>, o para <strong>eliminarlo</strong>. Para añadir uno que falte, pulsa <kbd>R</kbd> (o el botón R de la barra), haz clic en el pentagrama y ajusta su duración. Todo se puede deshacer.</p>
 <figure><img src="{{img:man_rest.jpg}}" alt="Panel de silencio con duración, puntillo y grupo"><figcaption>Panel de un silencio seleccionado.</figcaption></figure>
-<h3>Puntillo doble y grupos de 3, 5, 6 y 7</h3>
-<p>El botón <strong>Puntillo</strong> rota entre sin puntillo, puntillo (×1,5) y doble puntillo (×1,75). El botón de grupo rota entre <strong>tresillo</strong> (3 en lugar de 2), <strong>quintillo</strong> (5 en lugar de 4), <strong>seisillo</strong> (6 en lugar de 4), <strong>septillo</strong> (7 en lugar de 4) y ninguno. Cuentan en la suma del compás, en la reproducción, el MIDI y el MusicXML.</p>
+<h3>Puntillo doble y grupos de 2, 3, 4, 5, 6 y 7</h3>
+<p>El botón <strong>Puntillo</strong> rota entre sin puntillo, puntillo (×1,5) y doble puntillo (×1,75). El botón de grupo rota entre <strong>tresillo</strong> (3 en lugar de 2), <strong>dosillo</strong> (2 en lugar de 3), <strong>cuatrillo</strong> (4 en lugar de 3), <strong>quintillo</strong> (5 en lugar de 4), <strong>seisillo</strong> (6 en lugar de 4), <strong>septillo</strong> (7 en lugar de 4), <strong>nonillo</strong> (9 en lugar de 8) y ninguno. Cuentan en la suma del compás, en la reproducción, el MIDI y el MusicXML.</p>
 <h3>Arreglar un compás desde el aviso</h3>
 <p>Cuando un compás se marca en ámbar, el panel derecho propone <strong>cambios de duración</strong> que lo harían sumar bien, de los más pequeños a los mayores: cambiar la figura de una nota (o de dos). Al pasar el ratón sobre una propuesta se marcan las notas afectadas; al pulsarla se aplica (y se puede deshacer). Si no hay ninguna, revisa las notas a mano.</p>
 <figure><img src="{{img:man_fix.jpg}}" alt="Compás en ámbar y propuestas de arreglo en el panel derecho"><figcaption>Compás en ámbar y, abajo a la derecha, las propuestas «Arreglar compás».</figcaption></figure>
