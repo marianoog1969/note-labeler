@@ -37,6 +37,16 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: puntillos perdidos cuando tocan el corchete de su nota o el arranque de una ligadura, y puntillos falsos junto a un sostenido, un bemol o la bola de un silencio.
 - Detector: tresillos y cuatrillos con la cifra algo distinta de las habituales.
 - Meigallo Musical (19 piezas de gaita gallega, 5.585 notas, sólo en local): notas falsas 17 → 2, duraciones mal 24 → 6. Duraciones mal en otros bancos: gaita gallega 53 → 34, gralla y dulzaina 909 → 898, Mozart 211 → 191, Joplin 159 → 149, cuartetos 40 → 34.
+- Detector: páginas con pentagramas de distinto tamaño (la segunda gaita más pequeña, el solista sobre el piano). Sólo se leían bien los del tamaño más corriente y en los demás se perdían casi todas las notas; ahora se lee la página con cada tamaño.
+- Detector (Harmony Assistant): blancas y redondas de contorno muy fino, el «3» de los tresillos (también cuando sólo abarca parte de las notas de la barra) y una barra apoyada en una línea del pentagrama, que hacía semicorcheas de unas corcheas.
+- Detector: el zigzag de un trino ya no se lee como blancas, ni la panza de un bemol como una cabeza.
+- Detector: clave y armadura con una llave o corchete delante, con la tesitura dibujada, o con los signos pegados entre sí. Cada signo de la armadura se comprueba por su altura y su forma.
+- Detector: bemoles y becuadros pegados a otro signo o a la plica de la nota anterior.
+- Detector: puntillos que desaparecían cuando por su altura pasaban las líneas adicionales de otro pentagrama.
+- Detector: el hueco entre el corchete de una corchea y la barra de compás que toca ya no se lee como una blanca.
+- Detector: una letra suelta de la canción ya no se lee como un «6» sobre las notas.
+- Partituras de gaita gallega de Eladio M. Bargiela (PDF y MusicXML de Harmony Assistant, sólo en local). En las 15 que ya se podían medir (3.734 notas), notas perdidas 351 → 15, falsas 186 → 4, duraciones mal 111 → 13. La decimosexta, a dos gaitas con pentagramas de distinto tamaño, perdía más de un tercio de sus 498 notas; ahora pierde 2.
+- Duraciones mal en otros bancos: PDF reales 898 → 829, gralla 84 → 63, Joplin 149 → 123, lieder 672 → 658, gaita gallega 34 → 30. Alteraciones mal en lieder: 81 → 70.
 - Pendiente: un grupo de 7 corcheas que llena un 6/8 se cuenta como 7 en lugar de 4, no en lugar de 6.
 
 ## 2.7.0
