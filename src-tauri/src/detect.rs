@@ -2731,7 +2731,142 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             most = most.max(per[per.len() / 2]);
         }
     }
+    if !hollow {
+        if most >= 2 && tremolo(dark, w, h, col, (s, e), up, cy, sp) {
+            most = 0;
+        } else if most < 2 {
+            most = most.max(thin_flags(bin, dark, w, h, col, (s, e), up, cy, sp));
+        }
+    }
     (true, most, if up { 1 } else { -1 })
+}
+
+/// Rachas verticales de tinta de la columna `x` entre `ya` e `yb`: (inicio, fin).
+fn runs_in(img: &[u8], w: usize, x: usize, ya: usize, yb: usize) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for y in ya..=yb {
+        if img[y * w + x] == 1 {
+            match out.last_mut() {
+                Some(r) if r.1 + 1 == y => r.1 = y,
+                _ => out.push((y, y)),
+            }
+        }
+    }
+    out
+}
+
+/// Trémolo o redoble: dos o tres rayas cortas que cruzan la plica y sobresalen lo mismo por los dos lados, lejos de la punta.
+/// No son barras: una barra llega a la plica de otra nota y sale de la punta.
+#[allow(clippy::too_many_arguments)]
+fn tremolo(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), up: bool, cy: f32, sp: f32) -> bool {
+    let near = (0.4 * sp).round() as usize;
+    if col < (2.0 * sp) as usize || col + (2.0 * sp) as usize >= w {
+        return false;
+    }
+    let (ya, yb) = if up { (s.saturating_sub((0.5 * sp) as usize), (cy - 0.6 * sp).max(0.0) as usize) } else { ((cy + 0.6 * sp) as usize, (e + (0.5 * sp) as usize).min(h - 1)) };
+    // rayas de un lado: (centro, columnas que mide desde la plica)
+    let side = |right: bool| -> Vec<(f32, f32)> {
+        let at = |d: usize| if right { col + d } else { col - d };
+        runs_in(dark, w, at(near), ya, yb)
+            .into_iter()
+            .filter(|r| (0.2 * sp..0.9 * sp).contains(&((r.1 - r.0 + 1) as f32)))
+            .map(|r| {
+                let (mut a, mut b, mut d) = (r.0, r.1, near);
+                while d < (1.9 * sp) as usize {
+                    let next = runs_in(dark, w, at(d + 1), a.saturating_sub(1), (b + 1).min(h - 1));
+                    let Some(n) = next.iter().max_by_key(|n| n.1 - n.0) else { break };
+                    (a, b, d) = (n.0, n.1, d + 1);
+                }
+                ((r.0 + r.1) as f32 / 2.0, d as f32)
+            })
+            .collect()
+    };
+    let (left, right) = (side(false), side(true));
+    if left.len() < 2 || left.len() != right.len() {
+        return false;
+    }
+    let short = |d: f32| (0.45 * sp..=1.35 * sp).contains(&d);
+    let tip = if up { s } else { e } as f32;
+    left.iter().zip(&right).all(|(l, r)| short(l.1) && short(r.1) && (l.1 - r.1).abs() <= 0.5 * sp && (l.0 - r.0).abs() <= 0.6 * sp && ((l.0 + r.0) / 2.0 - tip).abs() >= 0.3 * sp)
+}
+
+/// Corchetes finos (MuseScore, Sibelius): sólo son gruesos pegados a la plica y siguen como un trazo de 2 píxeles hacia la
+/// cabeza, así que a medio espacio de la plica ya no miden lo que una barra. Cuenta las cuñas pegadas a la derecha de la
+/// plica de las que sale un trazo que avanza hacia la cabeza.
+#[allow(clippy::too_many_arguments)]
+fn thin_flags(bin: &[u8], dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), up: bool, cy: f32, sp: f32) -> u8 {
+    // borde derecho de la plica: el más repetido entre sus filas
+    let mut ends = std::collections::HashMap::<usize, usize>::new();
+    for y in s..=e {
+        let mut x = col;
+        while x + 1 < w && bin[y * w + x + 1] == 1 && x - col < sp as usize {
+            x += 1;
+        }
+        *ends.entry(x).or_default() += 1;
+    }
+    let Some(edge) = ends.iter().max_by_key(|(x, n)| (**n, std::cmp::Reverse(**x))).map(|(x, _)| *x) else { return 0 };
+    let wide = (1.5 * sp) as usize;
+    if (edge - col) as f32 > 0.35 * sp || edge + wide >= w {
+        return 0;
+    }
+    let (ya, yb) = if up { (s, (cy - 0.8 * sp).max(0.0) as usize) } else { ((cy + 0.8 * sp) as usize, e) };
+    if yb <= ya {
+        return 0;
+    }
+    // cuñas a 2 píxeles de la plica (una línea del pentagrama borrada puede partirlas)
+    let mut wedges: Vec<(usize, usize)> = Vec::new();
+    for r in runs_in(dark, w, edge + 2, ya, yb) {
+        match wedges.last_mut() {
+            Some(l) if r.0 - l.1 <= 3 => l.1 = r.1,
+            _ => wedges.push(r),
+        }
+    }
+    wedges.retain(|r| (0.28 * sp..1.3 * sp).contains(&((r.1 - r.0 + 1) as f32)));
+    let tip = if up { s } else { e };
+    let toward = |y: usize| if up { y as f32 - tip as f32 } else { tip as f32 - y as f32 };
+    // la primera sale de la punta
+    let first = wedges.iter().map(|r| if up { toward(r.0) } else { toward(r.1) }).fold(f32::MAX, f32::min);
+    if first > 0.9 * sp {
+        return 0;
+    }
+    // la segunda, a menos de 1,3 espacios de la primera (más allá puede ser la cabeza de otra voz)
+    wedges.retain(|r| (if up { toward(r.0) } else { toward(r.1) }) <= first + 1.3 * sp);
+    // tinta que no es de una línea del pentagrama ni de una barra (en gris claro también: el trazo es muy fino)
+    let ink = |x: usize, y: usize| {
+        let lim = wide + 2;
+        let at = |q: usize| bin[y * w + q] == 1;
+        at(x) && (1..=lim).take_while(|&d| x + d < w && at(x + d)).count() + (1..=lim).take_while(|&d| d <= x && at(x - d)).count() < lim
+    };
+    let good = wedges
+        .iter()
+        .filter(|r| {
+            // trazo que sale de la cuña, sin volver a la plica
+            let mut seen = std::collections::HashSet::new();
+            let mut stack: Vec<(usize, usize)> = (r.0..=r.1).map(|y| (edge + 2, y)).filter(|&(x, y)| ink(x, y)).collect();
+            let start = if up { toward(r.0) } else { toward(r.1) };
+            let (mut far, mut out) = (0f32, 0usize);
+            while let Some((x, y)) = stack.pop() {
+                if !seen.insert((x, y)) {
+                    continue;
+                }
+                if x == edge + wide {
+                    return false; // una barra o una ligadura
+                }
+                far = far.max(toward(y) - start);
+                out = out.max(x - edge);
+                // (con el salto que deja una línea borrada)
+                for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1), (0, 2), (0, -2), (0, 3), (0, -3), (0, 4), (0, -4)] {
+                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                    if nx > edge as i32 && ny >= s as i32 && ny <= e as i32 && (ny as usize) < h && ink(nx as usize, ny as usize) {
+                        stack.push((nx as usize, ny as usize));
+                    }
+                }
+            }
+            far >= 1.2 * sp && out as f32 >= 0.4 * sp
+        })
+        .count();
+    // (dos corchetes hacia arriba no se cruzan y ya se cuentan bien por su grosor)
+    good.min(if up { 1 } else { 2 }) as u8
 }
 
 /// ¿Es `blob` un trozo de barra y no una cabeza? `head` y `blob` son (x0, x1, y central, hueca) y `dir` la plica de `head`.
