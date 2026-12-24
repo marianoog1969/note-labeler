@@ -32,6 +32,11 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: puntillos falsos en una nota cuyo corchete toca el adorno o el becuadro siguiente, y puntillos de 5 píxeles que no se veían.
 - Detector: blancas en la primera línea adicional que se perdían cuando esa línea está impresa en gris.
 - En los PDF nuevos de gaita gallega (Cumbria, Seivane y Breizh Partitions, sólo en local) cuadran 3.101 de 3.162 compases; antes, 3.054 de 3.159. Gralla y dulzaina: notas perdidas 1.028 → 1.014, duraciones mal 917 → 909.
+- Detector (Harmony Assistant, el programa de Meigallo Musical): la barra gruesa de una repetición a dos gaitas se leía como una pila de notas.
+- Detector: el corchete de la nota anterior, cuando toca la plica de la siguiente, ya no cuenta como una barra más. Era frecuente con dos voces juntas.
+- Detector: puntillos perdidos cuando tocan el corchete de su nota o el arranque de una ligadura, y puntillos falsos junto a un sostenido, un bemol o la bola de un silencio.
+- Detector: tresillos y cuatrillos con la cifra algo distinta de las habituales.
+- Meigallo Musical (19 piezas de gaita gallega, 5.585 notas, sólo en local): notas falsas 17 → 2, duraciones mal 24 → 6. Duraciones mal en otros bancos: gaita gallega 53 → 34, gralla y dulzaina 909 → 898, Mozart 211 → 191, Joplin 159 → 149, cuartetos 40 → 34.
 - Pendiente: un grupo de 7 corcheas que llena un 6/8 se cuenta como 7 en lugar de 4, no en lugar de 6.
 
 ## 2.7.0

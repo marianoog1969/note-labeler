@@ -155,6 +155,15 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         }
         let Some((si, _)) = best else { continue };
         let is_chord = ch >= 1.7 * sp;
+        // la barra gruesa de una repetición (Harmony Assistant) es tan ancha como una cabeza, pero todas sus filas miden igual
+        if is_chord {
+            let mut widths: Vec<usize> = (c.y0..=c.y1).map(|y| (c.x0..=c.x1).filter(|&x| opened[y * w + x] == 1).count()).collect();
+            widths.sort();
+            let mid = widths[widths.len() / 2];
+            if widths.iter().filter(|&&v| v.abs_diff(mid) <= 1).count() as f32 > 0.8 * ch {
+                continue;
+            }
+        }
         if !is_chord && ch < min_h {
             continue; // demasiado aplanado para ser una cabeza: trozo de barra
         }
@@ -381,7 +390,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
                 n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i && (0.7 * sp_i..2.0 * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
             })
         };
-        let dots = count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1, &staves[notes[i].staff], Some(beams >= 1 && dir == 1), &other_head);
+        let dots = count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1, &staves[notes[i].staff], Some((beams >= 1 && dir == 1, hollow)), &other_head);
         notes[i].dots = dots;
     }
 
@@ -2766,6 +2775,12 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             let reaches = |y0: usize, y1: usize| -> bool {
                 let thick = ((0.2 * sp).round() as usize).max(2);
                 let (mut a, mut b) = (y0, y1);
+                // (el corchete de la nota anterior cae mucho más inclinado que una barra)
+                let far = 1.1 * col.saturating_sub(x) as f32 + 1.0;
+                let falls = |p: usize, q: usize| {
+                    let (top, foot) = (p as f32 - y0 as f32, q as f32 - y1 as f32);
+                    top.min(foot) > far || top.max(foot) < -far
+                };
                 for cx in x + 1..col.saturating_sub(1) {
                     let ink = |y: usize| dark[y * w + cx] == 1;
                     // racha más larga de esta columna que toca la de la anterior
@@ -2782,7 +2797,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         y += 1;
                     }
                     match next {
-                        Some((p, q)) if q + 1 - p >= thick => (a, b) = (p, q),
+                        Some((p, q)) if q + 1 - p >= thick && !falls(p, q) => (a, b) = (p, q),
                         _ => return false,
                     }
                 }
@@ -3179,7 +3194,7 @@ fn raw_beam_sides(bin: &[u8], w: usize, h: usize, b: (usize, usize, f32, bool), 
 /// barra de compás, los dos puntos de una repetición, los restos de una línea del pentagrama ni los que descarta `not_dot`.
 /// Con `glued` se busca también el puntillo pegado a una ligadura o, si es `Some(true)`, al corchete de la nota.
 #[allow(clippy::too_many_arguments)]
-fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, s: &Staff, glued: Option<bool>, not_dot: &dyn Fn(&Comp) -> bool) -> u8 {
+fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, s: &Staff, glued: Option<(bool, bool)>, not_dot: &dyn Fn(&Comp) -> bool) -> u8 {
     let sp = s.sp;
     let ya = (cy - 0.8 * sp).max(0.0) as usize;
     let yb = ((cy + 0.45 * sp) as usize).min(h - 1);
@@ -3258,9 +3273,9 @@ fn repeat_dot(clean: &[u8], bin: &[u8], w: usize, h: usize, d: &Comp, s: &Staff)
 }
 
 /// Puntillo pegado a otro trazo fino (el arranque de una ligadura o la punta de un corchete): la única parte gruesa de la
-/// mancha, redonda y en el centro de un espacio. No lo son la cabeza de un adorno, una alteración ni la bola de un silencio.
+/// mancha, redonda y en el centro de un espacio. `(flag, hollow)`: la nota lleva corchete, o es una blanca. No lo son la cabeza de un adorno, una alteración ni la bola de un silencio.
 #[allow(clippy::too_many_arguments)]
-fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f32, s: &Staff, flag: bool, bad: &dyn Fn(&Comp) -> bool) -> Option<Comp> {
+fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f32, s: &Staff, (flag, hollow): (bool, bool), bad: &dyn Fn(&Comp) -> bool) -> Option<Comp> {
     let sp = s.sp;
     // espacio de la nota o, si está en una línea, el de encima
     let k = ((cy - s.top) / (0.5 * sp)).round() as i32;
@@ -3269,9 +3284,11 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
     let r = 0.19 * sp;
     let ri = r.ceil() as i32;
     let disc: Vec<(i32, i32)> = (-ri..=ri).flat_map(|a| (-ri..=ri).map(move |b| (a, b))).filter(|&(a, b)| (a * a + b * b) as f32 <= r * r).collect();
-    let fits = |x: i32, y: i32| disc.iter().all(|&(a, b)| ink(x + a, y + b));
+    // (en el puntillo de 5 píxeles de una blanca, o de una nota con corchete, puede faltar uno del borde)
+    let miss = if (flag || hollow) && r < 3.0 { 1 } else { 0 };
+    let fits = |x: i32, y: i32| ink(x, y) && disc.iter().filter(|&&(a, b)| !ink(x + a, y + b)).count() <= miss;
     let slack = (0.15 * sp).round() as i32;
-    let start = (x1 as f32 + 0.35 * sp + r) as i32;
+    let start = (x1 as f32 + if hollow { 0.28 } else { 0.35 } * sp + r) as i32;
     let (x, y) = (start..=xb as i32).flat_map(|x| (-slack..=slack).map(move |d| (x, yc + d))).find(|&(x, y)| fits(x, y))?;
 
     // la parte gruesa: todos los centros donde cabe el disco, seguidos desde el primero
@@ -3312,7 +3329,9 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
                 }
             }
         }
-        (left <= x1 as i32 + 1, far - x > (1.7 * sp) as i32)
+        // (en una blanca, el puntillo con sólo el arranque de su ligadura, cortada en la línea del pentagrama que cruza)
+        let stub = hollow && left > x1 as i32 + 1 && far - left < (0.8 * sp) as i32;
+        (left <= x1 as i32 + 1, far - x > (1.7 * sp) as i32 || stub)
     };
     let touches = reach(a1 + ri + 1).0;
     let upright = |from: i32| {
@@ -3324,7 +3343,14 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
     };
     if flag && touches {
         // el corchete baja por la izquierda; un trazo vertical a la derecha es la plica de un adorno o el palo de un becuadro
-        if upright(a1 + ri) {
+        // y un trazo que sigue a la derecha de la parte gruesa, la bola de un silencio
+        // (y baja a su derecha; la ligadura que arranca en un puntillo, no)
+        let (right, foot) = (a1 + ri, y + (0.95 * sp) as i32);
+        let tail = (b0 - ri..=b1 + ri).any(|v| (1..=(0.35 * sp).ceil() as i32).all(|k| ink(right + k, v)))
+            && (right..=right + (0.9 * sp) as i32).any(|q| ink(q, foot));
+        // (el palo de un bemol, en el otro lado, es recto; el corchete se curva)
+        let straight = (x1 as i32 + 3..a0).any(|q| (0..(1.4 * sp) as i32).all(|k| ink(q, y - k)));
+        if tail || straight || upright(a1 + ri) {
             return None;
         }
     } else {
@@ -4463,7 +4489,9 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 if cx < mid.min(heads) - 0.4 * sp || cx > mid.max(heads) + 0.4 * sp || !(0.7 * sp..=1.7 * sp).contains(&ch) || !(0.4..=1.1).contains(&(cw / ch)) {
                     return None;
                 }
-                Some((c, italic_digit(img, w, &c)?))
+                // (si es justo el número de notas del grupo, y las de un tresillo son iguales, basta con que se parezca algo menos)
+                let d = italic_digit(img, w, &c).or_else(|| italic_digit_within(img, w, &c, 46).filter(|&d| d as usize == group.len() && (d >= 4 || group.iter().all(|s| s.value == first.value))))?;
+                Some((c, d))
             };
             // todos los trozos juntos o, si encima asoma el pie de un texto, el mayor
             let whole = parts.iter().fold(None, |f: Option<Comp>, c| Some(f.map_or(**c, |f| join(f, c))))?;
