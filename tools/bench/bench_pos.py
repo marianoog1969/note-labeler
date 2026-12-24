@@ -4,7 +4,12 @@ casar sucesiones (los otros bancos de verovio sólo miran la primera parte y sal
 
 Uso:
   pip install verovio cairosvg; ./bancos_libres.sh CARPETA; cd coretest && cargo build --release && cd ..
-  python3 bench_pos.py CARPETA/{lieder|cuartetos|joplin|mozart|violin} N [carpeta_trabajo] [errores.json]
+  python3 bench_pos.py CARPETA/{lieder|cuartetos|joplin|mozart|violin|gallego} N [carpeta_trabajo] [errores.json]
+  gallego  300 melodías gallegas (muiñeiras, alboradas, jotas, pasodobles...) en MusicXML de github.com/hromerovelo/folkroot (BSD-2,
+           fichero LICENSE), carpeta folkroot/data/origin/musicxml_gal_dataset; ./bancos_libres.sh la descarga. La carpeta
+           musicxml_irl_dataset NO se usa (sale de TheSession), ni el corpus FGRC de la misma autora (su licencia sólo permite
+           investigación científica).
+  gralla   gralla y dulzaina, los .mxl de github.com/josepsanzcamp/gralla: sin licencia, sólo en local (ver bench_pdf.py).
 Mide sobre las notas que no son adorno: perdidas, sobrantes (una cabeza de adorno no cuenta), duración mal y
 alteración impresa mal leída. Dos voces al unísono que comparten cabeza cuentan como una nota, con cualquiera de sus figuras.
 """
