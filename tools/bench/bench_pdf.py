@@ -42,13 +42,17 @@ def medir(t):
     if not partes: return nom, None, []
     if not glob.glob(glob.escape(base) + '-*.png'):
         subprocess.run(['pdftoppm', '-r', '200', '-gray', '-png', f'{d}/{nom}.pdf', base], capture_output=True)
-    pent = []
+    pent, cortes, P = [], [0], len(partes)
     for png in sorted(glob.glob(glob.escape(base) + '-*.png')):
         a = json.loads(subprocess.run([BIN, png], capture_output=True, text=True).stdout or '{"staves":[]}')
-        if sum(map(len, pent)) > 0.97 * sum(map(len, partes)): break  # tras la partitura general vienen las particellas
         for i in range(len(a['staves'])): pent.append(sorted(((n['step'], round(dur(n), 3), n['x'], n['y'], png) for n in a['notes'] if n['staff'] == i), key=lambda n: n[2]))
-    P = len(partes); c = collections.Counter(obras=1); err = []
-    if not pent or len(pent) % P: return nom, collections.Counter(dudosas=1), []
+        cortes.append(len(pent))
+    # tras la partitura general pueden venir las particellas: se corta en la página que deja un número de notas más parecido
+    total = sum(map(len, partes))
+    cortes = [k for k in cortes if k and k % P == 0]
+    if not cortes: return nom, collections.Counter(dudosas=1), []
+    pent = pent[:min(cortes, key=lambda k: abs(sum(map(len, pent[:k])) - total))]
+    c = collections.Counter(obras=1); err = []
     for k, g in enumerate(partes):
         det = [n for s in pent[k::P] for n in s]
         c['notas'] += len(g); c['det'] += len(det); j0 = i0 = 0

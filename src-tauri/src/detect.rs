@@ -341,12 +341,12 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         let sp_i = staves[notes[i].staff].sp;
         let mut r = *cache
             .entry((x0, x1, cy as i32))
-            .or_insert_with(|| stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 0));
+            .or_insert_with(|| stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 0, hollow));
         // acorde de dos voces: una plica hacia arriba (voz de arriba) y otra hacia abajo (voz de abajo)
         let mates: Vec<usize> = (0..notes.len()).filter(|&j| rhy_src[j] == rhy_src[i]).collect();
         if !hollow && mates.len() >= 2 {
-            let up = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 1);
-            let dn = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, -1);
+            let up = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 1, false);
+            let dn = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, -1, false);
             if up.0 && dn.0 {
                 let mut steps: Vec<i32> = mates.iter().map(|&j| notes[j].step).collect();
                 steps.sort();
@@ -419,7 +419,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
                         let side = if notes[f].dir == 1 { rhy_src[f].1 } else { rhy_src[f].0 } as f32;
                         stem_run(&bin_line, w, h, rhy_src[f].0, rhy_src[f].1, cy, sp).map_or(false, |(x, a, b)| {
                             (x as f32 - side).abs() <= 0.25 * sp
-                                && (notes[g].x - x as f32).abs() < 0.75 * sp
+                                && (notes[g].x - x as f32).abs() < 0.8 * sp
                                 && (gy - cy).abs() > 0.7 * sp
                                 && gy > a as f32 - 0.2 * sp
                                 && gy < b as f32 + 0.2 * sp
@@ -540,7 +540,7 @@ fn share_chord_rhythm(
             continue;
         }
         let (tip, dir) = if over > under { (top, 1) } else { (low, -1) };
-        let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir);
+        let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir, src[tip].3);
         if stem {
             for j in group {
                 notes[j].stem = true;
@@ -1989,6 +1989,61 @@ fn wedge_shape(pix: &[usize], w: usize, by0: usize, by1: usize) -> bool {
     stem_side || ((top.max(bot) >= 0.85 * mx) && top.min(bot) <= 0.45 * mx)
 }
 
+/// La otra mitad del hueco de una cabeza que tiene una línea en medio: justo al otro lado de esa línea, otro hueco cerrado y
+/// de anchura parecida, y entre los dos miden lo que el hueco de una cabeza. Devuelve (área, suma x, suma y, caja).
+fn other_half(clean: &[u8], w: usize, h: usize, pix: &[usize], (bx0, by0, bx1, by1): (usize, usize, usize, usize), s: &Staff) -> Option<(usize, f32, f32, (usize, usize, usize, usize))> {
+    let sp = s.sp;
+    if (by1 - by0 + 1) as f32 > 0.5 * sp {
+        return None;
+    }
+    let thick = (s.line_px.ceil() as usize + 2).min(h);
+    for down in [true, false] {
+        let edge = if down { by1 } else { by0 };
+        let y_line = edge as f32 + if down { 1.0 } else { -1.0 } * (0.5 * s.line_px + 0.5);
+        if ((y_line - s.top) / sp - ((y_line - s.top) / sp).round()).abs() > 0.17 {
+            continue;
+        }
+        // píxeles blancos al otro lado de la línea en las columnas del hueco (alguno puede caer ya fuera de la cabeza)
+        let starts = pix.iter().filter(|&&p| (p / w).abs_diff(edge) <= 1).filter_map(|&p| {
+            let (x, y) = (p % w, p / w);
+            let at = |d: usize| if down { y + d } else { y.wrapping_sub(d) };
+            let d = (1..=thick + 1).find(|&d| at(d) < h && clean[at(d) * w + x] == 1)?;
+            let e = (d + 1..=d + thick).find(|&e| at(e) < h && clean[at(e) * w + x] == 0)?;
+            Some(at(e) * w + x)
+        });
+        let limit = (0.6 * sp * sp) as usize;
+        let mut seen = std::collections::HashSet::new();
+        for start in starts {
+            if !seen.insert(start) {
+                continue;
+            }
+            let mut stack = vec![start];
+            let (mut n, mut sx, mut sy, mut b) = (0usize, 0f32, 0f32, (usize::MAX, usize::MAX, 0usize, 0usize));
+            while let Some(i) = stack.pop() {
+                let (x, y) = (i % w, i / w);
+                (n, sx, sy) = (n + 1, sx + x as f32, sy + y as f32);
+                b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+                if n > limit || x == 0 || y == 0 || x + 1 >= w || y + 1 >= h {
+                    n = usize::MAX;
+                    break;
+                }
+                for k in [i - 1, i + 1, i - w, i + w] {
+                    if clean[k] == 0 && seen.insert(k) {
+                        stack.push(k);
+                    }
+                }
+            }
+            let (tall, wide) = ((by1.max(b.3) - by0.min(b.1) + 1) as f32, (bx1.max(b.2) - bx0.min(b.0) + 1) as f32);
+            // (el hueco va inclinado: la mitad de abajo queda más a la izquierda)
+            let shared = bx1.min(b.2) as f32 - bx0.max(b.0) as f32;
+            if n <= limit && n as f32 >= 0.04 * sp * sp && tall <= 0.95 * sp && wide <= 1.4 * sp && shared >= 0.12 * sp {
+                return Some((n, sx, sy, b));
+            }
+        }
+    }
+    None
+}
+
 fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staff], sp: f32, strict: bool) -> Vec<Hollow> {
     let mut seen = vec![false; w * h];
     let mut out = Vec::new();
@@ -2119,6 +2174,13 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 let (span, thick) = whole;
                 let span_ok = span >= 1.0 * sp && span <= 2.0 * sp;
                 if span_ok && (has_stem(stem_bin, w, h, &comp, cy, sp) || thick) {
+                    // una línea del pentagrama (o adicional) que cruza la cabeza parte el hueco en dos: la altura es la de la
+                    // cabeza entera, no la de la mitad que se ha visto
+                    if let Some((area2, sx2, sy2, b)) = other_half(clean, w, h, &pix, (bx0, by0, bx1, by1), s) {
+                        let n = (area + area2) as f32;
+                        out.push(Hollow { wedge: false, cx: (sx + sx2) / n, cy: (sy + sy2) / n, x0: hd.x0.min(b.0.saturating_sub(e)), y0: hd.y0.min(b.1.saturating_sub(e)), x1: hd.x1.max(b.2 + e), y1: hd.y1.max(b.3 + e) });
+                        continue;
+                    }
                     out.push(hd);
                 }
             }
@@ -2425,8 +2487,9 @@ fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f32)]
 /// Busca la plica de una cabeza (columnas de sus bordes) y cuenta las barras o corchetes de su extremo.
 /// Devuelve (tiene plica, nº de barras).
 /// `want`: 0 = la plica que haya; 1 / -1 = sólo una plica hacia arriba / abajo.
+/// `hollow`: la cabeza es hueca y su caja, la del hueco.
 /// 2 / -2 = la plica va hacia arriba / abajo aunque por el otro lado sea más larga (cruza las demás cabezas del acorde).
-fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32, want: i8) -> (bool, u8, i8) {
+fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32, want: i8, hollow: bool) -> (bool, u8, i8) {
     let need = (2.4 * sp) as usize;
     let reach = (8.0 * sp) as isize;
     let ya = (cy as isize - reach).max(0) as usize;
@@ -2434,7 +2497,22 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     // (columna, inicio, fin) de la racha vertical más larga que atraviesa la cabeza
     let mut best: Option<(usize, usize, usize)> = None;
     let mut proper: Option<(usize, usize, usize)> = None;
-    let cols: Vec<usize> = (0..3).map(|k| x0 + k).chain((0..4).map(|k| x1.saturating_sub(k))).chain([x1 + 1, x1 + 2]).collect();
+    let mut cols: Vec<usize> = (0..3).map(|k| x0 + k).chain((0..4).map(|k| x1.saturating_sub(k))).chain([x1 + 1, x1 + 2]).collect();
+    if hollow {
+        // (x0, x1) sale del hueco de la cabeza: con un contorno grueso, la plica queda más afuera. Se sigue la tinta de la
+        // cabeza hacia ese lado, por debajo de su centro a la izquierda y por encima a la derecha.
+        let m = (0.35 * sp) as usize;
+        let q = (0.45 * sp) as usize;
+        let cy = cy as usize;
+        for y in cy..=(cy + q).min(h - 1) {
+            cols.extend((1..=m).take_while(|&k| k < x0 && dark[y * w + x0 - k] == 1).map(|k| x0 - k));
+        }
+        for y in cy.saturating_sub(q)..=cy {
+            cols.extend((1..=m).take_while(|&k| x1 + k < w && dark[y * w + x1 + k] == 1).map(|k| x1 + k));
+        }
+        cols.sort();
+        cols.dedup();
+    }
     for x in cols {
         if x >= w {
             continue;
