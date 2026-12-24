@@ -2846,7 +2846,7 @@ fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, 
     let ya = (cy - 0.8 * sp).max(0.0) as usize;
     let yb = ((cy + 0.45 * sp) as usize).min(h - 1);
     let bar = s.barlines.iter().copied().filter(|&b| b > x1 as f32).fold(f32::MAX, f32::min);
-    let bad = |d: &Comp| d.x0 as f32 > bar || line_scrap(bin, w, d, sp) || repeat_dot(clean, w, h, d, s) || not_dot(d);
+    let bad = |d: &Comp| d.x0 as f32 > bar || line_scrap(bin, w, d, sp) || repeat_dot(clean, bin, w, h, d, s) || cut_slur(clean, w, h, d, s) || not_dot(d);
     let xa = x1 + (0.35 * sp) as usize;
     let xb = (x1 as f32 + 1.45 * sp) as usize;
     let first = find_dot(clean, w, h, xa, xb, ya, yb, sp, &bad)
@@ -2871,8 +2871,32 @@ fn line_scrap(bin: &[u8], w: usize, d: &Comp, sp: f32) -> bool {
         && (d.y0..=d.y1).all(|y| bin[y * w + d.x0 - 1] == 1 && bin[y * w + d.x1 + 1] == 1)
 }
 
+/// Arranque de una ligadura cortado al borrar la línea del pentagrama que cruza: el trozo suelto llega hasta la línea y el
+/// trazo sigue al otro lado. Un puntillo está en el centro de un espacio y no toca ninguna línea.
+fn cut_slur(clean: &[u8], w: usize, h: usize, d: &Comp, s: &Staff) -> bool {
+    let half = 0.5 * s.line_px;
+    let from_mid = (((d.y0 + d.y1) as f32 / 2.0 - s.top) / s.sp).rem_euclid(1.0) - 0.5;
+    if from_mid.abs() < 0.13 {
+        return false; // centrado en un espacio, como un puntillo
+    }
+    if from_mid.abs() > 0.36 {
+        return true; // encima de una línea nunca hay un puntillo
+    }
+    (0..5).any(|k| {
+        let line = s.top + k as f32 * s.sp;
+        // primera fila al otro lado de la línea
+        let (gap, down) = if line > d.y1 as f32 { (line - half - d.y1 as f32, true) } else if line < d.y0 as f32 { (d.y0 as f32 - line - half, false) } else { return false };
+        if gap > 2.0 {
+            return false;
+        }
+        let far = |j: usize| if down { (line + half).ceil() as usize + j } else { ((line - half).floor() as usize).saturating_sub(j) };
+        let (xa, xb) = (d.x0 as f32 - 0.1 * s.sp, d.x1 as f32 + 0.8 * s.sp);
+        (1..4).any(|j| far(j) < h && (xa as usize..=(xb as usize).min(w - 1)).filter(|&x| clean[far(j) * w + x] == 1).count() >= 2)
+    })
+}
+
 /// ¿Es uno de los dos puntos de una repetición? Los dos están en los espacios centrales, uno encima del otro.
-fn repeat_dot(clean: &[u8], w: usize, h: usize, d: &Comp, s: &Staff) -> bool {
+fn repeat_dot(clean: &[u8], bin: &[u8], w: usize, h: usize, d: &Comp, s: &Staff) -> bool {
     let (cx, cy) = ((d.x0 + d.x1) as f32 / 2.0, (d.y0 + d.y1) as f32 / 2.0);
     let (y1, y2) = (s.top + 1.5 * s.sp, s.top + 2.5 * s.sp);
     let mate = if (cy - y1).abs() < 0.3 * s.sp {
@@ -2882,7 +2906,16 @@ fn repeat_dot(clean: &[u8], w: usize, h: usize, d: &Comp, s: &Staff) -> bool {
     } else {
         return false;
     };
-    repeat_near(s, d.x1) && dot_at_side(clean, w, h, cx, mate, s.sp, 1)
+    let near = |v: f32, m: f32| ((v - m * s.sp).max(0.0) as usize, (v + m * s.sp) as usize);
+    let ((xa, xb), (ya, yb)) = (near(cx, 0.12), near(mate, 0.12));
+    let twin = find_dot(clean, w, h, xa, xb, ya, yb.min(h - 1), s.sp, &|o| ((o.x0 + o.x1) as f32 / 2.0 - cx).abs() > 0.15 * s.sp || (o.y1 - o.y0).abs_diff(d.y1 - d.y0) > 2);
+    if twin.is_none() {
+        return false;
+    }
+    // la barra gruesa que cierra la repetición, aunque no se haya reconocido como barra de compás
+    let full = |x: usize| (s.top as usize..=s.bottom as usize).filter(|&y| bin[y * w + x] == 1).count() as f32 >= 0.97 * (s.bottom - s.top);
+    let (xa, xb) = (d.x1 + 1, ((d.x1 as f32 + 2.4 * s.sp) as usize).min(w - 1));
+    repeat_near(s, d.x1) || (xa..=xb).filter(|&x| full(x)).count() as f32 >= 0.4 * s.sp
 }
 
 /// Puntillo pegado a otro trazo fino (el arranque de una ligadura o la punta de un corchete): la única parte gruesa de la
