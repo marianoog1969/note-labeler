@@ -5,7 +5,8 @@ casar sucesiones (los otros bancos de verovio sólo miran la primera parte y sal
 Uso:
   pip install verovio cairosvg; ./bancos_libres.sh CARPETA; cd coretest && cargo build --release && cd ..
   python3 bench_pos.py CARPETA/{lieder|cuartetos|joplin|mozart|violin} N [carpeta_trabajo] [errores.json]
-Mide sobre las notas que no son adorno: perdidas, sobrantes (una cabeza de adorno no cuenta) y duración mal.
+Mide sobre las notas que no son adorno: perdidas, sobrantes (una cabeza de adorno no cuenta), duración mal y
+alteración impresa mal leída. Dos voces al unísono que comparten cabeza cuentan como una nota, con cualquiera de sus figuras.
 """
 import collections, glob, json, multiprocessing, os, subprocess, sys
 import xml.etree.ElementTree as ET
@@ -13,12 +14,12 @@ S = os.path.dirname(os.path.abspath(__file__))
 BIN = S + '/coretest/target/release/coretest'
 XID = '{http://www.w3.org/XML/1998/namespace}id'; HREF = '{http://www.w3.org/1999/xlink}href'
 PAG = (1653, 2339)  # A4 a 200 ppp
-SILENCIO = {'whole': 4, 'half': 2, 'quarter': 1, 'eighth': 0.5, 'sixteenth': 0.25}
+ALT = {None: None, 's': '#', 'f': 'b', 'n': 'n'}  # las dobles no las distingue el detector
 puntos = lambda d: 1.75 if d >= 2 else 1.5 if d == 1 else 1
 local = lambda e: e.tag.split('}')[-1]
 
 def figuras(mei):
-    """id de cada nota o silencio -> (clase, duración en negras, adorno)."""
+    """id de cada nota o silencio -> (clase, duración en negras, adorno, alteración impresa)."""
     out = {}
     def baja(e, f, grupo, acorde):
         t = local(e)
@@ -27,14 +28,15 @@ def figuras(mei):
         if t in ('note', 'rest', 'mRest'):
             de = lambda k: e.get(k) if e.get(k) is not None or acorde is None else acorde.get(k)
             d = de('dur')
-            if t == 'mRest' or d is None or not d.isdigit(): out[e.get(XID)] = (t, None, False)
-            else: out[e.get(XID)] = (t, 4 / int(d) * puntos(int(de('dots') or 0)) * grupo, de('grace') is not None)
+            if t == 'mRest' or d is None or not d.isdigit(): out[e.get(XID)] = (t, None, False, None)
+            else: out[e.get(XID)] = (t, 4 / int(d) * puntos(int(de('dots') or 0)) * grupo, de('grace') is not None,
+                                    next((h.get('accid') for h in e if local(h) == 'accid' and h.get('accid')), e.get('accid')))
         for h in e: baja(h, f, grupo, acorde)
     baja(ET.fromstring(mei), None, 1.0, None)
     return out
 
 def grabar(p, base):
-    """PNG de la primera página y su solución [[clase, x, y, duración, adorno]]."""
+    """PNG de la primera página y su solución [[clase, x, y, duración, adorno, alteración]]."""
     if os.path.exists(base + '.json'): return json.load(open(base + '.json'))
     import cairosvg, verovio
     verovio.enableLog(verovio.LOG_OFF)
@@ -52,9 +54,9 @@ def grabar(p, base):
         if c and c[0] in ('note', 'rest', 'mRest') and e.get('id') in fig: dueño = e.get('id')
         if c and c[0] in ('accid', 'artic', 'dots', 'verse', 'flag', 'stem'): return
         if local(e) == 'use' and dueño:
-            t, d, ad = fig[dueño]; x, y = float(e.get('x', 0)), float(e.get('y', 0))
+            t, d, ad, al = fig[dueño]; x, y = float(e.get('x', 0)), float(e.get('y', 0))
             if tr.startswith('translate('): x, y = 0, 0
-            g.append([t, (ox + x) * k, (oy + y) * k, d, ad]); dueño = None
+            g.append([t, (ox + x) * k, (oy + y) * k, d, ad, al]); dueño = None
         for h in e: baja(h, ox, oy, k, dueño)
     baja(raiz, 0.0, 0.0, 1.0, None)
     cairosvg.svg2png(bytestring=svg.encode(), write_to=base + '.png', output_width=PAG[0], output_height=PAG[1], background_color='white')
@@ -74,9 +76,15 @@ def medir(t):
     if not a['staves']: return p, None, []
     sp = a['staves'][0]['sp']; c = collections.Counter(); err = []
     pend = {i: n for i, n in enumerate(a['notes'])}
-    pares = []
-    for j, (cl, x, y, d, ad) in enumerate(g):
+    # unísonos: la misma cabeza para dos voces
+    juntas = []
+    for cl, x, y, d, ad, al in g:
         if cl != 'note': continue
+        q = next((q for q in juntas if abs(q[0] - x) < 0.3 * sp and abs(q[1] - y) < 0.2 * sp and q[3] == ad), None)
+        if q: q[2].append(d); q[4] = q[4] or al
+        else: juntas.append([x, y, [d], ad, al])
+    pares = []
+    for j, (x, y, d, ad, al) in enumerate(juntas):
         x += 0.6 * sp  # el origen del glifo es su borde izquierdo
         for i, n in pend.items():
             dx, dy = abs(n['x'] - x), abs(n['y'] - y)
@@ -84,11 +92,15 @@ def medir(t):
     casada = {}
     for _, j, i in sorted(pares):
         if j not in casada and i in pend: casada[j] = pend.pop(i)
-    for j, (cl, x, y, d, ad) in enumerate(g):
-        if cl != 'note' or ad or d is None: continue
+    for j, (x, y, ds, ad, al) in enumerate(juntas):
+        ds = [d for d in ds if d is not None]
+        if ad or not ds: continue
+        d = ds[0]
         c['notas'] += 1; n = casada.get(j)
-        if n is None: c['perdidas'] += 1; err.append((base + '.png', 'perdida %g' % round(d, 3), x + 0.6 * sp, y))
-        elif abs(dur(n) - d) > 1e-3 and d >= 0.08:
+        if n is None:
+            c['perdidas'] += 1; err.append((base + '.png', 'perdida %g' % round(d, 3), x + 0.6 * sp, y)); continue
+        if al in ALT and n['acc'] != ALT[al]: c['alt_mal'] += 1; err.append((base + '.png', 'alt %s>%s' % (al, n['acc']), n['x'], n['y']))
+        if all(abs(dur(n) - q) > 1e-3 for q in ds) and d >= 0.08:
             c['dur_mal'] += 1; err.append((base + '.png', '%g>%g' % (round(d, 3), round(dur(n), 3)), n['x'], n['y']))
     for n in pend.values(): c['sobrantes'] += 1; err.append((base + '.png', 'sobra %g' % round(dur(n), 3), n['x'], n['y']))
     return p, c, err
@@ -106,4 +118,4 @@ if __name__ == '__main__':
     if len(sys.argv) > 4: json.dump(E, open(sys.argv[4], 'w'))
     print('errores más frecuentes:', collections.Counter(e[1] for e in E).most_common(20))
     n = max(1, T['notas'])
-    print('TOTAL', nom, dict(T), 'perdidas %.2f%% sobrantes %.2f%% duración mal %.2f%%' % (100 * T['perdidas'] / n, 100 * T['sobrantes'] / n, 100 * T['dur_mal'] / n))
+    print('TOTAL', nom, dict(T), 'perdidas %.2f%% sobrantes %.2f%% duración mal %.2f%% alteración mal %.2f%%' % (100 * T['perdidas'] / n, 100 * T['sobrantes'] / n, 100 * T['dur_mal'] / n, 100 * T['alt_mal'] / n))

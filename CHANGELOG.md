@@ -12,6 +12,8 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Notas con la duración mal en las 1.044 melodías de `bench_abc.py`: 178 → 143. Compases que cuadran: `real_abc` 82,4 % → 84,6 %, `real_ly` 86,9 % → 87,7 %, `bww` 78,8 % → 79,6 %. Ningún banco baja.
 - Detector: las notas de un acorde salían con duraciones distintas cuando era ancho (octavas de piano). Cada cabeza buscaba la punta de la plica por su cuenta y tomaba otra cabeza por una barra. Ahora las barras se cuentan una vez por plica, desde la cabeza más cercana a la punta.
 - Banco nuevo `bench_pos.py`: partituras reales con todas sus partes, acordes y voces, con la posición y la figura exactas de cada nota. Duraciones mal: Joplin 9,1 % → 1,5 %, Mozart 8,4 % → 6,4 %, lieder 11,5 % → 7,0 %, cuartetos 4,0 % → 3,4 %.
+- Detector: en los acordes con notas contiguas (una segunda, con una cabeza a cada lado de la plica) se perdían las dos cabezas y las que tocaban. Ahora se parte el bulto por la plica. Cada nota busca su alteración y su puntillo desde los bordes de las dos cabezas.
+- `bench_pos.py` cuenta los unísonos como una sola cabeza y mide también las alteraciones impresas. Notas perdidas: Joplin 4,6 % → 0,3 %, lieder 4,3 % → 0,8 %, Mozart 1,4 % → 0,3 %.
 
 ## 2.6.0
 - Detector: la figura de la indicación de tempo («♩ = 85», «♩. = 100») se leía como una nota muy aguda y descuadraba el primer compás. Ahora una cabeza fuera del pentagrama junto a un signo «=» a su misma altura no cuenta como nota.
