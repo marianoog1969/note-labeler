@@ -4063,7 +4063,8 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         }
         // dos cifras apiladas (6 sobre 8): indicación de compás; fuera del pentagrama puede ser un «3» con un acorde debajo
         let stack = if cy > staves[si].top && cy < staves[si].bottom { 1.5 } else { 0.5 };
-        if cands.iter().any(|(o, _)| {
+        // (con corchete a los lados no hay duda)
+        if bracket.is_none() && cands.iter().any(|(o, _)| {
             let ocx = (o.x0 + o.x1) as f32 / 2.0;
             let (oy0, oy1) = (o.y0 as f32, o.y1 as f32);
             (ocx - cx).abs() < 0.7 * sp && ((oy0 > c.y1 as f32 && oy0 - (c.y1 as f32) < stack * sp) || (c.y0 as f32 > oy1 && (c.y0 as f32) - oy1 < stack * sp)) && (o.y1 - o.y0 + 1) as f32 <= 1.6 * sp
@@ -4235,7 +4236,7 @@ fn italic_digit(img: &[u8], w: usize, c: &Comp) -> Option<u8> {
     DIGITS.iter().map(|(d, t)| (far(t), *d)).min().filter(|&(n, _)| n <= 38).map(|(_, d)| d)
 }
 
-/// Grupos de 2, 4, 5 y 7 notas unidas por una barra, con su cifra al otro lado de la barra, en el centro. Una cifra suelta
+/// Grupos de 2 a 5 y de 7 notas unidas por una barra, con su cifra al otro lado de la barra, en el centro. Una cifra suelta
 /// también puede ser una digitación o un número de compás: sólo vale si es justo el número de notas que une la barra.
 fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &[Rest]) {
     let mut hits: Vec<(Vec<usize>, u8)> = Vec::new();
@@ -4247,7 +4248,7 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
             let group = &slots[a..b];
             a = b;
             let n = group.len();
-            if !matches!(n, 2 | 4 | 5 | 7) || group.iter().any(|s| s.tuplet != 0) {
+            if !matches!(n, 2..=5 | 7) || group.iter().any(|s| s.tuplet != 0) {
                 continue;
             }
             // puntas de las plicas de los extremos
