@@ -2,9 +2,9 @@
 import type { NoteState } from "./types";
 import type { Slot } from "./player";
 
-/** Cifras de grupo especial que se reconocen: 3 (tresillo), 5 (quintillo), 6 (seisillo), 7 (septillo) y, en compases de tres (6/8, 9/8...), 2 (dosillo) y 4 (cuatrillo). */
-export const TUPLETS = [3, 2, 4, 5, 6, 7] as const;
-/** Notas reales / notas normales: 3:2, 5:4, 6:4, 7:4; dosillo 2:3 y cuatrillo 4:3. */
+/** Cifras de grupo especial que se reconocen: 3 (tresillo), 5 (quintillo), 6 (seisillo), 7 (septillo), 9 (nonillo) y, en compases de tres (6/8, 9/8...), 2 (dosillo) y 4 (cuatrillo). */
+export const TUPLETS = [3, 2, 4, 5, 6, 7, 9] as const;
+/** Notas reales / notas normales: 3:2, 5:4, 6:4, 7:4, 9:8; dosillo 2:3 y cuatrillo 4:3. */
 export function tupRatio(t: number): { actual: number; normal: number } {
   if (t === 2) return { actual: 2, normal: 3 };
   if (t === 4) return { actual: 4, normal: 3 };
@@ -12,6 +12,7 @@ export function tupRatio(t: number): { actual: number; normal: number } {
   if (t === 5) return { actual: 5, normal: 4 };
   if (t === 6) return { actual: 6, normal: 4 };
   if (t === 7) return { actual: 7, normal: 4 };
+  if (t === 9) return { actual: 9, normal: 8 };
   return { actual: 1, normal: 1 };
 }
 const tupFactor = (t: number) => { const q = tupRatio(t); return q.normal / q.actual; };

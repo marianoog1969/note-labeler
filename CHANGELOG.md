@@ -20,8 +20,14 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: los tresillos sin cifra ya no se sobrentienden después de un cambio de compás (al pasar a 6/8, las corcheas salían como tresillos).
 - Detector: corcheas en el extremo de una barra muy inclinada, que se leían como negras.
 - Con estas ocho mejoras, duraciones mal: gaita gallega 267 → 53 de 70.610 notas, gralla 137 → 86 de 40.233, PDF reales 1.406 → 929, Joplin 208 → 159, cuartetos 69 → 49, violín 3 → 0. Notas perdidas: gaita escocesa 6 → 2 de 19.016, PDF reales 2.834 → 2.372, lieder 138 → 94. Compases que cuadran: `bombarda` 92,5 % → 93,1 %, Mutopia 83,0 % → 83,2 %. Sólo empeora una nota, en una melodía de `clc`.
-- Banco nuevo `folkoteca.py`: gaita gallega de la Folkoteca Galega (CC BY-NC 4.0, sólo para medir en local), con el PDF que publica y su solución. En 343 piezas y 62.302 notas: 6 perdidas, 3 falsas y 64 con la duración mal.
+- Banco nuevo `folkoteca.py`: gaita gallega de la Folkoteca Galega (CC BY-NC 4.0, sólo para medir en local), con el PDF que publica y su solución. Son 1.421 partituras; se mide una de cada cuatro.
 - `bench_pdf.py` tiene en cuenta la clave (de fa, de do o con octava). Antes daba por perdidas notas bien leídas: en gralla y dulzaina son 1.090, no 2.372.
+- Detector: blancas y redondas sobre una línea (o en la primera adicional) que se perdían cuando la línea parte el hueco en dos y el contorno es fino.
+- Detector: primera nota de un pentagrama que se perdía cuando encima empieza una casilla («1.»).
+- Detector: letras leídas como redondas («ritardando», «Retrouso») y un 2/4 que dejaba una blanca falsa.
+- Grupos de 9 notas (9 en lugar de 8), también a mano; dos grupos de 5 o de 7 bajo la misma barra; un «3» para seis notas iguales; «3», «4» y «5» que cruzan una línea o están cerca de un texto.
+- Folkoteca Galega (347 piezas, 62.744 notas): notas perdidas 6 → 1, falsas 3 → 0, duraciones mal 64 → 14. En 86 piezas que no se usaron para corregir: duraciones mal 20 → 7. Notas perdidas: gralla y dulzaina 1.090 → 1.028, cuartetos 59 → 44, Mozart 51 → 40, lieder 94 → 85.
+- Pendiente: un grupo de 7 corcheas que llena un 6/8 se cuenta como 7 en lugar de 4, no en lugar de 6.
 
 ## 2.7.0
 - Detector: silencios que no se leían: el de negra de abcm2ps cuando su trazo sale casi recto, y los de corchea y semicorchea pegados al corchete de la nota anterior o a la cabeza de la siguiente.
