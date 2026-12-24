@@ -27,6 +27,11 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: letras leídas como redondas («ritardando», «Retrouso») y un 2/4 que dejaba una blanca falsa.
 - Grupos de 9 notas (9 en lugar de 8), también a mano; dos grupos de 5 o de 7 bajo la misma barra; un «3» para seis notas iguales; «3», «4» y «5» que cruzan una línea o están cerca de un texto.
 - Folkoteca Galega (347 piezas, 62.744 notas): notas perdidas 6 → 1, falsas 3 → 0, duraciones mal 64 → 14. En 86 piezas que no se usaron para corregir: duraciones mal 20 → 7. Notas perdidas: gralla y dulzaina 1.090 → 1.028, cuartetos 59 → 44, Mozart 51 → 40, lieder 94 → 85.
+- Detector (gaita gallega de Sibelius): el adorno con la plica tachada se leía como un silencio de semicorchea. En las 45 partituras de la Cumbria Gaita Band había 90 silencios falsos y no queda ninguno.
+- Detector: los PDF antiguos de gaita con cabezas pequeñas y barras finas perdían muchas notas y leían corcheas como negras. Si toda la página usa esas cabezas, ahora se admiten.
+- Detector: puntillos falsos en una nota cuyo corchete toca el adorno o el becuadro siguiente, y puntillos de 5 píxeles que no se veían.
+- Detector: blancas en la primera línea adicional que se perdían cuando esa línea está impresa en gris.
+- En los PDF nuevos de gaita gallega (Cumbria, Seivane y Breizh Partitions, sólo en local) cuadran 3.101 de 3.162 compases; antes, 3.054 de 3.159. Gralla y dulzaina: notas perdidas 1.028 → 1.014, duraciones mal 917 → 909.
 - Pendiente: un grupo de 7 corcheas que llena un 6/8 se cuenta como 7 en lugar de 4, no en lugar de 6.
 
 ## 2.7.0
