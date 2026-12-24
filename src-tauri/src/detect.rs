@@ -3062,7 +3062,8 @@ fn cut_slur(clean: &[u8], w: usize, h: usize, d: &Comp, s: &Staff) -> bool {
     if from_mid.abs() > 0.36 {
         return true; // encima de una línea nunca hay un puntillo
     }
-    (0..5).any(|k| {
+    // (también las líneas adicionales, que se borran a la altura que les toca aunque ahí sólo pase la ligadura)
+    (-4i32..=8).any(|k| {
         let line = s.top + k as f32 * s.sp;
         // primera fila al otro lado de la línea
         let (gap, down) = if line > d.y1 as f32 { (line - half - d.y1 as f32, true) } else if line < d.y0 as f32 { (d.y0 as f32 - line - half, false) } else { return false };
