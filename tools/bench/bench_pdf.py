@@ -4,10 +4,11 @@ MusicXML. Los demás bancos los graba una herramienta aquí mismo; éste es el t
   gralla  Repertorio de gralla y dulzaina (parientes de la gaita: doble caña, toques de calle y de baile), de
           github.com/josepsanzcamp/gralla. SIN licencia declarada: el autor de Note Labeler pidió usarlo igualmente, sólo para
           medir el detector en local. Se descarga a la carpeta de trabajo y nunca se copia ni se distribuye.
+  folkoteca  Piezas de gaita gallega de la Folkoteca Galega (CC BY-NC 4.0), con el PDF que publica; las baja folkoteca.py.
 
 Uso:
   apt install poppler-utils; cd coretest && cargo build --release && cd ..
-  python3 bench_pdf.py CARPETA_DEL_REPOSITORIO/files N [carpeta_trabajo] [errores.json]
+  python3 bench_pdf.py {CARPETA_DEL_REPOSITORIO/files|CARPETA_DE_FOLKOTECA} N [carpeta_trabajo] [errores.json]
 Entran las obras con .mxl y .pdf en las que ninguna parte tiene acordes ni dos voces y el PDF tiene un número de pentagramas
 múltiplo del de partes. Cada parte se casa como sucesión de alturas; las obras en las que casa menos del 60 % se
 apartan (el PDF es otra versión) y salen en la cuenta «dudosas», con su nombre.
@@ -16,6 +17,7 @@ import collections, difflib, glob, json, multiprocessing, os, re, subprocess, sy
 import xml.etree.ElementTree as ET
 from bench_pos import BIN, dur
 TIPO = {'whole': 4, 'half': 2, 'quarter': 1, 'eighth': .5, '16th': .25, '32nd': .125}
+CLAVE = {'G': (32, 2), 'F': (24, 4), 'C': (28, 3)}  # altura de la línea que marca la clave y línea habitual
 
 def solucion(p):
     """Por cada parte, [(altura diatónica escrita, duración en negras)]; None si no se puede casar en orden."""
@@ -23,15 +25,18 @@ def solucion(p):
     f = next(n for n in z.namelist() if n.endswith(('.xml', '.musicxml')) and 'META-INF' not in n)
     partes = []
     for parte in ET.fromstring(z.read(f)).findall('part'):
-        g = []
-        for n in parte.iter('note'):
+        g = []; base = 30  # altura diatónica de la línea de abajo: mi4 en clave de sol
+        for n in parte.iter():
+            if n.tag == 'clef' and n.get('number', '1') == '1' and n.findtext('sign') in CLAVE:
+                s = n.findtext('sign'); base = CLAVE[s][0] - 2 * (int(n.findtext('line') or CLAVE[s][1]) - 1) + 7 * int(n.findtext('clef-octave-change') or 0)
+            if n.tag != 'note': continue
             if n.find('grace') is not None or n.find('rest') is not None: continue
             if n.find('chord') is not None or n.findtext('voice', '1') != '1' or n.find('pitch') is None: return None
             t = TIPO.get(n.findtext('type'))
             if t is None: return None
             d = t * {0: 1, 1: 1.5}.get(len(n.findall('dot')), 1.75); tm = n.find('time-modification')
             if tm is not None: d *= int(tm.findtext('normal-notes')) / int(tm.findtext('actual-notes'))
-            g.append(('CDEFGAB'.index(n.findtext('pitch/step')) - 2 + 7 * (int(n.findtext('pitch/octave')) - 4), d))
+            g.append(('CDEFGAB'.index(n.findtext('pitch/step')) + 7 * int(n.findtext('pitch/octave')) - base, d))
         partes.append(g)
     return partes if partes and all(len(g) > 7 for g in partes) else None
 
