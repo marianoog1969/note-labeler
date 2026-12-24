@@ -1847,9 +1847,9 @@ fn thin_stem(clean: &[u8], w: usize, (x0, x1): (usize, usize), (y0, y1): (usize,
             if (wide[(ink.len() * 3 / 10).min(ink.len() - 1)] as f32) < 0.27 * sp {
                 return true;
             }
-            // más alto que una cifra: el palo de un «4» encima de otro (gruesos, con el pie y la punta más anchos) o una
-            // barra gruesa, igual de ancha en toda su altura
-            if best as f32 > 3.5 * sp && wide[ink.len() * 9 / 10] <= wide[ink.len() / 10] + 1 {
+            // más alto que una cifra: el palo de un «4» encima de otro (gruesos, con el pie y la punta más anchos), la plica
+            // de una corchea (fina en la mitad de las filas) o una barra gruesa, igual de ancha en toda su altura
+            if best as f32 > 3.2 * sp && ((wide[ink.len() / 2] as f32) < 0.4 * sp || wide[ink.len() * 9 / 10] <= wide[ink.len() / 10] + 1) {
                 return true;
             }
         }
