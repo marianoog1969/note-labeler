@@ -3,7 +3,7 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
-## Sin publicar
+## 2.7.0
 - Detector: silencios que no se leían: el de negra de abcm2ps cuando su trazo sale casi recto, y los de corchea y semicorchea pegados al corchete de la nota anterior o a la cabeza de la siguiente.
 - Detector: ya no se leen como silencio los becuadros y bemoles de un cambio de armadura, el «3» de un tresillo apoyado en una línea del pentagrama ni las cifras de un cambio de compás. Ese «3» además dejaba fuera del tresillo a una de sus notas.
 - `bench_abc.py` mide ahora los silencios. En sus 1.044 melodías, perdidos: 56 → 8 de 417; falsos: 27 → 1; con otra figura: 8 → 3. Mutopia: 81,1 % → 82,2 % de compases que cuadran.
