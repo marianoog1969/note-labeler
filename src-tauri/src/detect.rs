@@ -1787,31 +1787,43 @@ fn c_like(clean: &[u8], w: usize, c: &Comp, mid: f32, sp: f32) -> bool {
     reach(by0, by0 + e) && reach(by1 - e, by1)
 }
 
-/// Dos cifras apiladas: sin trazos verticales largos y finos (plicas, barras) y con tinta a lo ancho en la mayoría de filas de cada mitad.
-fn digit_like(clean: &[u8], w: usize, x0: usize, x1: usize, y0: usize, y1: usize, sp: f32) -> bool {
-    let bw = (x1 - x0 + 1) as f32;
+/// ¿Hay en la caja un trazo vertical largo y fino, como una plica o una barra?
+fn thin_stem(clean: &[u8], w: usize, (x0, x1): (usize, usize), (y0, y1): (usize, usize), sp: f32) -> bool {
     for x in x0..=x1 {
         let (mut run, mut best) = (0usize, 0usize);
         for y in y0..=y1 {
             if clean[y * w + x] == 1 { run += 1; best = best.max(run); } else { run = 0; }
         }
-        if best as f32 > 3.5 * sp {
-            return false;
-        }
         if best as f32 > 2.6 * sp {
             // el lado izquierdo de un «6» y el del «8» de debajo se tocan y suman ~3 espacios, pero son trazos gruesos:
             // en una plica la tinta es estrecha en casi toda su altura
-            let narrow = |y: usize| -> bool {
+            let width = |y: usize| -> usize {
                 let a = (0..x).rev().take_while(|&k| clean[y * w + k] == 1).count();
                 let b = (x + 1..w).take_while(|&k| clean[y * w + k] == 1).count();
-                ((a + b + 1) as f32) < 0.27 * sp
+                a + b + 1
             };
             let ink: Vec<usize> = (y0..=y1).filter(|&y| clean[y * w + x] == 1).collect();
-            if ink.iter().filter(|&&y| narrow(y)).count() as f32 >= 0.3 * ink.len() as f32 {
-                return false;
+            let mut wide: Vec<usize> = ink.iter().map(|&y| width(y)).collect();
+            wide.sort();
+            if (wide[(ink.len() * 3 / 10).min(ink.len() - 1)] as f32) < 0.27 * sp {
+                return true;
+            }
+            // más alto que una cifra: el palo de un «4» encima de otro (gruesos, con el pie y la punta más anchos) o una
+            // barra gruesa, igual de ancha en toda su altura
+            if best as f32 > 3.5 * sp && wide[ink.len() * 9 / 10] <= wide[ink.len() / 10] + 1 {
+                return true;
             }
         }
     }
+    false
+}
+
+/// Dos cifras apiladas: sin trazos verticales largos y finos (plicas, barras) y con tinta a lo ancho en la mayoría de filas de cada mitad.
+fn digit_like(clean: &[u8], w: usize, x0: usize, x1: usize, y0: usize, y1: usize, sp: f32) -> bool {
+    if thin_stem(clean, w, (x0, x1), (y0, y1), sp) {
+        return false;
+    }
+    let bw = (x1 - x0 + 1) as f32;
     let ym = (y0 + y1) / 2;
     let m = (0.15 * sp) as usize;
     // un «1» arriba («1/4»): un solo trazo vertical grueso y centrado sobre la cifra de abajo
@@ -1840,7 +1852,7 @@ fn digit_like(clean: &[u8], w: usize, x0: usize, x1: usize, y0: usize, y1: usize
         }).count();
         rows as f32 / (yb - ya).max(1) as f32
     };
-    (wide_frac(y0 + m, ym.saturating_sub(m)) >= 0.6 || one()) && wide_frac(ym + m, y1.saturating_sub(m)) >= 0.6
+    (wide_frac(y0 + m, ym.saturating_sub(m)) >= 0.57 || one()) && wide_frac(ym + m, y1.saturating_sub(m)) >= 0.52 // (el pie del «4» es estrecho)
 }
 
 /// Hueco entre dos barras de semicorchea (cerrado por las plicas): por encima y por debajo hay una franja de tinta
@@ -2102,7 +2114,10 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 if bw < 0.3 * sp || bw > 1.3 * sp || bh < 0.2 * sp || bh > 0.9 * sp {
                     continue;
                 }
-                if (area as f32) < 0.13 * sp * sp || (area as f32) / (bw * bh) < 0.28 || bw / bh < 0.55 {
+                // la mitad de un hueco partido por una línea puede ser muy pequeña: entonces cuenta con la otra mitad
+                let half = if pix.len() == area { other_half(clean, w, h, &pix, (bx0, by0, bx1, by1), s) } else { None };
+                let whole_area = area + half.map_or(0, |o| o.0);
+                if (whole_area as f32) < 0.13 * sp * sp || (area as f32) < 0.06 * sp * sp || (area as f32) / (bw * bh) < 0.28 || bw / bh < 0.55 {
                     continue;
                 }
                 let wedge = pix.len() == area && wedge_shape(&pix, w, by0, by1);
@@ -2156,8 +2171,7 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 let comp = Comp { x0: hd.x0, y0: hd.y0, x1: hd.x1, y1: hd.y1, area, sx, sy, wide_scan: true };
                 let aspect = bw / bh;
                 // redonda: sin plica, pero el cuerpo oscuro que rodea al hueco mide 1.2–2 sp de ancho
-                let whole = {
-                    let row = cy.round() as usize;
+                let body = |row: usize| {
                     let mut l = 0usize;
                     while bx0 > l + 1 && clean[row * w + bx0 - 1 - l] == 1 && l < (2.0 * sp) as usize {
                         l += 1;
@@ -2169,14 +2183,29 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                     let span = (l + r) as f32 + bw;
                     (span, l as f32 > 0.25 * sp && r as f32 > 0.25 * sp)
                 };
+                let fits = |span: f32| span >= 1.0 * sp && span <= 2.0 * sp;
+                let mut whole = body(cy.round() as usize);
+                if !fits(whole.0) {
+                    // el centro cae en una línea del pentagrama que no se ha podido borrar entre la cabeza y el signo de al
+                    // lado (un bemol): se mide en la fila del hueco más cercana que quede fuera de la línea
+                    let on_line = |y: usize| {
+                        let k = (y as f32 - s.top) / s.sp;
+                        (k - k.round()).abs() * s.sp <= 0.5 * s.line_px + 1.0
+                    };
+                    if on_line(cy.round() as usize) {
+                        if let Some(y) = (by0..=by1).filter(|&y| !on_line(y)).min_by_key(|&y| y.abs_diff(cy.round() as usize)) {
+                            whole = body(y);
+                        }
+                    }
+                }
                 let _ = aspect;
                 let _ = &comp;
                 let (span, thick) = whole;
-                let span_ok = span >= 1.0 * sp && span <= 2.0 * sp;
+                let span_ok = fits(span);
                 if span_ok && (has_stem(stem_bin, w, h, &comp, cy, sp) || thick) {
                     // una línea del pentagrama (o adicional) que cruza la cabeza parte el hueco en dos: la altura es la de la
                     // cabeza entera, no la de la mitad que se ha visto
-                    if let Some((area2, sx2, sy2, b)) = other_half(clean, w, h, &pix, (bx0, by0, bx1, by1), s) {
+                    if let Some((area2, sx2, sy2, b)) = half {
                         let n = (area + area2) as f32;
                         out.push(Hollow { wedge: false, cx: (sx + sx2) / n, cy: (sy + sy2) / n, x0: hd.x0.min(b.0.saturating_sub(e)), y0: hd.y0.min(b.1.saturating_sub(e)), x1: hd.x1.max(b.2 + e), y1: hd.y1.max(b.3 + e) });
                         continue;
@@ -2459,7 +2488,9 @@ fn header_end(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f32)]
         // una nota del 4.º espacio con la plica hacia abajo hasta la 1.ª línea ocupa todo el pentagrama, como un
         // compás: con una cabeza maciza dentro es la primera nota (gaita: tras un grupo de adornos tomado por armadura)
         let time_sig = height >= 3.4 && (y0 as f32 - st.top).abs() < 0.4 * sp && (y1 as f32 - st.bottom).abs() < 0.4 * sp && width < 2.2;
-        if time_sig && !head_in(&heads[..filled.min(heads.len())]) {
+        // (una blanca en el primer espacio también lo ocupa entero, pero lleva plica y las cifras no)
+        let stem = || thin_stem(clean, w, (g.0, g.1), (st.top as usize, st.bottom as usize), sp);
+        if time_sig && !head_in(&heads[..filled.min(heads.len())]) && !(head_in(heads) && stem()) {
             end = g.1;
             break;
         }
