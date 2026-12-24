@@ -14,6 +14,8 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Banco nuevo `bench_pos.py`: partituras reales con todas sus partes, acordes y voces, con la posición y la figura exactas de cada nota. Duraciones mal: Joplin 9,1 % → 1,5 %, Mozart 8,4 % → 6,4 %, lieder 11,5 % → 7,0 %, cuartetos 4,0 % → 3,4 %.
 - Detector: en los acordes con notas contiguas (una segunda, con una cabeza a cada lado de la plica) se perdían las dos cabezas y las que tocaban. Ahora se parte el bulto por la plica. Cada nota busca su alteración y su puntillo desde los bordes de las dos cabezas.
 - `bench_pos.py` cuenta los unísonos como una sola cabeza y mide también las alteraciones impresas. Notas perdidas: Joplin 4,6 % → 0,3 %, lieder 4,3 % → 0,8 %, Mozart 1,4 % → 0,3 %.
+- Detector (sobre todo gaita): la plica y los corchetes de una nota de adorno se leían como un bemol o un sostenido de la nota siguiente, que salía con el nombre cambiado. Ahora se descarta el trazo que lleva una cabeza al pie. En las partituras de los bancos desaparecen unas 10.000 alteraciones falsas.
+- Detector: en los acordes, cada ♯, ♭ o ♮ se lee entero y se da a la nota de su misma altura, aunque vayan escalonados en varias columnas o se rocen entre ellos. Alteraciones mal leídas en `bench_pos.py`: 1.097 → 245 de 80.796 notas.
 
 ## 2.6.0
 - Detector: la figura de la indicación de tempo («♩ = 85», «♩. = 100») se leía como una nota muy aguda y descuadraba el primer compás. Ahora una cabeza fuera del pentagrama junto a un signo «=» a su misma altura no cuenta como nota.
