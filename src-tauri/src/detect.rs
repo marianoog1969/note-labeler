@@ -454,6 +454,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     detect_tuplets(&comps0, &clean0, &bin, w, &staves, &mut notes, &mut rests);
     mark_joined(&bin_line, w, h, &mut staves);
     assign_lanes(&staves, &mut notes, &mut rests);
+    implied_tuplets(&bin_line, w, h, &staves, &mut notes, &mut rests);
     Analysis { width: w as u32, height: h as u32, staves, notes, rests }
 }
 
@@ -3666,7 +3667,23 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             })
             .collect();
         near.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap());
-        let Some(&(_, _, si)) = near.first() else { continue };
+        let Some(&(_, _, mut si)) = near.first() else { continue };
+        // a media distancia de dos pentagramas (sistema de piano), es del que tiene más cerca una nota, plica o barra
+        if let (None, Some(&(_, d1, other))) = (bracket, near.get(1)) {
+            if d1 - near[0].1 < 0.8 * sp0 && (cy < staves[si].top) != (cy < staves[other].top) {
+                let h = bin.len() / w;
+                // (tinta de grosor de barra: no cuentan las líneas ni la ligadura que rodea la cifra)
+                let thick = (0.4 * sp0).ceil() as usize;
+                let row = |y: usize| y + thick < h && (c.x0..=c.x1).any(|x| (y..y + thick).all(|q| bin[q * w + x] == 1));
+                let far = (4.0 * sp0) as usize;
+                let up = (1..far).find(|&k| k + thick < c.y0 && row(c.y0 - thick - k)).unwrap_or(far);
+                let down = (1..far).find(|&k| row(c.y1 + k)).unwrap_or(far);
+                if up.abs_diff(down) as f32 > 0.5 * sp0 {
+                    let below = down < up;
+                    si = if (cy < staves[si].top) == below { si } else { other };
+                }
+            }
+        }
         let sp = staves[si].sp;
         // una cabeza de nota hueca (blanca/redonda) no es una cifra
         if notes.iter().any(|n| (n.x - cx).abs() < 0.9 * sp && (n.y - cy).abs() < 0.9 * sp) {
@@ -3796,6 +3813,283 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             }
         }
     }
+}
+
+/// Un acorde, una nota suelta o un silencio de una voz de un compás.
+struct Slot {
+    x: f32,
+    /// duración escrita, ya con el grupo especial que tenga marcado
+    value: f32,
+    tuplet: u8,
+    notes: Vec<usize>,
+    rests: Vec<usize>,
+    /// barrada con la figura anterior
+    joined: bool,
+}
+
+/// Tresillos sin su «3»: en piano y en partituras largas la cifra sólo se escribe en los primeros grupos y se sobrentiende
+/// en los siguientes. Después de uno con cifra, un grupo barrado de tres (o seis) figuras iguales en un
+/// compás al que le sobra tiempo es tresillo cuando así el compás cuadra justo.
+fn implied_tuplets(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &mut [Rest]) {
+    let triple = |t: u8| t == 3 || t == 6;
+    let mut system = vec![0; staves.len()];
+    for i in 1..staves.len() {
+        system[i] = system[i - 1] + !staves[i - 1].joined as usize;
+    }
+    // figuras que llevan cifra de tresillo (o seisillo), en negras, y dónde aparece la primera (sistema, x): la cifra se
+    // calla después de haberla escrito, nunca antes
+    let mut marked: Vec<(f32, (usize, f32))> = Vec::new();
+    for n in notes.iter().filter(|n| triple(n.tuplet)) {
+        let (v, at) = (note_value(n), (system[n.staff], n.x));
+        match marked.iter_mut().find(|m| (m.0 - v).abs() < 1e-3) {
+            Some(m) if at < m.1 => m.1 = at,
+            Some(_) => {}
+            None => marked.push((v, at)),
+        }
+    }
+    if marked.is_empty() {
+        return;
+    }
+    let bars = bar_slots(bin, w, h, staves, notes, rests);
+    // grupos barrados enteros, sin cifra, que suman tres iguales; también dos notas barradas con un silencio igual al lado
+    let groups: Vec<Vec<std::ops::Range<usize>>> = bars
+        .iter()
+        .map(|((si, _, _), slots)| {
+            // (en un sistema de varios pentagramas la primera cifra puede no haberse leído: ahí basta con que haya alguna)
+            let several = system.iter().filter(|&&q| q == system[*si]).count() > 1;
+            let seen = |v: f32, x: f32| marked.iter().any(|m| (m.0 - v).abs() < 1e-3 && (several || (system[*si], x) >= m.1));
+            let mut out = Vec::new();
+            let mut a = 0;
+            while a < slots.len() {
+                let b = (a + 1..slots.len()).find(|&k| !slots[k].joined).unwrap_or(slots.len());
+                let sum: f32 = slots[a..b].iter().map(|s| s.value).sum();
+                let least = slots[a..b].iter().map(|s| s.value).fold(f32::MAX, f32::min);
+                if b - a >= 3 && slots[a..b].iter().all(|s| s.tuplet == 0) && is_triple(sum) && seen(least, slots[a].x) {
+                    out.push(a..b);
+                }
+                if b - a == 2 && a > 0 && equal_with_rest(&slots[a - 1], &slots[a..b]) && seen(slots[a].value, slots[a - 1].x) {
+                    out.push(a - 1..b);
+                }
+                if b - a == 2 && b < slots.len() && equal_with_rest(&slots[b], &slots[a..b]) && seen(slots[a].value, slots[a].x) {
+                    out.push(a..b + 1);
+                }
+                a = b;
+            }
+            out
+        })
+        .collect();
+    let total = |slots: &[Slot]| slots.iter().map(|s| s.value).sum::<f32>();
+    // lo que dura un compás: la suma más repetida. Un compás con grupos de tres vota a medias por cada lectura
+    let mut votes: std::collections::BTreeMap<i32, f32> = std::collections::BTreeMap::new();
+    let key = |v: f32| (v * 48.0).round() as i32;
+    for ((_, slots), gs) in bars.iter().zip(&groups) {
+        let sum = total(slots);
+        if gs.is_empty() {
+            *votes.entry(key(sum)).or_default() += 1.0;
+        } else {
+            let (mut less, mut end) = (0.0, 0);
+            for g in gs.iter().filter(|g| starts_after(g, &mut end)) {
+                less += total(&slots[g.clone()]) / 3.0;
+            }
+            *votes.entry(key(sum)).or_default() += 0.5;
+            *votes.entry(key(sum - less)).or_default() += 0.5;
+        }
+    }
+    let Some(usual) = votes.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(&k, _)| k) else { return };
+    let mut hits: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
+    for (bi, ((_, slots), gs)) in bars.iter().zip(&groups).enumerate() {
+        if key(total(slots)) <= usual {
+            continue;
+        }
+        if let Some(chosen) = fit_triplets(slots, gs, usual, &key) {
+            hits.extend(chosen.into_iter().map(|g| (bi, g)));
+        }
+    }
+    let mut mark = |s: &Slot| {
+        for &i in &s.notes {
+            notes[i].tuplet = 3;
+        }
+        for &i in &s.rests {
+            rests[i].tuplet = 3;
+        }
+    };
+    for (bi, g) in &hits {
+        bars[*bi].1[g.clone()].iter().for_each(&mut mark);
+    }
+    // Donde la suma no sirve (dos voces sin separar, una figura mal leída) manda la vertical: un grupo barrado con todas sus
+    // notas a la vez que las de tresillos de otro pentagrama del sistema es también de tresillos
+    let known: Vec<(usize, usize, f32, f32)> = bars
+        .iter()
+        .enumerate()
+        .flat_map(|(bi, ((si, _, _), slots))| slots.iter().enumerate().map(move |(k, s)| (bi, *si, k, s)))
+        .filter(|(bi, _, k, s)| triple(s.tuplet) || hits.iter().any(|(b, g)| b == bi && g.contains(k)))
+        .map(|(_, si, _, s)| (system[si], si, s.x, if triple(s.tuplet) { s.value * 1.5 } else { s.value }))
+        .collect();
+    for (bi, ((si, _, _), slots)) in bars.iter().enumerate() {
+        let sp = staves[*si].sp;
+        let at_once = |s: &Slot| known.iter().any(|k| k.0 == system[*si] && k.1 != *si && (k.2 - s.x).abs() < 0.35 * sp && (k.3 - s.value).abs() < 1e-3);
+        let mut a = 0;
+        while a < slots.len() {
+            let b = (a + 1..slots.len()).find(|&k| !slots[k].joined).unwrap_or(slots.len());
+            let done = |k: usize| slots[k].tuplet != 0 || hits.iter().any(|(q, g)| *q == bi && g.contains(&k));
+            if b - a >= 2 && (a..b).all(|k| !done(k) && at_once(&slots[k])) {
+                slots[a..b].iter().for_each(&mut mark);
+                if a > 0 && !done(a - 1) && !slots[a - 1].rests.is_empty() && at_once(&slots[a - 1]) {
+                    mark(&slots[a - 1]);
+                }
+            }
+            a = b;
+        }
+    }
+}
+
+/// ¿Empieza el grupo donde acabó el anterior o después? Si es así, apunta dónde acaba.
+fn starts_after(g: &std::ops::Range<usize>, end: &mut usize) -> bool {
+    let free = g.start >= *end;
+    if free {
+        *end = g.end;
+    }
+    free
+}
+
+/// ¿Forman el silencio y las dos notas barradas de su lado tres figuras iguales?
+fn equal_with_rest(rest: &Slot, pair: &[Slot]) -> bool {
+    !rest.rests.is_empty()
+        && rest.tuplet == 0
+        && pair.iter().all(|s| s.tuplet == 0 && (s.value - rest.value).abs() < 1e-3)
+}
+
+/// ¿Es tres veces una figura simple (3 corcheas, 6 semicorcheas…)?
+fn is_triple(sum: f32) -> bool {
+    let unit = (sum / 3.0).log2();
+    sum > 0.0 && (unit - unit.round()).abs() < 1e-3
+}
+
+/// Grupos que hay que leer como tresillos para que el compás dure `want`. Cada uno ha de empezar en su parte del compás.
+/// Si hay varias maneras se prefiere la que convierte más grupos; None si no hay ninguna.
+fn fit_triplets(slots: &[Slot], groups: &[std::ops::Range<usize>], want: i32, key: &dyn Fn(f32) -> i32) -> Option<Vec<std::ops::Range<usize>>> {
+    if groups.is_empty() || groups.len() > 12 {
+        return None;
+    }
+    let mut best: Option<Vec<std::ops::Range<usize>>> = None;
+    for mask in 1u32..1 << groups.len() {
+        if best.as_ref().is_some_and(|b| b.len() as u32 >= mask.count_ones()) {
+            continue;
+        }
+        let (mut t, mut k, mut ok, mut used) = (0.0f32, 0, true, 0);
+        while k < slots.len() && ok {
+            match groups.iter().enumerate().find(|(g, r)| r.start == k && mask >> g & 1 == 1) {
+                Some((_, r)) => {
+                    let len = slots[r.clone()].iter().map(|s| s.value).sum::<f32>() * 2.0 / 3.0;
+                    let part = len.min(1.0);
+                    ok = (t / part - (t / part).round()).abs() < 1e-2;
+                    t += len;
+                    k = r.end;
+                    used += 1;
+                }
+                None => {
+                    t += slots[k].value;
+                    k += 1;
+                }
+            }
+        }
+        // (dos grupos que se pisan no valen a la vez)
+        if ok && used == mask.count_ones() && key(t) == want {
+            best = Some(groups.iter().enumerate().filter(|(g, _)| mask >> g & 1 == 1).map(|(_, r)| r.clone()).collect());
+        }
+    }
+    best
+}
+
+/// Figuras de cada voz de cada compás, en orden: ((pentagrama, compás, voz), figuras).
+fn bar_slots(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], rests: &[Rest]) -> Vec<((usize, usize, u8), Vec<Slot>)> {
+    let bar_of = |si: usize, x: f32| {
+        let mut n = 0;
+        let mut last = f32::MIN;
+        let mut bars = staves[si].barlines.clone();
+        bars.sort_by(f32::total_cmp);
+        // (una barra doble cuenta una vez)
+        for b in bars.into_iter().filter(|&b| b < x) {
+            if b - last > 1.2 * staves[si].sp {
+                n += 1;
+            }
+            last = b;
+        }
+        n
+    };
+    // plica de cada nota: las cabezas de un acorde la comparten, aunque una segunda quede al otro lado
+    let stems: Vec<Option<(usize, usize, usize)>> = notes
+        .iter()
+        .map(|n| {
+            // (la cabeza mide unos 1,3 espacios de ancho)
+            let half = 0.65 * staves[n.staff].sp;
+            if n.stem { stem_run(bin, w, h, (n.x - half).max(0.0) as usize, (n.x + half) as usize, n.y, staves[n.staff].sp) } else { None }
+        })
+        .collect();
+    let same_stem = |i: usize, j: usize| matches!((stems[i], stems[j]), (Some(a), Some(b)) if a.0.abs_diff(b.0) <= 3 && notes[i].dir == notes[j].dir);
+    let mut out: std::collections::BTreeMap<(usize, usize, u8), Vec<Slot>> = std::collections::BTreeMap::new();
+    let mut order: Vec<(f32, bool, usize)> = notes.iter().enumerate().map(|(i, n)| (n.x, true, i)).collect();
+    order.extend(rests.iter().enumerate().map(|(i, r)| (r.x, false, i)));
+    order.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let part = |t: u8| match t { 3 | 6 => 2.0 / 3.0, 5 => 0.8, 7 => 4.0 / 7.0, _ => 1.0 };
+    for (x, is_note, i) in order {
+        let (si, lane, tuplet) = if is_note { (notes[i].staff, notes[i].lane, notes[i].tuplet) } else { (rests[i].staff, rests[i].lane, rests[i].tuplet) };
+        let value = part(tuplet) * if is_note { note_value(&notes[i]) } else { rest_value(&rests[i]) };
+        let slots = out.entry((si, bar_of(si, x), lane)).or_default();
+        match slots.last_mut() {
+            Some(last) if is_note && !last.notes.is_empty() && (x - last.x < 0.5 * staves[si].sp || x - last.x < 1.5 * staves[si].sp && last.notes.iter().any(|&j| same_stem(i, j))) => {
+                last.notes.push(i);
+                last.value = last.value.min(value);
+            }
+            _ => slots.push(Slot { x, value, tuplet, notes: if is_note { vec![i] } else { vec![] }, rests: if is_note { vec![] } else { vec![i] }, joined: false }),
+        }
+    }
+    for ((si, _, _), slots) in out.iter_mut() {
+        let sp = staves[*si].sp;
+        // punta de la plica de cada figura con barra
+        let tips: Vec<Option<(usize, usize)>> = slots
+            .iter()
+            .map(|s| {
+                let &i = s.notes.iter().find(|&&i| !notes[i].hollow && notes[i].beams >= 1 && notes[i].dir != 0)?;
+                stems[i].map(|(c, a, b)| (c, if notes[i].dir > 0 { a } else { b }))
+            })
+            .collect();
+        for k in 1..slots.len() {
+            if let (Some(a), Some(b)) = (tips[k - 1], tips[k]) {
+                // (una articulación pegada a la punta de una plica la alarga: se prueba también algo más adentro)
+                let inward = |k: usize, d: usize| {
+                    let up = slots[k].notes.iter().any(|&i| notes[i].dir > 0);
+                    let t = tips[k].unwrap();
+                    (t.0, if up { t.1 + d } else { t.1.saturating_sub(d) })
+                };
+                let joined = beam_between(bin, w, h, a, b, sp)
+                    || (1..=3).any(|q| {
+                        let d = (q as f32 * 0.5 * sp) as usize;
+                        beam_between(bin, w, h, inward(k - 1, d), b, sp) || beam_between(bin, w, h, a, inward(k, d), sp)
+                    });
+                slots[k].joined = joined;
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// ¿Une una barra las puntas de dos plicas? Tiene que haber tinta gruesa todo a lo largo de la recta que va de una a otra.
+fn beam_between(bin: &[u8], w: usize, h: usize, a: (usize, usize), b: (usize, usize), sp: f32) -> bool {
+    if b.0 <= a.0 + 2 {
+        return false;
+    }
+    let near = (0.6 * sp) as isize;
+    (a.0 + 2..b.0 - 1).all(|x| {
+        let f = (x - a.0) as f32 / (b.0 - a.0) as f32;
+        let y = (a.1 as f32 + f * (b.1 as f32 - a.1 as f32)).round() as isize;
+        let (mut run, mut longest) = (0usize, 0usize);
+        for q in (y - near).max(0)..=(y + near).min(h as isize - 1) {
+            run = if bin[q as usize * w + x] == 1 { run + 1 } else { 0 };
+            longest = longest.max(run);
+        }
+        longest as f32 >= 0.3 * sp
+    })
 }
 
 // ------------------------------------------------------- repeticiones y casillas
