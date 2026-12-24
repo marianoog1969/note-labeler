@@ -3,6 +3,15 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Bancos nuevos: 300 melodías de gaita gallega en MusicXML (`bench_pos.py`, hromerovelo/folkroot, BSD-2) y `bench_pdf.py`, con el PDF que publicó el autor (MuseScore, Sibelius, Encore...) de 557 piezas de gralla y dulzaina y su solución nota a nota (159.392 notas). Estas últimas no tienen licencia: sólo se descargan en local para medir.
+- Detector: notas que no existían. Se leían como blancas el «4» de un compás 1/4, el «2» o el «8» de un compás con una cifra partida por una línea del pentagrama o al final de la línea, y el hueco entre la plica y los corchetes o las barras cortas de una nota.
+- Detector: la blanca o redonda cruzada por una línea del pentagrama (o adicional) salía a veces un paso más arriba o más abajo, porque sólo se veía medio hueco. Ahora se mide la cabeza entera.
+- Detector: blancas de MuseScore leídas como redondas porque la plica queda más afuera del hueco de la cabeza.
+- Detector: el arranque de una ligadura que cruza una línea del pentagrama se leía como un puntillo, y también los dos puntos de una repetición cuya barra gruesa no se reconocía.
+- Detector: corchetes finos (MuseScore, Sibelius), que dejaban la corchea en negra, y trémolos de dos o tres rayas, que se leían como fusas.
+- Duraciones mal: PDF reales 2.252 → 1.406 de 159.392 notas; gaita gallega 615 → 267 de 70.610; Joplin 340 → 208, Mozart 322 → 212, lieder 765 → 675, cuartetos 100 → 69, violín 26 → 3. Notas falsas: lieder 156 → 25, Mozart 106 → 63. Ningún banco baja.
+
 ## 2.7.0
 - Detector: silencios que no se leían: el de negra de abcm2ps cuando su trazo sale casi recto, y los de corchea y semicorchea pegados al corchete de la nota anterior o a la cabeza de la siguiente.
 - Detector: ya no se leen como silencio los becuadros y bemoles de un cambio de armadura, el «3» de un tresillo apoyado en una línea del pentagrama ni las cifras de un cambio de compás. Ese «3» además dejaba fuera del tresillo a una de sus notas.
