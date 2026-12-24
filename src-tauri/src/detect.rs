@@ -1056,7 +1056,31 @@ fn has_stem(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool 
             }
         }
     }
-    false
+    !c.wide_scan && loose_stem(bin, w, h, c.x0, c.x1, cy, sp).is_some()
+}
+
+/// Plica que no llega a tocar su cabeza (algunas fuentes de Finale dejan un pelo de blanco): por la derecha acaba a la altura
+/// de la cabeza y sube, y por la izquierda empieza ahí y baja. Una barra de compás pasa de largo. Devuelve su columna.
+fn loose_stem(bin: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32) -> Option<usize> {
+    let far = (0.3 * sp).round() as usize;
+    let need = 2.4 * sp;
+    let ink = |x: usize, y: isize| y >= 0 && (y as usize) < h && bin[y as usize * w + x] == 1;
+    // largo de la plica de la columna `x` en el sentido `dir`, con la punta cerca de la cabeza
+    let stem = |x: usize, dir: isize| -> bool {
+        // desde medio espacio más allá del centro, donde ya no puede haber plica, hacia la punta
+        let start = cy as isize - dir * (0.55 * sp) as isize;
+        let Some(a) = (0..=(1.1 * sp) as isize).map(|k| start + dir * k).find(|&y| ink(x, y) && ink(x, y + dir) && ink(x, y + 2 * dir) && ink(x, y + 3 * dir)) else { return false };
+        // la punta tiene que estar suelta: si la tinta sigue hacia atrás es una barra u otra cosa
+        if a == start && (1..=3).all(|k| ink(x, a - dir * k)) {
+            return false;
+        }
+        let mut b = a;
+        while let Some(y) = (1..=3).map(|d| b + dir * d).find(|&y| ink(x, y)) {
+            b = y;
+        }
+        (b - a).unsigned_abs() as f32 >= need
+    };
+    (2..=far).map(|k| x1 + k).find(|&x| x < w && stem(x, -1)).or_else(|| (1..=far).filter(|&k| k <= x0).map(|k| x0 - k).find(|&x| stem(x, 1)))
 }
 
 // ------------------------------------------------------------- barras de compás
@@ -2559,8 +2583,12 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         cols.sort();
         cols.dedup();
     }
-    for x in cols {
-        if x >= w {
+    // (la plica que no toca la cabeza, sólo si no hay otra)
+    let loose = if hollow { None } else { loose_stem(bin, w, h, x0, x1, cy, sp) };
+    let near = cols.len();
+    cols.extend(loose);
+    for (k, x) in cols.into_iter().enumerate() {
+        if x >= w || k >= near && best.is_some() {
             continue;
         }
         let (mut s, mut e, mut gap, mut active) = (0usize, 0usize, 0usize, false);
