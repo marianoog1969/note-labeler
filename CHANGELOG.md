@@ -16,6 +16,9 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - `bench_pos.py` cuenta los unísonos como una sola cabeza y mide también las alteraciones impresas. Notas perdidas: Joplin 4,6 % → 0,3 %, lieder 4,3 % → 0,8 %, Mozart 1,4 % → 0,3 %.
 - Detector (sobre todo gaita): la plica y los corchetes de una nota de adorno se leían como un bemol o un sostenido de la nota siguiente, que salía con el nombre cambiado. Ahora se descarta el trazo que lleva una cabeza al pie. En las partituras de los bancos desaparecen unas 10.000 alteraciones falsas.
 - Detector: en los acordes, cada ♯, ♭ o ♮ se lee entero y se da a la nota de su misma altura, aunque vayan escalonados en varias columnas o se rocen entre ellos. Alteraciones mal leídas en `bench_pos.py`: 1.097 → 245 de 80.796 notas.
+- Detector: tresillos sin su «3». En piano, voz y cuarteto la cifra sólo se escribe en los primeros grupos y se sobrentiende en los siguientes, que se leían como corcheas o semicorcheas normales. Ahora un grupo barrado de tres (o seis) figuras, o de dos con un silencio, se lee como tresillo si así cuadra el compás, o si suena a la vez que los tresillos de otro pentagrama. En las melodías de un solo pentagrama sólo se hace después de un tresillo con cifra.
+- Detector: un «3» a media distancia de los dos pentagramas del piano se daba al que no era. Ahora es del que tiene más cerca una nota o una barra.
+- Duraciones mal en `bench_pos.py`: Mozart 1.561 → 322 de 24.389 notas, lieder 1.267 → 765 de 16.651, cuartetos 283 → 100 de 8.322. Ningún banco baja.
 
 ## 2.6.0
 - Detector: la figura de la indicación de tempo («♩ = 85», «♩. = 100») se leía como una nota muy aguda y descuadraba el primer compás. Ahora una cabeza fuera del pentagrama junto a un signo «=» a su misma altura no cuenta como nota.
