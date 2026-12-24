@@ -2413,6 +2413,67 @@ fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, y
 
 // ---------------------------------------------------------------- silencios
 
+/// Rasgos de la silueta que distinguen un silencio de una alteración o de una cifra.
+struct RestShape {
+    /// Zigzag del silencio de negra: el borde izquierdo va a la derecha, vuelve, va otra vez y vuelve.
+    zigzag: bool,
+    /// Trazo vertical largo en el borde izquierdo: el de un ♮ o un ♭.
+    side_stroke: bool,
+    /// Silencio de corchea o semicorchea: bola a la izquierda separada del trazo, que baja fino e inclinado.
+    hook: bool,
+    /// El pie es ancho o tiene dos trazos, como el de un 2, un 3, un 6, un 8 o una clave de fa.
+    wide_foot: bool,
+}
+
+impl RestShape {
+    /// `rows` son las filas del componente sin los trocitos de línea del pentagrama de arriba y de abajo.
+    fn of(clean: &[u8], w: usize, c: &Comp, rows: (usize, usize), sp: f32) -> RestShape {
+        // tramos de tinta (desde, hasta) de cada fila
+        let runs: Vec<Vec<(usize, usize)>> = (rows.0..=rows.1)
+            .map(|y| {
+                let mut v: Vec<(usize, usize)> = Vec::new();
+                for x in (c.x0..=c.x1).filter(|&x| clean[y * w + x] == 1) {
+                    match v.last_mut() {
+                        Some(r) if r.1 + 1 == x => r.1 = x,
+                        _ => v.push((x, x)),
+                    }
+                }
+                v
+            })
+            .collect();
+        let n = runs.len();
+        let split = runs.iter().filter(|r| r.len() > 1).count();
+        // cambios de sentido del borde izquierdo, sin contar los de menos de 0,15 espacios
+        let step = (0.15 * sp).max(2.0) as i32;
+        let (mut turns, mut dir, mut far) = (0, 0i32, c.x0 as i32);
+        for (k, r) in runs.iter().filter(|r| !r.is_empty()).enumerate() {
+            let x = r[0].0 as i32;
+            if k == 0 || (x - far) * dir > 0 {
+                far = x;
+            } else if (x - far).abs() >= step {
+                dir = (x - far).signum();
+                far = x;
+                turns += 1;
+            }
+        }
+        let (mut side, mut run) = (0usize, 0usize);
+        for y in c.y0..=c.y1 {
+            run = if clean[y * w + c.x0] == 1 || clean[y * w + c.x0 + 1] == 1 { run + 1 } else { 0 };
+            side = side.max(run);
+        }
+        let foot = &runs[n - (n * 3 / 10).max(1)..];
+        let wide = foot.iter().filter(|r| r.len() > 1 || r.iter().any(|q| (q.1 - q.0 + 1) as f32 > 0.42 * sp)).count();
+        let ball = runs[..n / 2].iter().filter(|r| r.len() > 1 && (r[0].1 - r[0].0 + 1) as f32 >= 0.3 * sp).count();
+        let right = |k: usize| runs[k].last().map_or(0.0, |r| r.1 as f32);
+        RestShape {
+            zigzag: turns >= 4 && split * 10 <= n,
+            side_stroke: side as f32 >= 1.3 * sp,
+            hook: ball >= 2 && wide == 0 && right(n / 2) - right(n - 1) >= 0.2 * sp,
+            wide_foot: wide >= 2,
+        }
+    }
+}
+
 fn detect_rests(
     comps: &[Comp],
     clean: &[u8],
@@ -2447,13 +2508,6 @@ fn detect_rests(
         }
         let (wsp, hsp) = (cw / sp, ch / sp);
         let fill = c.area as f32 / (cw * ch);
-        // se descartan las cabezas, plicas, barras y alteraciones pegadas a una cabeza
-        let near_head = head_boxes.iter().any(|&(x0, y0, x1, y1)| {
-            (c.x1 + (0.6 * sp) as usize) >= x0 && c.x0 <= x1 + (0.3 * sp) as usize && c.y1 + (0.5 * sp) as usize >= y0 && c.y0 <= y1 + (0.5 * sp) as usize
-        });
-        if near_head {
-            continue;
-        }
         // alto sin los trocitos de línea del pentagrama que se quedan pegados arriba y abajo al borrar las líneas
         let on_line = |y: usize| (0..5).any(|k| ((y as f32) - (s.top + k as f32 * sp)).abs() <= 0.5 * s.line_px + 1.0);
         let (mut ty0, mut ty1) = (c.y0, c.y1);
@@ -2488,14 +2542,36 @@ fn detect_rests(
         } else {
             continue;
         };
+        let shape = RestShape::of(clean, w, c, (ty0, ty1), sp);
+        // un ♮ o un ♭ (los de un cambio de armadura no tienen nota al lado) o una cifra (la de un compás o un tresillo)
+        if match kind {
+            "quarter" => shape.side_stroke,
+            "eighth" => shape.wide_foot,
+            _ => false,
+        } {
+            continue;
+        }
+        // con la forma inconfundible de un silencio da igual lo que tenga cerca: la cabeza siguiente o el corchete de la anterior
+        let sure = match kind {
+            "quarter" => shape.zigzag,
+            "eighth" | "sixteenth" => shape.hook,
+            _ => false,
+        };
+        // se descartan las cabezas, plicas, barras y alteraciones pegadas a una cabeza
+        let near_head = head_boxes.iter().any(|&(x0, y0, x1, y1)| {
+            (c.x1 + (0.6 * sp) as usize) >= x0 && c.x0 <= x1 + (0.3 * sp) as usize && c.y1 + (0.5 * sp) as usize >= y0 && c.y0 <= y1 + (0.5 * sp) as usize
+        });
+        if near_head && !sure {
+            continue;
+        }
         // las letras de un texto tienen otras letras pegadas; un silencio está aislado
         let gap = (0.4 * sp) as usize;
         let ink_in = |xa: usize, xb: usize| (xa..=xb.min(w - 1)).any(|x| (c.y0..=c.y1).any(|y| clean[y * w + x] == 1));
-        if (c.x0 > gap && ink_in(c.x0 - gap, c.x0 - 1)) || ink_in(c.x1 + 1, c.x1 + gap) {
+        if !sure && ((c.x0 > gap && ink_in(c.x0 - gap, c.x0 - 1)) || ink_in(c.x1 + 1, c.x1 + gap)) {
             continue;
         }
         // las alteraciones (♭ ♯ ♮) tienen un trazo vertical largo; el zigzag de un silencio no
-        if matches!(kind, "quarter" | "sixteenth" | "eighth") {
+        if !sure && matches!(kind, "quarter" | "sixteenth" | "eighth") {
             let mut longest = 0usize;
             for x in c.x0..=c.x1 {
                 let mut run = 0usize;

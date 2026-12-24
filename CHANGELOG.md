@@ -3,6 +3,11 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Detector: silencios que no se leían: el de negra de abcm2ps cuando su trazo sale casi recto, y los de corchea y semicorchea pegados al corchete de la nota anterior o a la cabeza de la siguiente.
+- Detector: ya no se leen como silencio los becuadros y bemoles de un cambio de armadura, el «3» de un tresillo apoyado en una línea del pentagrama ni las cifras de un cambio de compás. Ese «3» además dejaba fuera del tresillo a una de sus notas.
+- `bench_abc.py` mide ahora los silencios. En sus 1.044 melodías, perdidos: 56 → 8 de 417; falsos: 27 → 1; con otra figura: 8 → 3. Mutopia: 81,1 % → 82,2 % de compases que cuadran.
+
 ## 2.6.0
 - Detector: la figura de la indicación de tempo («♩ = 85», «♩. = 100») se leía como una nota muy aguda y descuadraba el primer compás. Ahora una cabeza fuera del pentagrama junto a un signo «=» a su misma altura no cuenta como nota.
 - Detector (LilyPond, gaita y bombarda): en los compases 6/8, 12/8, 10/8, 15/8... el hueco del «8» (y a veces el del «2») se leía como una blanca. Las cifras no se reconocían como indicación de compás porque el «6» y el «8» se tocan, o porque las de arriba son dos y ocupan más ancho.
