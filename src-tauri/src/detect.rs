@@ -404,6 +404,36 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         rhy_src.retain(|_| !*k.next().unwrap());
     }
     share_chord_rhythm(&bin_line, &clean0, w, h, &staves, &rhy_src, &note_boxes, &mut notes);
+    // Hueco entre los corchetes o las barras y la plica de una nota: parece una blanca, pero está pegado a la plica, entre
+    // la cabeza y la punta. (El centro de una blanca de otra voz queda a más de 0,8 espacios de una plica que no es suya.)
+    {
+        let ghost: Vec<bool> = (0..notes.len())
+            .map(|g| {
+                notes[g].hollow
+                    && (0..notes.len()).any(|f| {
+                        let (sp, cy) = (staves[notes[f].staff].sp, rhy_src[f].2);
+                        let gy = rhy_src[g].2;
+                        if notes[f].hollow || notes[f].beams == 0 || (notes[f].x - notes[g].x).abs() > 2.0 * sp || (gy < cy) != (notes[f].dir == 1) {
+                            return false;
+                        }
+                        let side = if notes[f].dir == 1 { rhy_src[f].1 } else { rhy_src[f].0 } as f32;
+                        stem_run(&bin_line, w, h, rhy_src[f].0, rhy_src[f].1, cy, sp).map_or(false, |(x, a, b)| {
+                            (x as f32 - side).abs() <= 0.25 * sp
+                                && (notes[g].x - x as f32).abs() < 0.75 * sp
+                                && (gy - cy).abs() > 0.7 * sp
+                                && gy > a as f32 - 0.2 * sp
+                                && gy < b as f32 + 0.2 * sp
+                        })
+                    })
+            })
+            .collect();
+        let mut k = ghost.iter();
+        notes.retain(|_| !*k.next().unwrap());
+        let mut k = ghost.iter();
+        note_boxes.retain(|_| !*k.next().unwrap());
+        let mut k = ghost.iter();
+        rhy_src.retain(|_| !*k.next().unwrap());
+    }
 
     notes.sort_by(|a, b| {
         a.staff
@@ -1632,12 +1662,14 @@ fn tempo_figure(equals: &[(f32, f32, f32)], x0: usize, x1: usize, cy: f32, s: &S
 fn find_meters(clean: &[u8], w: usize, comps: &[Comp], s: &Staff) -> Vec<(f32, f32)> {
     let sp = s.sp;
     let mid = s.top + 2.0 * sp;
+    // (el compás que avisa del cambio al final de una línea puede sobresalir un poco del pentagrama)
+    let right = s.x1 + 0.6 * sp;
     // trozos dentro del pentagrama (las cifras pueden partirse al borrar las líneas)
     let mut boxes: Vec<(f32, f32, f32, f32)> = comps
         .iter()
         .filter(|c| {
             let (x0, x1, y0, y1) = (c.x0 as f32, c.x1 as f32, c.y0 as f32, c.y1 as f32);
-            x0 > s.x0 && x1 < s.x1 && y0 >= s.top - 0.4 * sp && y1 <= s.bottom + 0.4 * sp && x1 - x0 < 2.0 * sp && y1 - y0 < 2.6 * sp
+            x0 > s.x0 && x1 < right && y0 >= s.top - 0.4 * sp && y1 <= s.bottom + 0.4 * sp && x1 - x0 < 2.0 * sp && y1 - y0 < 2.6 * sp
         })
         .map(|c| (c.x0 as f32, c.y0 as f32, c.x1 as f32, c.y1 as f32))
         .collect();
@@ -1663,7 +1695,8 @@ fn find_meters(clean: &[u8], w: usize, comps: &[Comp], s: &Staff) -> Vec<(f32, f
     }
     let digit = |b: &(f32, f32, f32, f32), y0: f32, y1: f32| {
         let (bw, bh) = (b.2 - b.0, b.3 - b.1);
-        (b.1 - y0).abs() < 0.45 * sp && (b.3 - y1).abs() < 0.45 * sp && bh >= 1.5 * sp && bw >= 0.7 * sp && bw <= 2.6 * sp
+        let least = if y0 < mid { 0.45 } else { 0.7 }; // el «1» de «1/4» es más estrecho
+        (b.1 - y0).abs() < 0.45 * sp && (b.3 - y1).abs() < 0.45 * sp && bh >= 1.5 * sp && bw >= least * sp && bw <= 2.6 * sp
     };
     let tops: Vec<&(f32, f32, f32, f32)> = boxes.iter().filter(|b| digit(b, s.top, mid)).collect();
     let bots: Vec<&(f32, f32, f32, f32)> = boxes.iter().filter(|b| digit(b, mid, s.bottom)).collect();
@@ -1672,7 +1705,25 @@ fn find_meters(clean: &[u8], w: usize, comps: &[Comp], s: &Staff) -> Vec<(f32, f
     for c in comps {
         let (x0, x1, y0, y1) = (c.x0 as f32, c.x1 as f32, c.y0 as f32, c.y1 as f32);
         let bw = x1 - x0;
-        if x0 > s.x0 && x1 < s.x1 && (y0 - s.top).abs() < 0.45 * sp && (y1 - s.bottom).abs() < 0.45 * sp && bw >= 0.7 * sp && bw <= 3.0 * sp && (c.area as f32) < 0.75 * bw * (y1 - y0) && digit_like(clean, w, c.x0, c.x1, c.y0, c.y1, sp) {
+        if x0 > s.x0 && x1 < right && (y0 - s.top).abs() < 0.45 * sp && (y1 - s.bottom).abs() < 0.45 * sp && bw >= 0.7 * sp && bw <= 3.0 * sp && (c.area as f32) < 0.75 * bw * (y1 - y0) && digit_like(clean, w, c.x0, c.x1, c.y0, c.y1, sp) {
+            out.push((x0, x1));
+        }
+    }
+    // las dos cifras unidas, con la punta de una de ellas suelta (al borrar la 2.ª o la 4.ª línea se corta el arco del «2»)
+    for c in comps {
+        let (x0, x1, y0, y1) = (c.x0 as f32, c.x1 as f32, c.y0 as f32, c.y1 as f32);
+        let whole = |a: f32, b: f32| (a - b).abs() < 0.45 * sp;
+        let cut_top = whole(y1, s.bottom) && y0 > s.top + 0.45 * sp && y0 < s.top + 1.3 * sp;
+        let cut_bottom = whole(y0, s.top) && y1 < s.bottom - 0.45 * sp && y1 > s.bottom - 1.3 * sp;
+        if !(cut_top || cut_bottom) || x0 <= s.x0 || x1 >= right || x1 - x0 < 0.9 * sp || x1 - x0 > 3.0 * sp {
+            continue;
+        }
+        let tip = comps.iter().any(|t| {
+            let (ta, tb) = (t.y0 as f32, t.y1 as f32);
+            t.x0 as f32 >= x0 - 0.2 * sp && t.x1 as f32 <= x1 + 0.2 * sp && (t.x1 - t.x0) as f32 >= 0.4 * sp
+                && if cut_top { whole(ta, s.top) && tb < y0 + 0.2 * sp } else { whole(tb, s.bottom) && ta > y1 - 0.2 * sp }
+        });
+        if tip && digit_like(clean, w, c.x0, c.x1, y0.min(s.top) as usize, y1.max(s.bottom) as usize, sp) {
             out.push((x0, x1));
         }
     }
@@ -1762,6 +1813,26 @@ fn digit_like(clean: &[u8], w: usize, x0: usize, x1: usize, y0: usize, y1: usize
         }
     }
     let ym = (y0 + y1) / 2;
+    let m = (0.15 * sp) as usize;
+    // un «1» arriba («1/4»): un solo trazo vertical grueso y centrado sobre la cifra de abajo
+    let one = || {
+        let rows: Vec<(usize, usize)> = (y0 + m..ym.saturating_sub(m))
+            .filter_map(|y| {
+                let mut best: Option<(usize, usize)> = None;
+                let mut x = x0;
+                while x <= x1 {
+                    let a = x;
+                    while x <= x1 && clean[y * w + x] == 1 { x += 1; }
+                    if x > a && best.map_or(true, |(p, q)| x - a > q + 1 - p) { best = Some((a, x - 1)); }
+                    x += 1;
+                }
+                best
+            })
+            .collect();
+        let mid = (x0 + x1) as f32 / 2.0;
+        let bar = rows.iter().filter(|&&(a, b)| (0.25 * sp..=0.75 * sp).contains(&((b - a + 1) as f32)) && ((a + b) as f32 / 2.0 - mid).abs() <= 0.35 * sp).count();
+        bar as f32 >= 0.75 * (ym.saturating_sub(2 * m) - y0) as f32
+    };
     let wide_frac = |ya: usize, yb: usize| -> f32 {
         let rows = (ya..yb).filter(|&y| {
             let xs: Vec<usize> = (x0..=x1).filter(|&x| clean[y * w + x] == 1).collect();
@@ -1769,8 +1840,7 @@ fn digit_like(clean: &[u8], w: usize, x0: usize, x1: usize, y0: usize, y1: usize
         }).count();
         rows as f32 / (yb - ya).max(1) as f32
     };
-    let m = (0.15 * sp) as usize;
-    wide_frac(y0 + m, ym.saturating_sub(m)) >= 0.6 && wide_frac(ym + m, y1.saturating_sub(m)) >= 0.6
+    (wide_frac(y0 + m, ym.saturating_sub(m)) >= 0.6 || one()) && wide_frac(ym + m, y1.saturating_sub(m)) >= 0.6
 }
 
 /// Hueco entre dos barras de semicorchea (cerrado por las plicas): por encima y por debajo hay una franja de tinta
