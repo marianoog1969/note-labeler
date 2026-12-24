@@ -4342,7 +4342,7 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
             let group = &slots[a..b];
             a = b;
             let n = group.len();
-            if !matches!(n, 2..=5 | 7) || group.iter().any(|s| s.tuplet != 0) {
+            if !matches!(n, 2..=8) || group.iter().any(|s| s.tuplet != 0) {
                 continue;
             }
             // puntas de las plicas de los extremos
@@ -4379,8 +4379,15 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 let gap = (o.x0 as f32 - c.x1 as f32).max(c.x0 as f32 - o.x1 as f32);
                 gap > 0.0 && gap <= 1.3 * sp && (0.4 * sp..=2.5 * sp).contains(&oh) && ow <= 2.0 * sp && o.y1 as f32 >= c.y0 as f32 + 0.4 * ch && o.y0 as f32 <= c.y1 as f32 - 0.4 * ch
             });
-            if !text && italic_digit(img, w, &c) == Some(n as u8) {
-                hits.push((group.iter().flat_map(|s| s.notes.iter().copied()).collect(), n as u8));
+            if text {
+                continue;
+            }
+            let Some(d) = italic_digit(img, w, &c) else { continue };
+            // con otro número de notas, un dosillo o un cuatrillo tienen que sumar tantas iguales (dos semicorcheas y corchea)
+            let unit = (group.iter().map(|s| s.value).sum::<f32>() / d as f32).log2();
+            let split = matches!(d, 2 | 4) && n > d as usize && n <= 2 * d as usize && (unit - unit.round()).abs() < 1e-3;
+            if d as usize == n && n != 6 && n != 8 || split {
+                hits.push((group.iter().flat_map(|s| s.notes.iter().copied()).collect(), d));
             }
         }
     }
