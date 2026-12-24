@@ -1299,7 +1299,21 @@ fn remove_staff_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff]) -> Vec<u
                 if ledger { t.max(1) } else { t }
             };
             let off = tb + 1;
-            let yc = (s.top + k as f32 * s.sp).round() as isize;
+            let mut yc = (s.top + k as f32 * s.sp).round() as isize;
+            if !ledger {
+                // en un PDF las líneas caen en píxeles enteros y no quedan a la misma distancia: la fila de verdad puede estar
+                // a un píxel de la calculada, y entonces la línea no se borraría y uniría todo lo que cruza
+                let ink = |y: isize| -> usize {
+                    if y < tb || y + tb >= h as isize { return 0; }
+                    (y - tb..=y + tb).map(|r| (s.x0.max(0.0) as usize..(s.x1 as usize).min(w)).filter(|&x| bin[r as usize * w + x] == 1).count()).sum()
+                };
+                let here = ink(yc);
+                if let Some(best) = [yc - 1, yc + 1].into_iter().max_by_key(|&y| ink(y)) {
+                    if ink(best) as f32 > 1.2 * here as f32 {
+                        yc = best;
+                    }
+                }
+            }
             // LilyPond dibuja las líneas adicionales más gruesas que las del pentagrama (grosor de línea + 0.1 sp):
             // con el margen fijo no se borran y parten en dos el hueco de la blanca atravesada (Do4, La3, La5...).
             // Para las adicionales se busca el tramo oscuro vertical real que cruza la línea y se borra si es fino.
