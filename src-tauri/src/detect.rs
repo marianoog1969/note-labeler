@@ -1920,11 +1920,34 @@ fn between_beams(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool
     above && below
 }
 
+/// Blanca a la que llega una ligadura: por el lado de la ligadura parece que sigue una barra, pero por el otro el contorno acaba
+/// enseguida en blanco, y la plica sale de la cabeza hacia un solo lado (abajo por la izquierda o arriba por la derecha).
+fn tied_half(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool {
+    let e = 3usize;
+    let (x0, x1, y0, y1) = (hd.x0 + e, hd.x1.saturating_sub(e), hd.y0 + e, hd.y1.saturating_sub(e));
+    let dark = |x: usize, y: usize| x < w && y < h && clean[y * w + x] == 1;
+    let (near, far, pad) = ((0.5 * sp).round() as usize, (0.9 * sp).round() as usize, (0.3 * sp) as usize);
+    let blank = |xs: std::ops::RangeInclusive<usize>| xs.into_iter().all(|x| (y0.saturating_sub(pad)..=y1 + pad).all(|y| !dark(x, y)));
+    // cuánto sigue la tinta de una columna desde el centro (tolera la línea del pentagrama borrada)
+    let cy = hd.cy.round() as i64;
+    let run = |x: usize, dir: i64| -> f32 {
+        let (mut y, mut gap) = (cy, 0);
+        let mut last = cy;
+        while y >= 0 && gap <= 3 {
+            if dark(x, y as usize) { (last, gap) = (y, 0) } else { gap += 1 }
+            y += dir;
+        }
+        (last - cy).abs() as f32
+    };
+    let stem = |xs: std::ops::RangeInclusive<usize>, dir: i64| xs.into_iter().any(|x| run(x, dir) >= 2.2 * sp && run(x, -dir) <= 0.75 * sp);
+    blank(x1 + near..=x1 + far) && stem(x0.saturating_sub(near)..=x0, 1) || x0 > far && blank(x0 - far..=x0 - near) && stem(x1..=x1 + near, -1)
+}
+
 /// Hueco con forma de cuña cuyo borde de arriba o de abajo es una barra (quizá inclinada) que sigue más de 1.5 sp
 /// más allá del hueco: el hueco entre dos barras inclinadas de semicorcheas, o entre una barra y una línea o una plica
 /// (frecuente bajo los grupos de gaita). El contorno de una blanca acaba a menos de medio espacio del hueco.
 fn beam_wedge(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool {
-    if !hd.wedge {
+    if !hd.wedge || tied_half(clean, w, h, hd, sp) {
         return false;
     }
     let dark = |x: usize, y: usize| x < w && y < h && clean[y * w + x] == 1;
