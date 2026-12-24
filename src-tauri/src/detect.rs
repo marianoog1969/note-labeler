@@ -4308,6 +4308,14 @@ fn implied_tuplets(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
     // figuras que llevan cifra de tresillo (o seisillo), en negras, y dónde aparece la primera (sistema, x): la cifra se
     // calla después de haberla escrito, nunca antes
     let mut marked: Vec<(f32, (usize, f32))> = Vec::new();
+    // (un cambio de compás borra lo sobrentendido: al pasar a 6/8 las corcheas van de tres en tres sin ser tresillos)
+    let mut changes: Vec<(usize, f32)> = staves.iter().enumerate().flat_map(|(i, s)| s.meters.iter().map(move |m| (i, m.1))).map(|(i, x)| (system[i], x)).collect();
+    changes.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let section = |at: (usize, f32)| changes.iter().filter(|&&c| c < at).count();
+    let mut sections: Vec<(f32, usize)> = Vec::new();
+    for n in notes.iter().filter(|n| triple(n.tuplet)) {
+        sections.push((note_value(n), section((system[n.staff], n.x))));
+    }
     for n in notes.iter().filter(|n| triple(n.tuplet)) {
         let (v, at) = (note_value(n), (system[n.staff], n.x));
         match marked.iter_mut().find(|m| (m.0 - v).abs() < 1e-3) {
@@ -4326,7 +4334,8 @@ fn implied_tuplets(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
         .map(|((si, _, _), slots)| {
             // (en un sistema de varios pentagramas la primera cifra puede no haberse leído: ahí basta con que haya alguna)
             let several = system.iter().filter(|&&q| q == system[*si]).count() > 1;
-            let seen = |v: f32, x: f32| marked.iter().any(|m| (m.0 - v).abs() < 1e-3 && (several || (system[*si], x) >= m.1));
+            let seen = |v: f32, x: f32| marked.iter().any(|m| (m.0 - v).abs() < 1e-3 && (several || (system[*si], x) >= m.1))
+                && sections.iter().any(|s| (s.0 - v).abs() < 1e-3 && s.1 == section((system[*si], x)));
             let mut out = Vec::new();
             let mut a = 0;
             while a < slots.len() {
