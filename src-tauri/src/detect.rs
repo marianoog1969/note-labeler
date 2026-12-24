@@ -4370,7 +4370,10 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
             let grown = regrow(clean, bin, w, &c, 1.8 * sp, &|_| false);
             let (c, img) = grown.map_or((c, clean), |g| (g, bin));
             let (cw, ch) = ((c.x1 - c.x0 + 1) as f32, (c.y1 - c.y0 + 1) as f32);
-            if ((c.x0 + c.x1) as f32 / 2.0 - mid).abs() > 0.8 * sp || !(0.7 * sp..=1.7 * sp).contains(&ch) || !(0.4..=1.1).contains(&(cw / ch)) {
+            // el centro del grupo está entre el de las plicas y el de las cabezas (la digitación va encima de una sola nota)
+            let cx = (c.x0 + c.x1) as f32 / 2.0;
+            let heads = (group[0].x + group[n - 1].x) / 2.0;
+            if cx < mid.min(heads) - 0.4 * sp || cx > mid.max(heads) + 0.4 * sp || !(0.7 * sp..=1.7 * sp).contains(&ch) || !(0.4..=1.1).contains(&(cw / ch)) {
                 continue;
             }
             // con otra letra o cifra al lado es texto: un tempo («= 120»), un título, la letra de la canción
@@ -4385,7 +4388,7 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
             let Some(d) = italic_digit(img, w, &c) else { continue };
             // con otro número de notas, un dosillo o un cuatrillo tienen que sumar tantas iguales (dos semicorcheas y corchea)
             let unit = (group.iter().map(|s| s.value).sum::<f32>() / d as f32).log2();
-            let split = matches!(d, 2 | 4) && n > d as usize && n <= 2 * d as usize && (unit - unit.round()).abs() < 1e-3;
+            let split = matches!(d, 2 | 4) && n > d as usize && n <= 2 * d as usize && group.iter().any(|s| s.value != group[0].value) && (unit - unit.round()).abs() < 1e-3;
             if d as usize == n && n != 6 && n != 8 || split {
                 hits.push((group.iter().flat_map(|s| s.notes.iter().copied()).collect(), d));
             }

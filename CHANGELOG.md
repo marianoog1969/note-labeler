@@ -10,7 +10,16 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: blancas de MuseScore leídas como redondas porque la plica queda más afuera del hueco de la cabeza.
 - Detector: el arranque de una ligadura que cruza una línea del pentagrama se leía como un puntillo, y también los dos puntos de una repetición cuya barra gruesa no se reconocía.
 - Detector: corchetes finos (MuseScore, Sibelius), que dejaban la corchea en negra, y trémolos de dos o tres rayas, que se leían como fusas.
-- Duraciones mal: PDF reales 2.252 → 1.406 de 159.392 notas; gaita gallega 615 → 267 de 70.610; Joplin 340 → 208, Mozart 322 → 212, lieder 765 → 675, cuartetos 100 → 69, violín 26 → 3. Notas falsas: lieder 156 → 25, Mozart 106 → 63. Ningún banco baja.
+- Duraciones mal: PDF reales 2.252 → 1.406 de 159.392 notas; gaita gallega 615 → 267 de 70.610; Joplin 340 → 208, Mozart 322 → 212, lieder 765 → 675, cuartetos 100 → 69, violín 26 → 3. Notas falsas: lieder 156 → 25, Mozart 106 → 63.
+- Detector: blancas que se perdían: en el primer espacio justo después de la clave (parecían las cifras de un compás), pegadas a un bemol, con el hueco partido en dos trozos pequeños por una línea adicional, y aquellas a las que llega una ligadura (frecuente en los aires de gaita).
+- Detector: el 2/4 y el 4/4 de algunas fuentes no se reconocían como compás y dejaban una blanca o una redonda falsa.
+- Detector: en los PDF de verdad las líneas del pentagrama no siempre quedan a la misma distancia; la que caía a un píxel no se borraba y unía todo lo que cruzaba. Ahora se busca su fila.
+- Detector: notas cuya plica no llega a tocar la cabeza (fuentes de Finale), que se perdían.
+- Detector: el arranque de una ligadura junto a una nota con líneas adicionales ya no se lee como puntillo.
+- Grupos especiales de 2, 4, 5 y 7 notas unidas por una barra: el detector lee su cifra, también el dosillo de dos semicorcheas y corchea. El dosillo (2 en lugar de 3) y el cuatrillo (4 en lugar de 3) también se pueden poner a mano y cuentan en la suma, la reproducción, el MIDI y el MusicXML.
+- Detector: los tresillos sin cifra ya no se sobrentienden después de un cambio de compás (al pasar a 6/8, las corcheas salían como tresillos).
+- Detector: corcheas en el extremo de una barra muy inclinada, que se leían como negras.
+- Con estas ocho mejoras, duraciones mal: gaita gallega 267 → 53 de 70.610 notas, gralla 137 → 86 de 40.233, PDF reales 1.406 → 929, Joplin 208 → 159, cuartetos 69 → 49, violín 3 → 0. Notas perdidas: gaita escocesa 6 → 2 de 19.016, PDF reales 2.834 → 2.372, lieder 138 → 94. Compases que cuadran: `bombarda` 92,5 % → 93,1 %, Mutopia 83,0 % → 83,2 %. Sólo empeora una nota, en una melodía de `clc`.
 
 ## 2.7.0
 - Detector: silencios que no se leían: el de negra de abcm2ps cuando su trazo sale casi recto, y los de corchea y semicorchea pegados al corchete de la nota anterior o a la cabeza de la siguiente.
