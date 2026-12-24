@@ -10,6 +10,8 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector (sobre todo gaita y abcm2ps): barras contadas de más. A la izquierda de la plica contaba como barra el trocito de la nota vecina en las parejas de strathspey (semicorchea y corchea con puntillo), el sostenido o becuadro de la propia nota y la ligadura de un adorno. Ahora la barra tiene que llegar recta y con su grosor hasta la plica.
 - Detector (abcm2ps): tres barras juntas que llenaban la plica se leían como una negra en vez de una fusa.
 - Notas con la duración mal en las 1.044 melodías de `bench_abc.py`: 178 → 143. Compases que cuadran: `real_abc` 82,4 % → 84,6 %, `real_ly` 86,9 % → 87,7 %, `bww` 78,8 % → 79,6 %. Ningún banco baja.
+- Detector: las notas de un acorde salían con duraciones distintas cuando era ancho (octavas de piano). Cada cabeza buscaba la punta de la plica por su cuenta y tomaba otra cabeza por una barra. Ahora las barras se cuentan una vez por plica, desde la cabeza más cercana a la punta.
+- Banco nuevo `bench_pos.py`: partituras reales con todas sus partes, acordes y voces, con la posición y la figura exactas de cada nota. Duraciones mal: Joplin 9,1 % → 1,5 %, Mozart 8,4 % → 6,4 %, lieder 11,5 % → 7,0 %, cuartetos 4,0 % → 3,4 %.
 
 ## 2.6.0
 - Detector: la figura de la indicación de tempo («♩ = 85», «♩. = 100») se leía como una nota muy aguda y descuadraba el primer compás. Ahora una cabeza fuera del pentagrama junto a un signo «=» a su misma altura no cuenta como nota.

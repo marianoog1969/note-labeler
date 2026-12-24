@@ -1,0 +1,109 @@
+"""Banco con solución nota a nota y por posición: partituras reales con todas sus partes, acordes y voces, grabadas con
+verovio. La posición de cada cabeza sale del SVG y su figura del MEI, así que cada error se ve en su sitio y no hace falta
+casar sucesiones (los otros bancos de verovio sólo miran la primera parte y saltan los acordes).
+
+Uso:
+  pip install verovio cairosvg; ./bancos_libres.sh CARPETA; cd coretest && cargo build --release && cd ..
+  python3 bench_pos.py CARPETA/{lieder|cuartetos|joplin|mozart|violin} N [carpeta_trabajo] [errores.json]
+Mide sobre las notas que no son adorno: perdidas, sobrantes (una cabeza de adorno no cuenta) y duración mal.
+"""
+import collections, glob, json, multiprocessing, os, subprocess, sys
+import xml.etree.ElementTree as ET
+S = os.path.dirname(os.path.abspath(__file__))
+BIN = S + '/coretest/target/release/coretest'
+XID = '{http://www.w3.org/XML/1998/namespace}id'; HREF = '{http://www.w3.org/1999/xlink}href'
+PAG = (1653, 2339)  # A4 a 200 ppp
+SILENCIO = {'whole': 4, 'half': 2, 'quarter': 1, 'eighth': 0.5, 'sixteenth': 0.25}
+puntos = lambda d: 1.75 if d >= 2 else 1.5 if d == 1 else 1
+local = lambda e: e.tag.split('}')[-1]
+
+def figuras(mei):
+    """id de cada nota o silencio -> (clase, duración en negras, adorno)."""
+    out = {}
+    def baja(e, f, grupo, acorde):
+        t = local(e)
+        if t == 'tuplet': grupo = float(e.get('numbase', 2)) / float(e.get('num', 3))
+        if t == 'chord': acorde = e
+        if t in ('note', 'rest', 'mRest'):
+            de = lambda k: e.get(k) if e.get(k) is not None or acorde is None else acorde.get(k)
+            d = de('dur')
+            if t == 'mRest' or d is None or not d.isdigit(): out[e.get(XID)] = (t, None, False)
+            else: out[e.get(XID)] = (t, 4 / int(d) * puntos(int(de('dots') or 0)) * grupo, de('grace') is not None)
+        for h in e: baja(h, f, grupo, acorde)
+    baja(ET.fromstring(mei), None, 1.0, None)
+    return out
+
+def grabar(p, base):
+    """PNG de la primera página y su solución [[clase, x, y, duración, adorno]]."""
+    if os.path.exists(base + '.json'): return json.load(open(base + '.json'))
+    import cairosvg, verovio
+    verovio.enableLog(verovio.LOG_OFF)
+    tk = verovio.toolkit()
+    tk.setOptions({'pageWidth': 2100, 'pageHeight': 2970, 'scale': 38, 'adjustPageHeight': False, 'breaks': 'auto', 'svgViewBox': True})
+    if not tk.loadFile(p): return None
+    svg = tk.renderToSVG(1); fig = figuras(tk.getMEI()); raiz = ET.fromstring(svg); g = []
+    def baja(e, ox, oy, k, dueño):
+        tr = e.get('transform', '')
+        if tr.startswith('translate('):
+            a, b = tr[10:tr.index(')')].replace(',', ' ').split(); ox += float(a); oy += float(b)
+        vb = e.get('viewBox')
+        if local(e) == 'svg' and vb: k = PAG[0] / float(vb.split()[2])
+        c = (e.get('class') or '').split()
+        if c and c[0] in ('note', 'rest', 'mRest') and e.get('id') in fig: dueño = e.get('id')
+        if c and c[0] in ('accid', 'artic', 'dots', 'verse', 'flag', 'stem'): return
+        if local(e) == 'use' and dueño:
+            t, d, ad = fig[dueño]; x, y = float(e.get('x', 0)), float(e.get('y', 0))
+            if tr.startswith('translate('): x, y = 0, 0
+            g.append([t, (ox + x) * k, (oy + y) * k, d, ad]); dueño = None
+        for h in e: baja(h, ox, oy, k, dueño)
+    baja(raiz, 0.0, 0.0, 1.0, None)
+    cairosvg.svg2png(bytestring=svg.encode(), write_to=base + '.png', output_width=PAG[0], output_height=PAG[1], background_color='white')
+    json.dump(g, open(base + '.json', 'w'))
+    return g
+
+def dur(n):
+    b = (2 if n['stem'] else 4) if n['hollow'] else [1, 0.5, 0.25, 0.125][min(max(n['beams'], 0), 3)]
+    return b * puntos(n['dots']) * {3: 2 / 3, 5: 4 / 5, 6: 4 / 6, 7: 4 / 7}.get(n['tuplet'], 1)
+
+def medir(t):
+    p, base = t
+    try: g = grabar(p, base)
+    except Exception as e: return p, None, [str(e)]
+    if not g: return p, None, []
+    a = json.loads(subprocess.run([BIN, base + '.png'], capture_output=True, text=True).stdout)
+    if not a['staves']: return p, None, []
+    sp = a['staves'][0]['sp']; c = collections.Counter(); err = []
+    pend = {i: n for i, n in enumerate(a['notes'])}
+    pares = []
+    for j, (cl, x, y, d, ad) in enumerate(g):
+        if cl != 'note': continue
+        x += 0.6 * sp  # el origen del glifo es su borde izquierdo
+        for i, n in pend.items():
+            dx, dy = abs(n['x'] - x), abs(n['y'] - y)
+            if dx < 0.9 * sp and dy < 0.45 * sp: pares.append((dx + 2 * dy, j, i))
+    casada = {}
+    for _, j, i in sorted(pares):
+        if j not in casada and i in pend: casada[j] = pend.pop(i)
+    for j, (cl, x, y, d, ad) in enumerate(g):
+        if cl != 'note' or ad or d is None: continue
+        c['notas'] += 1; n = casada.get(j)
+        if n is None: c['perdidas'] += 1; err.append((base + '.png', 'perdida %g' % round(d, 3), x + 0.6 * sp, y))
+        elif abs(dur(n) - d) > 1e-3 and d >= 0.08:
+            c['dur_mal'] += 1; err.append((base + '.png', '%g>%g' % (round(d, 3), round(dur(n), 3)), n['x'], n['y']))
+    for n in pend.values(): c['sobrantes'] += 1; err.append((base + '.png', 'sobra %g' % round(dur(n), 3), n['x'], n['y']))
+    return p, c, err
+
+if __name__ == '__main__':
+    R = sys.argv[1]; N = int(sys.argv[2]); W = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else S + '/bench_pos'); os.makedirs(W, exist_ok=True)
+    ps = sorted(f for e in ('krn', 'mxl', 'musicxml', 'xml') for f in glob.glob(R + '/**/*.' + e, recursive=True))
+    ps = ps[::max(1, len(ps) // N)][:N]; nom = os.path.basename(R.rstrip('/'))
+    T = collections.Counter(); E = []
+    with multiprocessing.Pool(int(os.environ.get('J', os.cpu_count() or 1))) as pool:
+        for p, c, err in pool.imap(medir, [(p, '%s/%s_%s' % (W, nom, os.path.splitext(os.path.basename(p))[0])) for p in ps]):
+            if c is None: T['fuera'] += 1; continue
+            T.update(c); E += err
+            print(os.path.basename(p)[:40].ljust(40), dict(c))
+    if len(sys.argv) > 4: json.dump(E, open(sys.argv[4], 'w'))
+    print('errores más frecuentes:', collections.Counter(e[1] for e in E).most_common(20))
+    n = max(1, T['notas'])
+    print('TOTAL', nom, dict(T), 'perdidas %.2f%% sobrantes %.2f%% duración mal %.2f%%' % (100 * T['perdidas'] / n, 100 * T['sobrantes'] / n, 100 * T['dur_mal'] / n))
