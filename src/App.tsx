@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { analyzePage, exportPdf, pickMidiPath, pickAudioPath, pickProjectPath, pickPdfs, pickXmlPath, pickPdf, pickSavePath, readFileB64, writeFileB64, type PageLabels } from "./api";
-import { DUR_KINDS, METERS, MIDI_PROGRAM, barSums, buildMidi, durOf, guessMeter, kindOf, restDur, withKind, type DurKind, type MeterId } from "./rhythm";
+import { DUR_KINDS, METERS, MIDI_PROGRAM, TUPLETS, barSums, buildMidi, durOf, guessMeter, kindOf, restDur, withKind, type DurKind, type MeterId } from "./rhythm";
 import { buildMusicXml, type XmlPage } from "./musicxml";
 import type { Slot } from "./player";
 import { Icon } from "./icons";
@@ -92,7 +92,7 @@ function loadViews(): Record<string, { page: number; pageW: number }> {
 }
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
-const nextTup = (t: number) => { const o = [0, 3, 5, 6, 7]; return o[(o.indexOf(t) + 1) % o.length]; };
+const nextTup = (t: number) => { const o = [0, ...TUPLETS]; return o[(o.indexOf(t) + 1) % o.length]; };
 interface Snapshot { page: number; notes: NoteState[]; rests: Rest[] }
 type Toast = { text: string; kind: "info" | "ok" | "error" } | null;
 

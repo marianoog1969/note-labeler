@@ -51,7 +51,7 @@ pub struct Note {
     pub dots: u8,
     /// ligada con la siguiente nota de la misma altura
     pub tied: bool,
-    /// 3 si pertenece a un tresillo
+    /// número del grupo especial al que pertenece (2, 3, 4, 5, 6 o 7), o 0
     pub tuplet: u8,
     /// plica hacia arriba (1), hacia abajo (-1) o sin plica (0)
     pub dir: i8,
@@ -484,6 +484,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     detect_tuplets(&comps0, &clean0, &bin, w, &staves, &mut notes, &mut rests);
     mark_joined(&bin_line, w, h, &mut staves);
     assign_lanes(&staves, &mut notes, &mut rests);
+    beamed_groups(&comps0, &clean0, &bin_line, w, h, &staves, &mut notes, &rests);
     implied_tuplets(&bin_line, w, h, &staves, &mut notes, &mut rests);
     Analysis { width: w as u32, height: h as u32, staves, notes, rests }
 }
@@ -4189,6 +4190,112 @@ struct Slot {
     joined: bool,
 }
 
+/// Las cifras del 2 al 9 en cursiva (tres tipos de letra), en 14 filas de 10 bits: así van impresas las de los grupos.
+#[rustfmt::skip]
+const DIGITS: [(u8, [u16; 14]); 24] = [
+    (2, [0x07c, 0x043, 0x003, 0x003, 0x003, 0x002, 0x006, 0x00c, 0x008, 0x030, 0x040, 0x080, 0x3fc, 0x3fe]),
+    (3, [0x07c, 0x043, 0x083, 0x003, 0x003, 0x006, 0x038, 0x00c, 0x006, 0x002, 0x002, 0x206, 0x204, 0x3f8]),
+    (4, [0x003, 0x006, 0x00e, 0x016, 0x036, 0x026, 0x046, 0x084, 0x104, 0x3ff, 0x3ff, 0x00c, 0x008, 0x008]),
+    (5, [0x07f, 0x0fe, 0x080, 0x080, 0x080, 0x080, 0x0fc, 0x006, 0x006, 0x002, 0x006, 0x206, 0x20c, 0x3f8]),
+    (6, [0x01f, 0x061, 0x0c1, 0x180, 0x180, 0x100, 0x3fc, 0x306, 0x306, 0x306, 0x306, 0x306, 0x18c, 0x0f8]),
+    (7, [0x1ff, 0x1fe, 0x102, 0x004, 0x00c, 0x008, 0x010, 0x030, 0x020, 0x040, 0x0c0, 0x080, 0x100, 0x300]),
+    (8, [0x03e, 0x043, 0x0c3, 0x0c3, 0x0c3, 0x0c6, 0x07c, 0x086, 0x106, 0x306, 0x306, 0x306, 0x30c, 0x0f8]),
+    (9, [0x07c, 0x0c6, 0x183, 0x183, 0x183, 0x183, 0x183, 0x0ff, 0x003, 0x006, 0x006, 0x20c, 0x218, 0x3f0]),
+    (2, [0x03c, 0x046, 0x083, 0x0c3, 0x0e3, 0x047, 0x006, 0x00c, 0x018, 0x020, 0x042, 0x082, 0x1fc, 0x3fc]),
+    (3, [0x03c, 0x043, 0x0c3, 0x0e3, 0x003, 0x006, 0x03c, 0x00c, 0x006, 0x106, 0x386, 0x30e, 0x30c, 0x1f0]),
+    (4, [0x001, 0x003, 0x006, 0x00e, 0x016, 0x026, 0x044, 0x08c, 0x10c, 0x3ff, 0x01c, 0x018, 0x018, 0x07e]),
+    (5, [0x033, 0x07e, 0x040, 0x040, 0x000, 0x0f8, 0x08c, 0x186, 0x006, 0x006, 0x386, 0x30c, 0x318, 0x1f0]),
+    (6, [0x01e, 0x023, 0x043, 0x0c3, 0x180, 0x190, 0x3fc, 0x386, 0x306, 0x306, 0x306, 0x30c, 0x10c, 0x0f0]),
+    (7, [0x0ff, 0x1fe, 0x102, 0x204, 0x008, 0x008, 0x010, 0x030, 0x060, 0x060, 0x0c0, 0x0c0, 0x1c0, 0x180]),
+    (8, [0x03c, 0x063, 0x041, 0x0c1, 0x0c3, 0x0e6, 0x07c, 0x0fc, 0x18e, 0x306, 0x306, 0x306, 0x30c, 0x0f8]),
+    (9, [0x03c, 0x066, 0x0c3, 0x083, 0x183, 0x183, 0x187, 0x0ef, 0x076, 0x006, 0x10c, 0x38c, 0x318, 0x1e0]),
+    (2, [0x03c, 0x04e, 0x0c7, 0x0c7, 0x0e7, 0x0e7, 0x00e, 0x01c, 0x038, 0x060, 0x0c2, 0x1fe, 0x1fc, 0x3fc]),
+    (3, [0x03c, 0x046, 0x0e7, 0x0e7, 0x047, 0x00e, 0x078, 0x00c, 0x00e, 0x18e, 0x38e, 0x38e, 0x31c, 0x0f0]),
+    (4, [0x003, 0x007, 0x00e, 0x01e, 0x03e, 0x06e, 0x04c, 0x09c, 0x11c, 0x3ff, 0x03c, 0x018, 0x038, 0x0fe]),
+    (5, [0x073, 0x07f, 0x07e, 0x040, 0x080, 0x0f8, 0x09c, 0x10e, 0x00e, 0x18e, 0x38e, 0x39c, 0x318, 0x1f0]),
+    (6, [0x01e, 0x077, 0x0e7, 0x0c7, 0x1c0, 0x1d8, 0x3fc, 0x3ce, 0x38e, 0x38e, 0x38e, 0x38c, 0x19c, 0x0f0]),
+    (7, [0x0ff, 0x1ff, 0x1fe, 0x104, 0x20c, 0x008, 0x018, 0x030, 0x030, 0x070, 0x0e0, 0x0e0, 0x0e0, 0x0c0]),
+    (8, [0x03c, 0x067, 0x0c3, 0x0c3, 0x0e3, 0x0f6, 0x07c, 0x0fe, 0x19e, 0x30e, 0x306, 0x306, 0x38c, 0x0f8]),
+    (9, [0x03c, 0x066, 0x0e7, 0x1c7, 0x1c7, 0x1c7, 0x1c7, 0x0ff, 0x06e, 0x00e, 0x18c, 0x39c, 0x3b8, 0x1e0]),
+];
+
+/// Cifra que más se parece al dibujo de la caja, si se parece lo bastante.
+fn italic_digit(img: &[u8], w: usize, c: &Comp) -> Option<u8> {
+    let (cw, ch) = (c.x1 - c.x0 + 1, c.y1 - c.y0 + 1);
+    let mut rows = [0u16; 14];
+    for (r, row) in rows.iter_mut().enumerate() {
+        let (ya, yb) = (c.y0 + r * ch / 14, c.y0 + ((r + 1) * ch / 14).max(r * ch / 14 + 1));
+        for q in 0..10 {
+            let (xa, xb) = (c.x0 + q * cw / 10, c.x0 + ((q + 1) * cw / 10).max(q * cw / 10 + 1));
+            let ink = (ya..yb).flat_map(|y| (xa..xb).map(move |x| (x, y))).filter(|&(x, y)| img[y * w + x] == 1).count();
+            *row = *row * 2 + (2 * ink >= (yb - ya) * (xb - xa)) as u16;
+        }
+    }
+    let far = |t: &[u16; 14]| t.iter().zip(&rows).map(|(a, b)| (a ^ b).count_ones()).sum::<u32>();
+    DIGITS.iter().map(|(d, t)| (far(t), *d)).min().filter(|&(n, _)| n <= 38).map(|(_, d)| d)
+}
+
+/// Grupos de 2, 4, 5 y 7 notas unidas por una barra, con su cifra al otro lado de la barra, en el centro. Una cifra suelta
+/// también puede ser una digitación o un número de compás: sólo vale si es justo el número de notas que une la barra.
+fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &[Rest]) {
+    let mut hits: Vec<(Vec<usize>, u8)> = Vec::new();
+    for ((si, _, _), slots) in bar_slots(bin, w, h, staves, notes, rests) {
+        let sp = staves[si].sp;
+        let mut a = 0;
+        while a < slots.len() {
+            let b = (a + 1..slots.len()).find(|&k| !slots[k].joined).unwrap_or(slots.len());
+            let group = &slots[a..b];
+            a = b;
+            let n = group.len();
+            if !matches!(n, 2 | 4 | 5 | 7) || group.iter().any(|s| s.tuplet != 0) {
+                continue;
+            }
+            // puntas de las plicas de los extremos
+            let tip = |s: &Slot| {
+                let i = s.notes.iter().copied().find(|&i| notes[i].dir != 0 && notes[i].beams >= 1)?;
+                let half = 0.65 * sp;
+                let (x, ya, yb) = stem_run(bin, w, h, (notes[i].x - half).max(0.0) as usize, (notes[i].x + half) as usize, notes[i].y, sp)?;
+                Some((x as f32, if notes[i].dir > 0 { ya } else { yb } as f32, notes[i].dir > 0))
+            };
+            let (Some(l), Some(r)) = (tip(&group[0]), tip(&group[n - 1])) else { continue };
+            if l.2 != r.2 {
+                continue;
+            }
+            let (mid, edge) = ((l.0 + r.0) / 2.0, (l.1 + r.1) / 2.0);
+            // la cifra, que puede salir en trozos, entre la barra y 3 espacios más allá
+            let (ya, yb) = if l.2 { (edge - 3.0 * sp, edge) } else { (edge, edge + 3.0 * sp) };
+            let mut found: Option<Comp> = None;
+            for c in comps.iter().filter(|c| {
+                let (cw, ch) = ((c.x1 - c.x0 + 1) as f32, (c.y1 - c.y0 + 1) as f32);
+                c.x0 as f32 >= mid - 1.1 * sp && c.x1 as f32 <= mid + 1.1 * sp && c.y0 as f32 >= ya && c.y1 as f32 <= yb && cw <= 1.3 * sp && ch <= 1.7 * sp
+            }) {
+                found = Some(found.map_or(*c, |f| Comp { x0: f.x0.min(c.x0), y0: f.y0.min(c.y0), x1: f.x1.max(c.x1), y1: f.y1.max(c.y1), area: f.area + c.area, ..f }));
+            }
+            let Some(c) = found else { continue };
+            let grown = regrow(clean, bin, w, &c, 1.8 * sp, &|_| false);
+            let (c, img) = grown.map_or((c, clean), |g| (g, bin));
+            let (cw, ch) = ((c.x1 - c.x0 + 1) as f32, (c.y1 - c.y0 + 1) as f32);
+            if ((c.x0 + c.x1) as f32 / 2.0 - mid).abs() > 0.8 * sp || !(0.7 * sp..=1.7 * sp).contains(&ch) || !(0.4..=1.1).contains(&(cw / ch)) {
+                continue;
+            }
+            // con otra letra o cifra al lado es texto: un tempo («= 120»), un título, la letra de la canción
+            let text = comps.iter().any(|o| {
+                let (ow, oh) = ((o.x1 - o.x0 + 1) as f32, (o.y1 - o.y0 + 1) as f32);
+                let gap = (o.x0 as f32 - c.x1 as f32).max(c.x0 as f32 - o.x1 as f32);
+                gap > 0.0 && gap <= 1.3 * sp && (0.4 * sp..=2.5 * sp).contains(&oh) && ow <= 2.0 * sp && o.y1 as f32 >= c.y0 as f32 + 0.4 * ch && o.y0 as f32 <= c.y1 as f32 - 0.4 * ch
+            });
+            if !text && italic_digit(img, w, &c) == Some(n as u8) {
+                hits.push((group.iter().flat_map(|s| s.notes.iter().copied()).collect(), n as u8));
+            }
+        }
+    }
+    for (group, n) in hits {
+        for i in group {
+            notes[i].tuplet = n;
+        }
+    }
+}
+
 /// Tresillos sin su «3»: en piano y en partituras largas la cifra sólo se escribe en los primeros grupos y se sobrentiende
 /// en los siguientes. Después de uno con cifra, un grupo barrado de tres (o seis) figuras iguales en un
 /// compás al que le sobra tiempo es tresillo cuando así el compás cuadra justo.
@@ -4393,7 +4500,7 @@ fn bar_slots(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], r
     let mut order: Vec<(f32, bool, usize)> = notes.iter().enumerate().map(|(i, n)| (n.x, true, i)).collect();
     order.extend(rests.iter().enumerate().map(|(i, r)| (r.x, false, i)));
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let part = |t: u8| match t { 3 | 6 => 2.0 / 3.0, 5 => 0.8, 7 => 4.0 / 7.0, _ => 1.0 };
+    let part = |t: u8| match t { 2 => 1.5, 3 | 6 => 2.0 / 3.0, 4 => 0.75, 5 => 0.8, 7 => 4.0 / 7.0, _ => 1.0 };
     for (x, is_note, i) in order {
         let (si, lane, tuplet) = if is_note { (notes[i].staff, notes[i].lane, notes[i].tuplet) } else { (rests[i].staff, rests[i].lane, rests[i].tuplet) };
         let value = part(tuplet) * if is_note { note_value(&notes[i]) } else { rest_value(&rests[i]) };
