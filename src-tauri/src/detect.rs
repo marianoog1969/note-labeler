@@ -2811,8 +2811,51 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         } else if most < 2 {
             most = most.max(thin_flags(bin, dark, w, h, col, (s, e), up, cy, sp));
         }
+        if most == 0 && steep_beam(dark, w, h, col, if up { s } else { e }, up, sp) {
+            most = 1;
+        }
     }
     (true, most, if up { 1 } else { -1 })
+}
+
+/// Barra muy inclinada que en esta plica está en su extremo más bajo (o más alto, si va hacia abajo): a medio espacio de la
+/// plica ya queda más allá de la punta. Se sigue desde la punta, columna a columna, mientras tenga el grosor de una barra.
+fn steep_beam(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, sp: f32) -> bool {
+    let reach = (1.3 * sp) as usize;
+    [-1isize, 1].into_iter().any(|side| {
+        let mut last: Option<(usize, usize)> = None;
+        let first = tip;
+        for k in 3..=reach {
+            let x = col as isize + side * k as isize;
+            if x < 0 || x as usize >= w {
+                return false;
+            }
+            let ink = |y: usize| y < h && dark[y * w + x as usize] == 1;
+            let near = (0.25 * sp) as usize;
+            let (ya, yb) = last.unwrap_or((tip.saturating_sub(near), tip + near));
+            // racha más larga que toca la de la columna anterior
+            let mut best: Option<(usize, usize)> = None;
+            let mut y = ya;
+            while y <= yb {
+                if ink(y) {
+                    let (mut a, mut b) = (y, y);
+                    while a > 0 && ink(a - 1) { a -= 1 }
+                    while ink(b + 1) { b += 1 }
+                    if best.map_or(true, |(p, q)| b - a > q - p) {
+                        best = Some((a, b));
+                    }
+                    y = b;
+                }
+                y += 1;
+            }
+            match best {
+                Some((a, b)) if (0.33 * sp..=0.95 * sp).contains(&((b - a + 1) as f32)) => last = Some((a, b)),
+                _ => return false,
+            }
+        }
+        // se aleja más allá de la punta, con pendiente
+        last.is_some_and(|(a, b)| if up { (a as f32) < first as f32 - 0.25 * sp } else { b as f32 > first as f32 + 0.25 * sp })
+    })
 }
 
 /// Rachas verticales de tinta de la columna `x` entre `ya` e `yb`: (inicio, fin).
