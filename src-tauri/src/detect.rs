@@ -53,7 +53,7 @@ pub struct Note {
     pub dots: u8,
     /// ligada con la siguiente nota de la misma altura
     pub tied: bool,
-    /// número del grupo especial al que pertenece (2, 3, 4, 5, 6 o 7), o 0
+    /// número del grupo especial al que pertenece (2, 3, 4, 5, 6, 7 o 9; 53 = 5:3 y 76 = 7:6), o 0
     pub tuplet: u8,
     /// plica hacia arriba (1), hacia abajo (-1) o sin plica (0)
     pub dir: i8,
@@ -145,6 +145,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     beamed_groups(&comps0, &clean0, &bin_line, w, h, &staves, &mut notes, &rests);
     split_voices(&bin_line, w, h, &staves, &mut notes, &mut rests);
     implied_tuplets(&bin_line, w, h, &staves, &mut notes, &mut rests);
+    compound_groups(&bin_line, w, h, &staves, &mut notes, &mut rests);
     Analysis { width: w as u32, height: h as u32, staves, notes, rests }
 }
 
@@ -2923,18 +2924,17 @@ fn key_changes(bin: &[u8], clean: &[u8], w: usize, h: usize, st: &Staff, heads: 
         let tall = |&(a, b): &(usize, usize)| (ya..=yb).filter(|&y| (a..=b).any(|x| clean[y * w + x] == 1)).count() as f32 >= 1.7 * sp;
         groups.retain(tall);
         let (k, naturals, end) = read_key(bin, clean, w, st, (ya, yb), bass, &groups, from, next, Some(now));
-        if k == 0 && naturals == 0 {
+        // (sólo con becuadros se quita la armadura entera: uno suelto es la alteración de una nota)
+        if k == 0 && (naturals == 0 || naturals < now.abs()) {
             continue;
         }
         // (pegado a una nota de adorno, el signo es suyo)
         if groups.iter().any(|g| g.0 > end && ((g.0 - end) as f32) < 0.35 * sp) {
             continue;
         }
-        // sólo becuadros: quedan los signos que no quitan
-        let new = if k == 0 { now - now.signum() * naturals } else { k };
-        if new != now {
-            out.push((end as f32, new));
-            now = new;
+        if k != now {
+            out.push((end as f32, k));
+            now = k;
         }
     }
     out
@@ -3141,6 +3141,16 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     let loose = if hollow { None } else { loose_stem(bin, w, h, x0, x1, cy, sp) };
     let near = cols.len();
     cols.extend(loose);
+    // la barra gruesa de una repetición, pegada a la cabeza: mucho más ancha que una plica en casi toda su altura
+    let thick = |x: usize, s: usize, e: usize| {
+        let least = (0.35 * sp).max(4.0) as usize;
+        let rows: Vec<usize> = (s..=e).filter(|&y| (y as f32 - cy).abs() > 0.8 * sp).collect();
+        let wide = |y: usize| {
+            let on = |q: &usize| bin[y * w + *q] == 1;
+            (x..w.min(x + least)).take_while(on).count() + (x.saturating_sub(least)..x).rev().take_while(on).count() >= least
+        };
+        rows.iter().filter(|&&y| wide(y)).count() * 10 >= rows.len() * 9
+    };
     for (k, x) in cols.into_iter().enumerate() {
         if x >= w || k >= near && best.is_some() {
             continue;
@@ -3160,7 +3170,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                 if gap > 2 || y > yb {
                     let run = e + 1 - s;
                     let up_dir = if want.abs() == 2 { want } else if (cy - s as f32) > (e as f32 - cy) { 1 } else { -1 };
-                    if run >= need && (s as f32) <= cy + 0.75 * sp && (e as f32) >= cy - 0.75 * sp && (want == 0 || want == up_dir) {
+                    if run >= need && (s as f32) <= cy + 0.75 * sp && (e as f32) >= cy - 0.75 * sp && (want == 0 || want == up_dir) && (hollow || (run as f32) < 3.8 * sp || !thick(x, s, e)) {
                         if best.map_or(true, |(_, bs, be)| run > be + 1 - bs) {
                             best = Some((x, s, e));
                         }
@@ -3834,7 +3844,7 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
             }
         }
         // (en una blanca, el puntillo con sólo el arranque de su ligadura, cortada en la línea del pentagrama que cruza)
-        let stub = hollow && left > x1 as i32 + 1 && far - left < (0.8 * sp) as i32;
+        let stub = hollow && left > x1 as i32 + 1;
         (left <= x1 as i32 + 1, far - x > (1.7 * sp) as i32 || stub)
     };
     let touches = reach(a1 + ri + 1).0;
@@ -4314,7 +4324,8 @@ fn tuplet_digit(clean: &[u8], bin: &[u8], w: usize, c: &Comp) -> Option<u8> {
     // 6: curva arriba, trazo izquierdo continuo, panza abajo cerrada
     let left_full = left_up && left_down && (g[3][0] || g[3][1]);
     if top && bottom && mid && left_full && right_down && !(g[1][4] && g[2][4]) && has_hole(clean, w, c) {
-        return Some(6);
+        // (el 5 en cursiva acaba en una bola que casi cierra la panza)
+        return if italic_digit_within(bin, w, c, 30) == Some(5) { Some(5) } else { Some(6) };
     }
     None
 }
@@ -5245,6 +5256,31 @@ fn plain_length(bars: &[Bar], plain: &[usize]) -> Option<i32> {
     votes.into_iter().max_by_key(|v| v.1).filter(|v| v.1 >= 3).map(|v| v.0)
 }
 
+/// En compases de tres (6/8, 9/8...) un grupo de 5 ocupa el tiempo de 3 figuras y uno de 7 el de 6. Se apuntan como 53 y 76
+/// cuando con 5:4 o 7:4 no sale lo que dura el compás y así sale justo.
+fn compound_groups(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &mut [Rest]) {
+    let odd = |s: &Slot| s.tuplet == 5 || s.tuplet == 7;
+    if !notes.iter().any(|n| n.tuplet == 5 || n.tuplet == 7) {
+        return;
+    }
+    let bars = bar_slots(bin, w, h, staves, notes, rests);
+    let plain: Vec<usize> = (0..bars.len()).filter(|&i| !bars[i].1.iter().any(odd) && bars[i].1.iter().any(|s| !s.notes.is_empty())).collect();
+    let Some(usual) = plain_length(&bars, &plain) else { return };
+    let sum = |slots: &[Slot], other: bool| {
+        length_key(slots.iter().map(|s| s.value * match s.tuplet { 5 if other => 0.75, 7 if other => 1.5, _ => 1.0 }).sum::<f32>())
+    };
+    for (_, slots) in bars.iter().filter(|b| b.1.iter().any(odd)) {
+        if sum(slots, false) == usual || sum(slots, true) != usual {
+            continue;
+        }
+        for s in slots.iter().filter(|s| odd(s)) {
+            let code = if s.tuplet == 5 { 53 } else { 76 };
+            s.notes.iter().for_each(|&i| notes[i].tuplet = code);
+            s.rests.iter().for_each(|&i| rests[i].tuplet = code);
+        }
+    }
+}
+
 /// Dos voces que nunca coinciden en la vertical (una blanca abajo; arriba, silencio y corcheas) se leían como una sola y el
 /// compás salía largo. Se separan por el sentido de las plicas si así cada una llena justo el compás.
 fn split_voices(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &mut [Rest]) {
@@ -5415,7 +5451,7 @@ fn bar_slots(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], r
     let mut order: Vec<(f32, bool, usize)> = notes.iter().enumerate().map(|(i, n)| (n.x, true, i)).collect();
     order.extend(rests.iter().enumerate().map(|(i, r)| (r.x, false, i)));
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let part = |t: u8| match t { 2 => 1.5, 3 | 6 => 2.0 / 3.0, 4 => 0.75, 5 => 0.8, 7 => 4.0 / 7.0, 9 => 8.0 / 9.0, _ => 1.0 };
+    let part = |t: u8| match t { 2 => 1.5, 3 | 6 => 2.0 / 3.0, 4 => 0.75, 5 => 0.8, 7 => 4.0 / 7.0, 9 => 8.0 / 9.0, 53 => 0.6, 76 => 6.0 / 7.0, _ => 1.0 };
     for (x, is_note, i) in order {
         let (si, lane, tuplet) = if is_note { (notes[i].staff, notes[i].lane, notes[i].tuplet) } else { (rests[i].staff, rests[i].lane, rests[i].tuplet) };
         let value = part(tuplet) * if is_note { note_value(&notes[i]) } else { rest_value(&rests[i]) };
