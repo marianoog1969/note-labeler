@@ -15,10 +15,10 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Banco nuevo `bench_keys.py`: armadura con la que se lee cada nota en las obras que la cambian.
 - Dos voces en un pentagrama (dos gaitas, corales, dúos): blancas y redondas al unísono o a distancia de tercera, blanca junto a la cabeza negra de la otra voz, puntillo de la voz de abajo, y cabezas o ligaduras de una voz que se contaban como barras de la otra. Duraciones mal: a dos gaitas 2.192 → 75 de 31.750 notas, corales 460 → 52 de 18.466, dúos antiguos 506 → 264 de 16.056. Notas perdidas en los dúos: 492 → 113.
 - Escaneos: la página se endereza (hasta unos 4 grados), se aclara y se afila antes de leerla, y los nombres, los avisos y las notas añadidas a mano siguen su inclinación. En 150 páginas que imitan un escaneo, antes 70 no se leían; ahora se leen todas, con un 0,9 % de notas perdidas (0,8 % en las limpias).
-- Letra pequeña: las páginas con el pentagrama pequeño se leen al doble de tamaño. Notas perdidas 1.936 → 469 de 67.510.
+- Letra pequeña: las páginas con el pentagrama pequeño se leen al doble de tamaño. Notas perdidas 1.936 → 476 de 67.510 y alteraciones mal 2.153 → 176.
 - Silencios: los de la segunda voz, en cualquier altura, y los que siguen a la clave o la armadura. Perdidos 285 → 34 de 1.962; con el dibujo de la fuente Bravura, 767 → 27.
 - Detector: alteraciones entre paréntesis; el corchete largo de la nota anterior, que se leía como un bemol; los corchetes de una nota de adorno de gaita, que se leían como un sostenido; claves pequeñas a mitad de línea, que se leían como blancas o redondas; semicorcheas sueltas leídas como fusas.
-- PDF reales de gralla y dulzaina: duraciones mal 805 → 757 y notas perdidas 1.006 → 980. Mozart 161 → 81, Joplin 121 → 92, lieder 558 → 499.
+- PDF reales de gralla y dulzaina: duraciones mal 805 → 760 y notas perdidas 1.006 → 975. Mozart 161 → 81, Joplin 121 → 92, lieder 558 → 499.
 - Bancos nuevos: `bancos_corpus.py` prepara 776 piezas (dos gaitas, corales a dos voces, dúos, música antigua, cámara, coral y melodías populares), y `bench_pos.py` admite otra fuente (`FUENTE`), otro tamaño (`ESCALA`) y un escaneo simulado (`FOTO=1`).
 
 ## 3.0.0
