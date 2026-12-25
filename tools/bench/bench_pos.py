@@ -10,6 +10,8 @@ Uso:
            musicxml_irl_dataset NO se usa (sale de TheSession), ni el corpus FGRC de la misma autora (su licencia sólo permite
            investigación científica).
   gralla   gralla y dulzaina, los .mxl de github.com/josepsanzcamp/gralla: sin licencia, sólo en local (ver bench_pdf.py).
+  FUENTE=Leland (Bravura, Gootville, Petaluma, Leipzig) cambia los dibujos, ESCALA=25 el tamaño (38: 14 píxeles entre líneas)
+  y FOTO=1 imita un escaneo: medio grado de giro, desenfoque, grano y luz desigual. Usar una carpeta de trabajo por variante.
   DESDE=5 empieza por la 6.ª obra: otra muestra, para comprobar un cambio con partituras que no se miraron al hacerlo.
 Mide sobre las notas que no son adorno: perdidas, sobrantes (una cabeza de adorno no cuenta), duración mal y
 alteración impresa mal leída. Dos voces al unísono que comparten cabeza cuentan como una nota, con cualquiera de sus figuras.
@@ -46,8 +48,8 @@ def grabar(p, base):
     if os.path.exists(base + '.json'): return json.load(open(base + '.json'))
     import cairosvg, verovio
     verovio.enableLog(verovio.LOG_OFF)
-    tk = verovio.toolkit()
-    tk.setOptions({'pageWidth': 2100, 'pageHeight': 2970, 'scale': 38, 'adjustPageHeight': False, 'breaks': 'auto', 'svgViewBox': True})
+    tk = verovio.toolkit(); z = 38 / float(os.environ.get('ESCALA', 38))
+    tk.setOptions({'pageWidth': round(2100 * z), 'pageHeight': round(2970 * z), 'scale': 38, 'fontLoadAll': True, 'font': os.environ.get('FUENTE', 'Leipzig'), 'adjustPageHeight': False, 'breaks': 'auto', 'svgViewBox': True})
     if not tk.loadFile(p): return None
     svg = tk.renderToSVG(1); fig = figuras(tk.getMEI()); raiz = ET.fromstring(svg); g = []
     def baja(e, ox, oy, k, dueño):
@@ -66,8 +68,25 @@ def grabar(p, base):
         for h in e: baja(h, ox, oy, k, dueño)
     baja(raiz, 0.0, 0.0, 1.0, None)
     cairosvg.svg2png(bytestring=svg.encode(), write_to=base + '.png', output_width=PAG[0], output_height=PAG[1], background_color='white')
+    if os.environ.get('FOTO'): foto(base + '.png', g)
     json.dump(g, open(base + '.json', 'w'))
     return g
+
+def foto(png, g):
+    """Estropea la página como un escaneo corriente y gira igual las posiciones de la solución."""
+    import math, random, numpy as np
+    from PIL import Image, ImageFilter
+    azar = random.Random(os.path.basename(png)); gr = azar.choice([-1, 1]) * azar.uniform(0.2, 0.6)
+    im = Image.open(png).convert('L'); w, h = im.size
+    im = im.rotate(gr, Image.BICUBIC, fillcolor=255).filter(ImageFilter.GaussianBlur(azar.uniform(0.6, 1.0)))
+    ruido = np.random.default_rng(azar.randrange(1 << 30)).normal(0, 7, (h, w))
+    luz = np.linspace(1.0, azar.uniform(0.82, 0.92), w)[None, :]
+    a = (30 + np.asarray(im, np.float32) * (215 / 255)) * luz + ruido
+    Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(png, quality=80)
+    c, s = math.cos(math.radians(gr)), math.sin(math.radians(gr))
+    for n in g:
+        x, y = n[1] - w / 2, n[2] - h / 2
+        n[1], n[2] = x * c + y * s + w / 2, -x * s + y * c + h / 2
 
 def dur(n):
     b = (2 if n['stem'] else 4) if n['hollow'] else [1, 0.5, 0.25, 0.125][min(max(n['beams'], 0), 3)]

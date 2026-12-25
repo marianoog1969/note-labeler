@@ -8,6 +8,9 @@
 
 use serde::Serialize;
 
+#[path = "scan.rs"]
+mod scan;
+
 #[derive(Serialize, Clone, Debug)]
 pub struct Staff {
     pub top: f32,
@@ -32,6 +35,8 @@ pub struct Staff {
     pub meters: Vec<(f32, f32)>,
     /// cambios de armadura dentro de la línea: (x donde acaban los signos, armadura nueva)
     pub keys: Vec<(f32, i32)>,
+    /// inclinación en un escaneo torcido: lo que bajan las líneas por píxel. `top` y `bottom` son los del centro
+    pub slope: f32,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -107,7 +112,39 @@ struct Heads {
     header_ends: Vec<Option<usize>>,
 }
 
+/// Lee una página. Un escaneo torcido o gris se corrige antes, y lo leído se devuelve en su sitio de la página original.
 pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
+    let Some(scan) = scan::prepare(gray, w, h) else { return read_page(gray, w, h) };
+    let mut a = read_page(&scan.gray, w, h);
+    if scan.slope == 0.0 {
+        return a;
+    }
+    let at = |x: f32, y: f32| scan::original(x, y, scan.slope, w, h);
+    for n in &mut a.notes {
+        (n.x, n.y) = at(n.x, n.y);
+    }
+    for r in &mut a.rests {
+        (r.x, r.y) = at(r.x, r.y);
+    }
+    for s in &mut a.staves {
+        let y = (s.top + s.bottom) / 2.0;
+        let mid = at((s.x0 + s.x1) / 2.0, y).1;
+        let shift = |x: &mut f32| *x = at(*x, y).0;
+        s.barlines.iter_mut().for_each(shift);
+        s.repeats.iter_mut().for_each(|r| shift(&mut r.0));
+        s.keys.iter_mut().for_each(|k| shift(&mut k.0));
+        s.voltas.iter_mut().chain(&mut s.meters).for_each(|(a, b)| {
+            shift(a);
+            shift(b);
+        });
+        shift(&mut s.x0);
+        shift(&mut s.x1);
+        (s.top, s.bottom, s.slope) = (s.top + mid - y, s.bottom + mid - y, scan.slope);
+    }
+    a
+}
+
+fn read_page(gray: &[u8], w: usize, h: usize) -> Analysis {
     let under = |t: u8| -> Vec<u8> { gray.iter().map(|&v| (v < t) as u8).collect() };
     let page = Page { w, h, bin: under(DARK), bin_line: under(DARK_LINE), bin_h: under(180), faint: under(235) };
     let staves = find_staves(&page.bin_line, w, h);
@@ -866,7 +903,7 @@ fn staves_from_rows(rows: &[(usize, usize, usize)]) -> Vec<Staff> {
                 repeats: vec![],
                 voltas: vec![],
                 meters: vec![],
-                keys: vec![],
+                keys: vec![], slope: 0.0,
             });
             i = next;
         } else {
