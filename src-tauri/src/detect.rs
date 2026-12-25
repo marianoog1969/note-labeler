@@ -4309,6 +4309,7 @@ fn detect_rests(
             ty1 -= 1;
         }
         let hsp_t = (ty1 - ty0 + 1) as f32 / sp;
+        let mut plain = false;
         let kind = if (0.8..=1.8).contains(&wsp) && (0.25..=0.8).contains(&hsp) && fill >= 0.7 {
             // redonda: cuelga de la 2.ª línea; blanca: se apoya en la 3.ª
             let rel = (cy - s.top) / sp;
@@ -4317,7 +4318,17 @@ fn detect_rests(
             } else if (1.55..=2.15).contains(&rel) {
                 "half"
             } else {
-                continue;
+                // a dos voces va en otra línea: la redonda cuelga de ella y la blanca se apoya
+                let off = |y: f32| ((y - s.top) / sp - ((y - s.top) / sp).round()) * sp;
+                let edge = 0.5 * s.line_px + 0.12 * sp;
+                let (up, down) = (off(c.y0 as f32), off(c.y1 as f32));
+                let hangs = up.abs() <= edge + 1.0 && down.abs() > edge + 1.0;
+                let sits = down.abs() <= edge + 1.0 && up.abs() > edge + 1.0;
+                if !(-3.0..=7.0).contains(&rel) || !(0.35..=0.75).contains(&hsp) || fill < 0.8 || !(1.0..=1.9).contains(&wsp) || hangs == sits {
+                    continue;
+                }
+                plain = true;
+                if hangs { "whole" } else { "half" }
             }
         } else if (0.6..=1.9).contains(&wsp) && (2.2..=3.6).contains(&hsp) && fill < 0.6 {
             if wsp >= 1.25 {
@@ -4368,7 +4379,7 @@ fn detect_rests(
             let clear = match kind {
                 "quarter" => sure || shape.bends && alone,
                 "eighth" => sure && shape.tail && alone,
-                _ => sure,
+                _ => sure || plain && alone && !in_header,
             };
             if !clear {
                 continue;
