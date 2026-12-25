@@ -2774,6 +2774,11 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                     while bx1 + 1 + r < w && clean[row * w + bx1 + 1 + r] == 1 && r < (2.0 * sp) as usize {
                         r += 1;
                     }
+                    // (la misma nota en la otra voz, con cabeza maciza, puede ir pegada a un lado: esa pared es la de la otra)
+                    let (thin, thick) = (l.min(r) as f32, l.max(r) as f32);
+                    if thin <= 0.45 * sp && (1.0 * sp..=1.75 * sp).contains(&thick) && pix.len() == area && oval_shape(&pix, w, by0, by1, sp, 1.35) {
+                        (l, r) = (l.min(r), l.min(r));
+                    }
                     let span = (l + r) as f32 + bw;
                     (span, l as f32 > 0.25 * sp && r as f32 > 0.25 * sp || round && l as f32 > 0.12 * sp && r as f32 > 0.12 * sp)
                 };
