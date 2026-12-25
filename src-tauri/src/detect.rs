@@ -523,6 +523,8 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let near: Vec<(f32, f32, usize)> = (0..notes.len())
             .filter(|&j| rhy_src[j] != rhy_src[i] && notes[j].staff == notes[i].staff && (notes[j].x - notes[i].x).abs() < sp_i && (note_boxes[j].1 - cy).abs() < 2.2 * sp_i)
             .filter_map(|j| stem_run(&bin_line, w, h, rhy_src[j].0, rhy_src[j].1, note_boxes[j].1, sp_i).map(|s| (notes[j].x, note_boxes[j].1, s.0)))
+            // (dos corchetes que se juntan encierran un hueco que parece una blanca, con su plica saliendo de dentro de esta cabeza)
+            .filter(|&(_, hy, stem)| hollow || (hy - cy).abs() < 1.8 * sp_i || stem <= x0 + 1 || stem + 1 >= x1)
             .collect();
         let mut r = *cache
             .entry((x0, x1, cy as i32))
