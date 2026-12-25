@@ -325,6 +325,8 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         .filter(|hh| !sharp_like(&bin, w, h, &Comp { x0: hh.x0, y0: hh.y0, x1: hh.x1, y1: hh.y1, area: 0, sx: 0.0, sy: 0.0, wide_scan: false }, hh.cy, sp))
         .filter(|hh| !flat_like(&bin_line, w, h, hh, sp))
         .filter(|hh| !flag_at_barline(bin, w, h, &staves, hh, sp))
+        // el blanco que queda entre una alteración y su nota, a la misma altura y casi encima de ella, tampoco
+        .filter(|hh| !notes.iter().any(|n| (n.x - hh.cx).abs() < sp && (n.y - hh.cy).abs() < 0.3 * sp))
         .collect();
     // cabezas ya vistas (macizas y huecas): un grupo ancho de la cabecera que tenga una no es armadura
     let heads_xy: Vec<(f32, f32)> = notes.iter().map(|n| (n.x, n.y)).chain(hollows.iter().map(|hh| (hh.cx, hh.cy))).collect();
@@ -3701,7 +3703,7 @@ fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, 
     let ya = (cy - 0.8 * sp).max(0.0) as usize;
     let yb = ((cy + 0.45 * sp) as usize).min(h - 1);
     let bar = s.barlines.iter().copied().filter(|&b| b > x1 as f32).fold(f32::MAX, f32::min);
-    let bad = |d: &Comp| d.x0 as f32 > bar || line_scrap(bin, w, d, sp) || repeat_dot(clean, bin, w, h, d, s) || cut_slur(clean, w, h, d, s) || not_dot(d);
+    let bad = |d: &Comp| d.x0 as f32 > bar || line_scrap(bin, w, d, sp) || repeat_dot(clean, bin, w, h, d, s) || cut_slur(clean, w, h, d, s) || rest_ball(clean, w, h, d, sp) || not_dot(d);
     let xa = x1 + (0.35 * sp) as usize;
     let xb = (x1 as f32 + 1.45 * sp) as usize;
     let first = find_dot(clean, w, h, xa, xb, ya, yb, sp, &bad)
@@ -3715,6 +3717,30 @@ fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, 
     } else {
         1
     }
+}
+
+/// Bola de un silencio de corchea separada de su palo al binarizar: a su derecha empieza un trazo fino que baja inclinado
+/// hacia la izquierda. Una plica o una barra de compás son verticales.
+fn rest_ball(clean: &[u8], w: usize, h: usize, d: &Comp, sp: f32) -> bool {
+    let (xa, xb) = (d.x0, ((d.x1 as f32 + 0.9 * sp) as usize).min(w - 1));
+    let (ya, yb) = (d.y1 + (0.2 * sp) as usize, d.y1 + (1.4 * sp) as usize);
+    if yb >= h {
+        return false;
+    }
+    // extremo derecho del trazo en cada fila (las de una línea del pentagrama borrada pueden faltar)
+    let ends: Vec<(usize, usize)> = (ya..=yb)
+        .filter_map(|y| {
+            let right = (xa..=xb).rev().find(|&x| clean[y * w + x] == 1)?;
+            let width = (xa..=right).rev().take_while(|&x| clean[y * w + x] == 1).count();
+            Some((right, width))
+        })
+        .collect();
+    let thin = ends.iter().filter(|e| e.1 as f32 <= 0.35 * sp).count();
+    if thin * 10 < (yb + 1 - ya) * 8 {
+        return false;
+    }
+    let slant = ends[0].0 as f32 - ends[ends.len() - 1].0 as f32;
+    (0.2 * sp..=0.8 * sp).contains(&slant) && ends.windows(2).all(|p| p[1].0 <= p[0].0 + 1)
 }
 
 /// Resto de una línea del pentagrama mal borrada (entre dos plicas, junto a una barra...): es más bajo que un puntillo y en
@@ -3798,8 +3824,8 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
     let r = 0.19 * sp;
     let ri = r.ceil() as i32;
     let disc: Vec<(i32, i32)> = (-ri..=ri).flat_map(|a| (-ri..=ri).map(move |b| (a, b))).filter(|&(a, b)| (a * a + b * b) as f32 <= r * r).collect();
-    // (en el puntillo de 5 píxeles de una blanca, o de una nota con corchete, puede faltar uno del borde)
-    let miss = if (flag || hollow) && r < 3.0 { 1 } else { 0 };
+    // (en el puntillo de 5 píxeles de una nota con corchete puede faltar uno del borde; en el de una blanca, dos)
+    let miss = if r >= 3.0 { 0 } else if hollow { 2 } else { flag as usize };
     let fits = |x: i32, y: i32| ink(x, y) && disc.iter().filter(|&&(a, b)| !ink(x + a, y + b)).count() <= miss;
     let slack = (0.15 * sp).round() as i32;
     let start = (x1 as f32 + if hollow { 0.28 } else { 0.35 } * sp + r) as i32;
