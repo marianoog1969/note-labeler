@@ -450,14 +450,21 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     for i in 0..notes.len() {
         let (x0, x1, cy, hollow) = rhy_src[i];
         let sp_i = staves[notes[i].staff].sp;
+        // cabezas de otra voz (con su propia plica) pegadas a ésta: junto a la plica no son barras
+        let near: Vec<(f32, f32, usize)> = (0..notes.len())
+            .filter(|&j| rhy_src[j] != rhy_src[i] && notes[j].staff == notes[i].staff && (notes[j].x - notes[i].x).abs() < sp_i && (note_boxes[j].1 - cy).abs() < 2.2 * sp_i)
+            .filter_map(|j| stem_run(&bin_line, w, h, rhy_src[j].0, rhy_src[j].1, note_boxes[j].1, sp_i).map(|s| (notes[j].x, note_boxes[j].1, s.0)))
+            .collect();
         let mut r = *cache
             .entry((x0, x1, cy as i32))
-            .or_insert_with(|| stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 0, hollow, small_font));
+            .or_insert_with(|| stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 0, hollow, small_font, &near));
         // acorde de dos voces: una plica hacia arriba (voz de arriba) y otra hacia abajo (voz de abajo)
         let mates: Vec<usize> = (0..notes.len()).filter(|&j| rhy_src[j] == rhy_src[i]).collect();
         if !hollow && mates.len() >= 2 {
-            let up = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 1, false, small_font);
-            let dn = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, -1, false, small_font);
+            // cada plica sale de su cabeza: la de arriba hacia arriba y la de abajo hacia abajo
+            let (top, low) = mates.iter().fold((f32::MAX, f32::MIN), |(a, b), &j| (a.min(note_boxes[j].1), b.max(note_boxes[j].1)));
+            let up = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, top, sp_i, 1, false, small_font, &near);
+            let dn = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, low, sp_i, -1, false, small_font, &near);
             if up.0 && dn.0 {
                 let mut steps: Vec<i32> = mates.iter().map(|&j| notes[j].step).collect();
                 steps.sort();
@@ -466,6 +473,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 r = if below >= above { up } else { dn };
             }
         }
+        let two_voices = !hollow && r.2 == -1 && mates.len() >= 2 && mates.iter().any(|&j| notes[j].step > notes[i].step);
         let (stem, beams, dir) = r;
         notes[i].stem = stem;
         notes[i].dir = dir;
@@ -480,7 +488,12 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             })
         };
         let dots = count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1, &staves[notes[i].staff], Some((beams >= 1 && dir == 1, hollow)), &other_head);
-        notes[i].dots = dots;
+        // (a dos voces, el puntillo de la nota de abajo que está en una línea va en el espacio de debajo)
+        notes[i].dots = if dots == 0 && two_voices && notes[i].step.rem_euclid(2) == 0 {
+            count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1 + 0.55 * sp_i, &staves[notes[i].staff], None, &other_head)
+        } else {
+            dots
+        };
     }
 
     // Trozo de barra de semicorchea y barra principal casi pegados (abcm2ps: «B1/2 e3/2», «e3/4 B/4»): la apertura los
@@ -645,7 +658,7 @@ fn share_chord_rhythm(
             continue;
         }
         let (tip, dir) = if over > under { (top, 1) } else { (low, -1) };
-        let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir, src[tip].3, thin);
+        let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir, src[tip].3, thin, &[]);
         if stem {
             for j in group {
                 notes[j].stem = true;
@@ -1968,8 +1981,7 @@ fn flat_like(bin: &[u8], w: usize, h: usize, hh: &Hollow, sp: f32) -> bool {
 /// uno a cada lado, que sobresalen por arriba y por abajo del bloque central.
 fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool {
     let yc = (cy.round() as usize).min(h - 1);
-    let ext = (1.1 * sp) as usize;
-    // la racha vertical (tolera huecos de 1 px) que pasa por (x, yc) sobresale por arriba y por abajo
+    // la racha vertical (tolera huecos de 1 px) que pasa por (x, yc) es larga
     let both = |x: usize| -> bool {
         let ok = |y: usize| bin[y * w + x] == 1;
         if !ok(yc) { return false; }
@@ -1977,14 +1989,27 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
         while a > 1 && (ok(a - 1) || ok(a - 2)) { a -= 1; }
         let mut b = yc;
         while b + 2 < h && (ok(b + 1) || ok(b + 2)) { b += 1; }
-        let _ = ext;
         b - a + 1 >= (1.8 * sp) as usize
     };
     let span = c.x1 - c.x0 + 1;
     let third = (span / 3).max(1);
     let left = (c.x0.saturating_sub(2)..c.x0 + third).filter(|&x| x < w).any(both);
     let right = (c.x1 + 1 - third..=(c.x1 + 2).min(w - 1)).any(both);
-    left && right
+    // Una blanca con dos plicas (las dos voces al unísono) tiene a la izquierda un palo que sólo baja y a la derecha
+    // otro que sólo sube: en un sostenido suben y bajan los dos, y en un becuadro es al revés.
+    let reach = |x: usize| -> (usize, usize) {
+        let ok = |y: usize| bin[y * w + x] == 1;
+        let Some(m) = (0..(0.5 * sp) as usize).flat_map(|d| [yc + d, yc - d.min(yc)]).find(|&y| y + 2 < h && ok(y)) else { return (0, 0) };
+        let (mut a, mut b) = (m, m);
+        while a > 1 && (ok(a - 1) || ok(a - 2)) { a -= 1; }
+        while b + 2 < h && (ok(b + 1) || ok(b + 2)) { b += 1; }
+        (yc.saturating_sub(a), b.saturating_sub(yc))
+    };
+    let far = |it: std::ops::Range<usize>| it.filter(|&x| x < w).map(reach).fold((0, 0), |m, r| (m.0.max(r.0), m.1.max(r.1)));
+    let (l, r) = (far(c.x0.saturating_sub(2)..c.x0 + third), far(c.x1 + 1 - third..c.x1 + 3));
+    let (long, short) = ((2.2 * sp) as usize, (0.8 * sp) as usize);
+    let unison = l.1 >= long && l.0 <= short && r.0 >= long && r.1 <= short;
+    left && right && !unison
 }
 
 /// Signos «=» de la página: dos rayas cortas, finas, igual de anchas y una encima de otra. Devuelve (x0, x1, y central).
@@ -3115,7 +3140,7 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
 /// `hollow`: la cabeza es hueca y su caja, la del hueco.
 /// `thin`: grabado de cabezas pequeñas, que también lleva las barras más finas.
 /// 2 / -2 = la plica va hacia arriba / abajo aunque por el otro lado sea más larga (cruza las demás cabezas del acorde).
-fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32, want: i8, hollow: bool, thin: bool) -> (bool, u8, i8) {
+fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32, want: i8, hollow: bool, thin: bool, heads: &[(f32, f32, usize)]) -> (bool, u8, i8) {
     let need = (2.4 * sp) as usize;
     let reach = (8.0 * sp) as isize;
     let ya = (cy as isize - reach).max(0) as usize;
@@ -3327,7 +3352,9 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                             0
                         };
                         let whole = bar >= min_t.max(2) || bar >= 2 && bar * 4 >= min_t * 3 && (0.4 * sp..=0.7 * sp).contains(&((bar + over) as f32));
-                        if whole && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
+                        let mid = rs as f32 + bar as f32 / 2.0;
+                        let head = bar as f32 <= 1.2 * sp && heads.iter().any(|&(hx, hy, stem)| stem.abs_diff(col) > 3 && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp);
+                        if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
                             bars.push(bar);
                             // dos barras casi pegadas se funden en una sola racha gruesa (abcm2ps: dos barras gruesas
