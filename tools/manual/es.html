@@ -2,7 +2,7 @@
 <div class="layout">
 <nav aria-label="Índice">
   <div class="logo">♪ Note Labeler</div>
-  <div class="ver">Manual de usuario · v<span class="appver">2.8.0</span></div>
+  <div class="ver">Manual de usuario · v<span class="appver">2.9.0</span></div>
   <div class="search"><input id="q" type="search" placeholder="%PLACEHOLDER%" aria-label="Buscar en el manual" autocomplete="off"><button id="qx" title="Borrar (Esc)" aria-label="Borrar búsqueda">×</button></div>
   <div class="sinfo" id="qi"></div>
   <div class="snav" id="qn"><button id="qp">%PREV%</button><button id="qnx">%NEXT%</button></div>
@@ -25,6 +25,7 @@
     <li><a href="#proyectos">Proyectos, audio y lote</a></li>
     <li><a href="#version">Aviso de nueva versión</a></li>
     <li><a href="#manual-app">Este manual en la aplicación</a></li>
+    <li><a href="#musica-gallega">Música gallega</a></li>
   </ol>
 </nav>
 <main>
@@ -176,6 +177,7 @@
 <tr><td><kbd>Mayús</kbd>/<kbd>Ctrl</kbd> + clic</td><td>Añadir o quitar una nota de la selección</td></tr>
 <tr><td>Arrastrar en vacío</td><td>Seleccionar con un rectángulo</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>Deseleccionar y volver al modo seleccionar</td></tr>
+<tr><td><kbd>G</kbd></td><td>Buscar música gallega</td></tr>
 <tr><td><kbd>?</kbd></td><td>Mostrar / ocultar la ayuda</td></tr>
 </table>
 </section>
@@ -310,6 +312,19 @@
 <p>El botón <strong>Manual</strong> de la cabecera abre este mismo documento sin salir del programa, siempre de la versión que tienes instalada. Se muestra en el idioma de la aplicación (español o inglés). También se puede abrir con el navegador desde <code>public/manual.html</code> (español) o <code>public/manual.en.html</code> (inglés) del código fuente.</p>
 </section>
 
-<footer>Note Labeler · Manual de usuario · versión <span class="appver">2.8.0</span></footer>
+<section id="musica-gallega">
+<h2>19. Música gallega</h2>
+<p>El botón <strong>Música gallega</strong> (en la pantalla de inicio y en la sección Partitura del panel izquierdo, o la tecla <kbd>G</kbd>) abre un buscador con las 1.502 partituras de la <strong>Folkoteca Galega</strong>: muiñeiras, jotas, foliadas, alalás, alboradas, pasodobles…</p>
+<figure><img src="{{img:man_gallega.jpg}}" alt="Buscador de música gallega con los primeros compases de una muiñeira"><figcaption>Busca por título, autor, lugar o gaitero. No hace falta escribir las tildes ni la ñ.</figcaption></figure>
+<ol class="steps">
+<li><strong>Busca</strong> y, si quieres, elige un tipo de pieza. Las que se llaman igual van numeradas: «Alalá (1)», «Alalá (2)»…</li>
+<li><strong>Pulsa el título</strong> para ver los primeros compases (necesita internet) y el enlace a su ficha en la web.</li>
+<li><strong>Pulsa «Abrir»</strong>. La partitura se abre como cualquier otro PDF, con sus notas detectadas.</li>
+</ol>
+<p>Hay <strong>50 partituras incluidas</strong> en el programa, que se abren sin internet. Las demás se descargan la primera vez y ya quedan en tu equipo, en <code>Documentos/Note Labeler/Folkoteca Galega</code>. Con la casilla <em>Sin internet</em> ves solo las incluidas y las descargadas.</p>
+<div class="warn box"><b>Licencia</b>Las partituras son de la Folkoteca Galega (folkotecagalega.gal), con licencia CC BY-NC 4.0 (folkotecagalega.gal/licenza). Puedes copiarlas, compartirlas y adaptarlas si citas la procedencia con un enlace a su web y sin ánimo de lucro. Cada PDF lleva esa cita al pie: no la quites.</div>
+</section>
+
+<footer>Note Labeler · Manual de usuario · versión <span class="appver">2.9.0</span></footer>
 </main>
 </div>

@@ -1,5 +1,6 @@
 mod detect;
 mod export;
+mod folkoteca;
 mod instruments;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -56,6 +57,28 @@ fn cached_instruments(app: AppHandle) -> Vec<String> {
     app.path().app_cache_dir().map(instruments::cached).unwrap_or_default()
 }
 
+/// Carpeta de las partituras de la Folkoteca: en Documentos, a la vista, porque al exportar se propone la misma carpeta.
+fn folkoteca_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let base = app.path().document_dir().or_else(|_| app.path().app_data_dir()).map_err(|e| e.to_string())?;
+    Ok(base.join("Note Labeler").join("Folkoteca Galega"))
+}
+
+/// Ruta del PDF de una partitura de la Folkoteca Galega (la descarga la primera vez si no va incluida).
+#[tauri::command]
+async fn folkoteca_open(app: AppHandle, id: String, kind: String, file: String) -> Result<String, String> {
+    let root = folkoteca_dir(&app)?;
+    let p = tauri::async_runtime::spawn_blocking(move || folkoteca::fetch(&root, &id, &kind, &file))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(p.to_string_lossy().into_owned())
+}
+
+/// Partituras de la Folkoteca que ya están en el equipo.
+#[tauri::command]
+async fn folkoteca_saved(app: AppHandle) -> Vec<String> {
+    folkoteca_dir(&app).map(|d| folkoteca::saved(&d)).unwrap_or_default()
+}
+
 /// Tiempo que se muestra la pantalla de inicio.
 const SPLASH_MIN: Duration = Duration::from_millis(3000);
 /// Si la interfaz no avisa a tiempo, se muestra la ventana principal igualmente.
@@ -99,7 +122,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_ready, read_file_b64, write_file_b64, analyze_page, export_pdf, load_remote_instrument, cached_instruments])
+        .invoke_handler(tauri::generate_handler![app_ready, read_file_b64, write_file_b64, analyze_page, export_pdf, load_remote_instrument, cached_instruments, folkoteca_open, folkoteca_saved])
         .run(tauri::generate_context!())
         .expect("error al iniciar la aplicación");
 }

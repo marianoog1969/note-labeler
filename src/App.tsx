@@ -11,6 +11,7 @@ import { Player, buildSlots, endOf } from "./player";
 import { renderAudio, encodeWav, encodeMp3, bytesToB64 } from "./audio";
 import { sysTable, maxVoices, mergedBars, meterZones, type SysInfo } from "./systems";
 import { BUILTIN_IDS, DEFAULT_INSTRUMENT, REMOTE_IDS, Instrument, cachedInstruments, isInstrument, isRemote, loadInstrument } from "./sampler";
+import Folkoteca, { FOLKOTECA_URL, isFolkPath, openWeb } from "./Folkoteca";
 import { DONATE_URL, DONATE_CONFIGURED, DONATE_QR } from "./donate";
 import { ACC_SYMBOL, buildLabels, effectiveStaffSetup, resolveNames, type Clef, type Notation } from "./names";
 import { DPI, canvasToPngB64, loadPdf, renderPage, type PdfDoc } from "./pdf";
@@ -136,6 +137,7 @@ export default function App() {
   const [help, setHelp] = useState(false);
   const [manual, setManual] = useState(false);
   const [donate, setDonate] = useState(false);
+  const [galician, setGalician] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [busyFrac, setBusyFrac] = useState<number | null>(null);
   const [loop, setLoop] = useState(false);
@@ -858,14 +860,15 @@ export default function App() {
         case "v": setMode("select"); break;
         case "r": setMode("rest"); break;
         case "?": setHelp((h) => !h); break;
+        case "g": e.preventDefault(); if (!busy) setGalician(true); break;
         case "F1": e.preventDefault(); setManual((v) => !v); break;
-        case "Escape": setSelected(null); setMode("select"); setHelp(false); setDonate(false); setManual(false); break;
+        case "Escape": setSelected(null); setMode("select"); setHelp(false); setDonate(false); setManual(false); setGalician(false); break;
         default: return;
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setAcc, shiftPitch, togglePlay, deleteSelected, moveSelection, undo, redo, numPages, goWarn]);
+  }, [setAcc, shiftPitch, togglePlay, deleteSelected, moveSelection, undo, redo, numPages, goWarn, busy]);
 
   const onSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!data || !svgRef.current) return;
@@ -1155,6 +1158,9 @@ export default function App() {
               <button className="btn" onClick={openProject} disabled={busy} title={L.openProjTip}>{L.openProj}</button>
               <button className="btn" onClick={saveProject} disabled={!doc || busy} title={L.saveProjTip}>{L.saveProj}</button>
             </div>
+            <button className="btn" onClick={() => setGalician(true)} disabled={busy} title={L.galicianTip}>
+              <Icon name="search" /> {L.galician}
+            </button>
             <button className="btn" onClick={batchExport} disabled={busy} title={L.batchTip}>{L.batch}</button>
             <label className="field">
               <span>{L.keySig}</span>
@@ -1260,6 +1266,11 @@ export default function App() {
               <div className="card-row"><Icon name="file" size={16} /> <b>{baseName(path ?? "")}</b></div>
               <div className="muted">{numPages} {L.page(numPages)}</div>
               <div className="muted">{L.analyzedOnExport(numPages)}</div>
+              {path && isFolkPath(path) && (
+                <div className="muted">
+                  {L.galCredit} <button className="link" onClick={() => openWeb(FOLKOTECA_URL)}>Folkoteca Galega</button> (CC BY-NC 4.0)
+                </div>
+              )}
             </div>
           )}
         </aside>
@@ -1274,6 +1285,9 @@ export default function App() {
                 <div className="muted">{L.or}</div>
                 <button className="btn primary lg" onClick={openPdf} disabled={busy}>
                   <Icon name="folder" /> {L.openPdf}
+                </button>
+                <button className="btn lg" onClick={() => setGalician(true)} disabled={busy} title={L.galicianTip}>
+                  <Icon name="search" /> {L.galician}
                 </button>
                 {recent.length > 0 && (
                   <div className="recent">
@@ -1658,6 +1672,15 @@ export default function App() {
             {!DONATE_CONFIGURED && <p className="donate-note">Enlace sin configurar: edita <code>src/donate.ts</code>.</p>}
           </div>
         </div>
+      )}
+
+      {/* ------------------------------------------------------ música gallega */}
+      {galician && (
+        <Folkoteca
+          L={L}
+          onClose={() => setGalician(false)}
+          onOpen={async (p) => { await openPath(p); setGalician(false); }}
+        />
       )}
 
       {/* --------------------------------------------------------------- manual */}
