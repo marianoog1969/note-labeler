@@ -1468,6 +1468,9 @@ fn detect_accidental(
             let center = (t1 + b1 + t2 + b2) as f32 / 4.0;
             if t2 as isize - t1 as isize >= d && b2 as isize - b1 as isize >= d {
                 Some(("n".into(), center))
+            } else if (center - cy).abs() > 0.9 * sp {
+                // los corchetes de una nota de adorno: un sostenido va centrado en su nota
+                None
             } else {
                 Some(("#".into(), center))
             }
