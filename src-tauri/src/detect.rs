@@ -4208,6 +4208,10 @@ struct RestShape {
     hook: bool,
     /// El pie es ancho o tiene dos trazos, como el de un 2, un 3, un 6, un 8 o una clave de fa.
     wide_foot: bool,
+    /// de la mitad para abajo sólo hay un trazo fino
+    tail: bool,
+    /// en zigzag, aunque alguna esquina esté redondeada
+    bends: bool,
 }
 
 impl RestShape {
@@ -4255,6 +4259,8 @@ impl RestShape {
             side_stroke: side as f32 >= 1.3 * sp,
             hook: ball >= 2 && wide == 0 && right(n / 2) - right(n - 1) >= 0.2 * sp,
             wide_foot: wide >= 2,
+            tail: runs[n / 2..].iter().all(|r| r.len() <= 1 && r.iter().all(|q| (q.1 - q.0 + 1) as f32 <= 0.42 * sp)),
+            bends: turns >= 3 && split * 10 <= n,
         }
     }
 }
@@ -4276,19 +4282,19 @@ fn detect_rests(
         let ch = (c.y1 - c.y0 + 1) as f32;
         let cx = (c.x0 + c.x1) as f32 / 2.0;
         let cy = (c.y0 + c.y1) as f32 / 2.0;
-        // pentagrama que lo contiene
-        let Some(si) = staves.iter().position(|s| {
-            c.x0 as f32 >= s.x0 && c.x1 as f32 <= s.x1 && cy >= s.top - 0.3 * s.sp && cy <= s.bottom + 0.3 * s.sp
-        }) else {
+        // pentagrama que lo contiene, o el más cercano: a dos voces, los silencios de una pueden ir fuera de las líneas
+        let away = |s: &Staff| (s.top - cy).max(cy - s.bottom) / s.sp;
+        let Some(si) = (0..staves.len())
+            .filter(|&i| c.x0 as f32 >= staves[i].x0 && c.x1 as f32 <= staves[i].x1 && away(&staves[i]) <= 4.0)
+            .min_by(|&a, &b| away(&staves[a]).total_cmp(&away(&staves[b])))
+        else {
             continue;
         };
+        let outside = away(&staves[si]) > 0.3;
         let s = &staves[si];
         let sp = s.sp;
-        if let Some(hx) = header_ends[si] {
-            if (c.x0 as f32) <= hx as f32 + 0.3 * sp {
-                continue;
-            }
-        } else if (c.x0 as f32) < s.x0 + 4.0 * sp {
+        let in_header = (c.x0 as f32) <= header_ends[si].map_or(s.x0 + 4.0 * sp, |hx| hx as f32 + 0.3 * sp);
+        if in_header && (c.x0 as f32) < s.x0 + 2.8 * sp {
             continue;
         }
         let (wsp, hsp) = (cw / sp, ch / sp);
@@ -4354,6 +4360,28 @@ fn detect_rests(
             "eighth" | "sixteenth" => shape.hook,
             _ => false,
         };
+        // fuera de las líneas o pegado a la clave o al compás sólo vale lo que no puede ser otra cosa
+        if outside || in_header {
+            let gap = (0.4 * sp) as usize;
+            let ink = |xa: usize, xb: usize| (xa..=xb.min(w - 1)).any(|x| (c.y0..=c.y1).any(|y| clean[y * w + x] == 1));
+            let alone = c.x0 > gap && !ink(c.x0 - gap, c.x0 - 1) && !ink(c.x1 + 1, c.x1 + gap);
+            let clear = match kind {
+                "quarter" => sure || shape.bends && alone,
+                "eighth" => sure && shape.tail && alone,
+                _ => sure,
+            };
+            if !clear {
+                continue;
+            }
+        }
+        // una clave de fa a mitad de línea se parece a un silencio de semicorchea, pero lleva dos puntos a la derecha
+        let clef_dots = comps.iter().filter(|d| {
+            let (dw, dh) = ((d.x1 - d.x0 + 1) as f32 / sp, (d.y1 - d.y0 + 1) as f32 / sp);
+            (0.15..=0.6).contains(&dw) && (0.15..=0.6).contains(&dh) && d.x0 > c.x1 && ((d.x0 - c.x1) as f32) < 0.7 * sp && d.y0 >= c.y0 && d.y1 < c.y1
+        });
+        if kind == "sixteenth" && clef_dots.count() >= 2 {
+            continue;
+        }
         // se descartan las cabezas, plicas, barras y alteraciones pegadas a una cabeza
         let near_head = head_boxes.iter().any(|&(x0, y0, x1, y1)| {
             (c.x1 + (0.6 * sp) as usize) >= x0 && c.x0 <= x1 + (0.3 * sp) as usize && c.y1 + (0.5 * sp) as usize >= y0 && c.y0 <= y1 + (0.5 * sp) as usize
