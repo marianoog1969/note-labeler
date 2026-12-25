@@ -1067,6 +1067,9 @@ fn split_seconds(comps: Vec<Comp>, opened: &[u8], bin: &[u8], w: usize, h: usize
 
 fn seconds_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -> Option<Vec<Comp>> {
     let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
+    if (1.9..=2.9).contains(&cw) && (0.75..1.25).contains(&ch) {
+        return unison_of(c, opened, bin, w, h, sp);
+    }
     if !(2.0..=3.0).contains(&cw) || ch < 1.1 {
         return None;
     }
@@ -1120,6 +1123,31 @@ fn seconds_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) 
         }
     }
     Some(left.into_iter().chain(right).collect())
+}
+
+/// Dos cabezas a la misma altura, una al lado de la otra: las dos voces dan la misma nota con distinta figura. Se tocan en
+/// un cuello estrecho en el centro, y cada una tiene su plica; un trozo de barra es una franja sin cuello.
+fn unison_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -> Option<Vec<Comp>> {
+    let tall = |x: usize| (c.y0..=c.y1).filter(|&y| opened[y * w + x] == 1).count();
+    let (mid, m) = ((c.x0 + c.x1) / 2, (0.25 * sp) as usize);
+    let neck = (mid - m..=mid + m).min_by_key(|&x| (tall(x), x.abs_diff(mid)))?;
+    let part = |xa: usize, xb: usize| -> Option<Comp> {
+        let mut p = Comp { x0: xa, y0: usize::MAX, x1: xb, y1: 0, area: 0, sx: 0.0, sy: 0.0, wide_scan: false };
+        for y in c.y0..=c.y1 {
+            for x in (xa..=xb).filter(|&x| opened[y * w + x] == 1) {
+                (p.y0, p.y1, p.area) = (p.y0.min(y), p.y1.max(y), p.area + 1);
+                (p.sx, p.sy) = (p.sx + x as f32, p.sy + y as f32);
+            }
+        }
+        let high = (xa..=xb).map(tall).max()? as f32;
+        let ok = p.area as f32 >= 0.55 * sp * sp && (p.x1 - p.x0 + 1) as f32 >= 0.9 * sp && high >= 0.7 * sp && tall(neck) as f32 <= 0.75 * high;
+        let cy = p.sy / p.area.max(1) as f32;
+        (ok && has_stem(bin, w, h, &p, cy, sp)).then_some(p)
+    };
+    let (a, b) = (part(c.x0, neck)?, part(neck + 1, c.x1)?);
+    let (ya, yb) = (a.sy / a.area as f32, b.sy / b.area as f32);
+    let beams = raw_beam_sides(bin, w, h, (c.x0, c.x1, (ya + yb) / 2.0, false), sp, 0);
+    ((ya - yb).abs() <= 0.25 * sp && !beams.0 && !beams.1).then(|| vec![a, b])
 }
 
 /// Cabezas apiladas que caben en un bulto y la altura de cada una.
@@ -2009,7 +2037,19 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
     let (l, r) = (far(c.x0.saturating_sub(2)..c.x0 + third), far(c.x1 + 1 - third..c.x1 + 3));
     let (long, short) = ((2.2 * sp) as usize, (0.8 * sp) as usize);
     let unison = l.1 >= long && l.0 <= short && r.0 >= long && r.1 <= short;
-    left && right && !unison
+    // Las paredes de una redonda son mucho más gruesas que los palos de un sostenido, y dos a distancia de tercera se
+    // tocan: juntas parecen dos trazos largos. Se mira a la altura del centro (el 8 de un compás es más estrecho).
+    let mid = (c.x0 + c.x1) / 2;
+    let row = |y: usize| -> (usize, usize) {
+        let ink = |x: usize| x < w && bin[y * w + x] == 1;
+        let wall = |at: &dyn Fn(usize) -> usize| (0..sp as usize).find(|&k| ink(at(k))).map_or((0, 0), |k| (k, (k..k + 2 * sp as usize).take_while(|&k| ink(at(k))).count()));
+        let (l, r) = (wall(&|k| mid.saturating_sub(k)), wall(&|k| mid + k));
+        (l.1.min(r.1), l.0 + l.1 + r.0 + r.1)
+    };
+    let m = (0.2 * sp) as usize;
+    let rows: Vec<(usize, usize)> = (yc.saturating_sub(m)..=(yc + m).min(h - 1)).map(row).collect();
+    let whole = rows.iter().all(|r| r.0 as f32 >= 0.26 * sp && r.1 as f32 >= 1.52 * sp);
+    left && right && !unison && !whole
 }
 
 /// Signos «=» de la página: dos rayas cortas, finas, igual de anchas y una encima de otra. Devuelve (x0, x1, y central).
