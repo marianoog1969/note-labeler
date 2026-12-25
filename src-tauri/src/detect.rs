@@ -114,8 +114,8 @@ struct Heads {
 
 /// Lee una página. Un escaneo torcido o gris se corrige antes, y lo leído se devuelve en su sitio de la página original.
 pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
-    let Some(scan) = scan::prepare(gray, w, h) else { return read_page(gray, w, h) };
-    let mut a = read_page(&scan.gray, w, h);
+    let Some(scan) = scan::prepare(gray, w, h) else { return read_sized(gray, w, h) };
+    let mut a = read_sized(&scan.gray, w, h);
     if scan.slope == 0.0 {
         return a;
     }
@@ -140,6 +140,32 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         shift(&mut s.x0);
         shift(&mut s.x1);
         (s.top, s.bottom, s.slope) = (s.top + mid - y, s.bottom + mid - y, scan.slope);
+    }
+    a
+}
+
+/// Espacio entre líneas por debajo del que los signos no tienen píxeles bastantes para distinguirlos.
+const SMALL: f32 = 12.0;
+
+/// Una página de letra pequeña se lee al doble de tamaño.
+fn read_sized(gray: &[u8], w: usize, h: usize) -> Analysis {
+    let line: Vec<u8> = gray.iter().map(|&v| (v < DARK_LINE) as u8).collect();
+    if !staff_sizes(&find_staves(&line, w, h)).first().is_some_and(|s| s.0 < SMALL) {
+        return read_page(gray, w, h);
+    }
+    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h), w, h), 2 * w, 2 * h);
+    (a.width, a.height) = (w as u32, h as u32);
+    // (el centro de un píxel cae entre los dos en que se convierte)
+    let half = |v: &mut f32| *v = (*v - 0.5) / 2.0;
+    a.notes.iter_mut().for_each(|n| [&mut n.x, &mut n.y].into_iter().for_each(half));
+    a.rests.iter_mut().for_each(|r| [&mut r.x, &mut r.y].into_iter().for_each(half));
+    for s in &mut a.staves {
+        [&mut s.top, &mut s.bottom, &mut s.x0, &mut s.x1].into_iter().chain(&mut s.barlines).for_each(half);
+        s.repeats.iter_mut().for_each(|r| half(&mut r.0));
+        s.keys.iter_mut().for_each(|k| half(&mut k.0));
+        s.voltas.iter_mut().chain(&mut s.meters).for_each(|(a, b)| [a, b].into_iter().for_each(half));
+        s.sp /= 2.0;
+        s.line_px /= 2.0;
     }
     a
 }
@@ -188,6 +214,9 @@ fn read_page(gray: &[u8], w: usize, h: usize) -> Analysis {
 
 /// Tamaños de pentagrama de la página: el más corriente primero, cada uno con los pentagramas que lo tienen.
 fn staff_sizes(staves: &[Staff]) -> Vec<(f32, Vec<usize>)> {
+    if staves.is_empty() {
+        return vec![];
+    }
     let mut left: Vec<usize> = (0..staves.len()).collect();
     let mut sizes = Vec::new();
     while !left.is_empty() {

@@ -33,6 +33,11 @@ pub fn prepare(gray: &[u8], w: usize, h: usize) -> Option<Scan> {
 
 /// Afila los trazos finos (plicas, palos de los sostenidos), que en un escaneo quedan en gris claro.
 fn sharpen(gray: &[u8], w: usize, h: usize) -> Vec<u8> {
+    sharpen_by(gray, w, h, FORCE, INK)
+}
+
+/// Afila con fuerza `force` y oscurece los grises hasta `ink`.
+fn sharpen_by(gray: &[u8], w: usize, h: usize, force: f32, ink: f32) -> Vec<u8> {
     // desenfoque de 5 × 5 (1 4 6 4 1), por filas y por columnas
     let k = [1f32, 4.0, 6.0, 4.0, 1.0];
     let blur = |src: &[f32], step: usize, len: usize, at: &dyn Fn(usize) -> usize| -> Vec<f32> {
@@ -51,10 +56,10 @@ fn sharpen(gray: &[u8], w: usize, h: usize) -> Vec<u8> {
     src.iter()
         .zip(&soft)
         .map(|(&v, &s)| {
-            let sharp = (v + FORCE * (v - s)).clamp(0.0, 255.0);
+            let sharp = (v + force * (v - s)).clamp(0.0, 255.0);
             // por encima de un cuarto de gris entra entero; el papel blanco no cambia
             let gray = ((255.0 - sharp) / 64.0).min(1.0);
-            (sharp - INK * gray).max(0.0) as u8
+            (sharp - ink * gray).max(0.0) as u8
         })
         .collect()
 }
@@ -194,4 +199,32 @@ fn straighten(gray: &[u8], w: usize, h: usize, slope: f32) -> Vec<u8> {
         }
     }
     out
+}
+
+/// La página al doble de tamaño, con interpolación cúbica para que los bordes no se emborronen.
+pub fn double(gray: &[u8], w: usize, h: usize) -> Vec<u8> {
+    // cada píxel nuevo cae a un cuarto de píxel de uno viejo (Catmull-Rom en 0,25)
+    const K: [f32; 4] = [-0.0703125, 0.8671875, 0.2265625, -0.0234375];
+    let at = |i: isize, len: usize| i.clamp(0, len as isize - 1) as usize;
+    let mut wide = vec![0f32; 2 * w * h];
+    for (row, out) in gray.chunks(w).zip(wide.chunks_mut(2 * w)) {
+        for (x, o) in out.iter_mut().enumerate() {
+            let (i, dir) = ((x / 2) as isize, if x % 2 == 0 { -1 } else { 1 });
+            *o = (0..4).map(|k| K[k] * row[at(i + dir * (k as isize - 1), w)] as f32).sum();
+        }
+    }
+    let mut out = vec![0u8; 4 * w * h];
+    for (y, line) in out.chunks_mut(2 * w).enumerate() {
+        let (i, dir) = ((y / 2) as isize, if y % 2 == 0 { -1 } else { 1 });
+        let rows: [&[f32]; 4] = std::array::from_fn(|k| &wide[at(i + dir * (k as isize - 1), h) * 2 * w..][..2 * w]);
+        for (x, o) in line.iter_mut().enumerate() {
+            *o = (0..4).map(|k| K[k] * rows[k][x]).sum::<f32>().round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
+/// Realza los trazos finos de una página de letra pequeña, que no llegan a un píxel de ancho y quedan grises.
+pub fn crisp(gray: &[u8], w: usize, h: usize) -> Vec<u8> {
+    sharpen_by(gray, w, h, 0.7, 40.0)
 }
