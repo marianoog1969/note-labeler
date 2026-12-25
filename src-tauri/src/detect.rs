@@ -2483,6 +2483,42 @@ fn oval_shape(pix: &[usize], w: usize, by0: usize, by1: usize, sp: f32, bulge: f
     mid >= bulge * edge && lrange as f32 >= 0.15 * sp && rrange as f32 >= 0.15 * sp
 }
 
+/// Redonda en un espacio, pegada a las dos líneas: paredes gruesas a los dos lados del hueco y, por fuera, el contorno de un
+/// óvalo del ancho de una redonda.
+fn whole_ring(img: &[u8], w: usize, pix: &[usize], (y0, y1): (usize, usize), s: &Staff) -> bool {
+    let sp = s.sp;
+    if ((y1 - y0 + 1) as f32) < 0.6 * sp {
+        return false;
+    }
+    // (borde izquierdo, borde derecho, pared más fina) de una fila
+    let row = |y: usize| -> Option<(f32, f32, f32)> {
+        let xs = pix.iter().filter(|&&p| p / w == y).map(|&p| p % w);
+        let (a, b) = xs.fold((usize::MAX, 0), |(a, b), x| (a.min(x), b.max(x)));
+        let far = (1.2 * sp) as usize;
+        if a == usize::MAX || a <= far || b + far >= w {
+            return None;
+        }
+        let l = (1..far).take_while(|&k| img[y * w + a - k] == 1).count();
+        let r = (1..far).take_while(|&k| img[y * w + b + k] == 1).count();
+        Some(((a - l) as f32, (b + r) as f32, l.min(r) as f32))
+    };
+    let rows: Vec<(f32, f32, f32)> = (y0..=y1).filter_map(row).collect();
+    if rows.len() < 6 {
+        return false;
+    }
+    let n = rows.len();
+    let mid = &rows[n * 2 / 5..=n * 3 / 5];
+    let wide = |r: &(f32, f32, f32)| r.1 - r.0 + 1.0;
+    let full = mid.iter().all(|r| r.2 >= 0.28 * sp && (1.5 * sp..=2.0 * sp).contains(&wide(r))) && mid.iter().any(|r| wide(r) >= 1.6 * sp);
+    // hacia arriba y hacia abajo se estrecha por los dos lados
+    let (m, a, b) = (mid[0], rows[0], rows[n - 1]);
+    let round = |e: (f32, f32, f32)| e.0 - m.0 >= 0.08 * sp && m.1 - e.1 >= 0.08 * sp;
+    // (el 2 de un compás es más estrecho y no es simétrico de arriba abajo)
+    let (u, d) = (rows[n / 5], rows[n - 1 - n / 5]);
+    let even = (u.0 - d.0).abs() <= 0.14 * sp && (u.1 - d.1).abs() <= 0.14 * sp;
+    full && even && round(a) && round(b)
+}
+
 /// Cuña: hueco triangular entre una barra inclinada, una plica y una línea (o la otra barra). Su fila más ancha
 /// está en un extremo y la del otro extremo es estrecha; en una cabeza (óvalo) la más ancha está hacia el centro.
 fn wedge_shape(pix: &[usize], w: usize, by0: usize, by1: usize) -> bool {
@@ -2652,7 +2688,8 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                     let both: Vec<usize> = pix.iter().chain(cells).copied().collect();
                     oval_shape(&both, w, by0.min(b.1), by1.max(b.3), sp, bulge)
                 });
-                if strict && ((area as f32) / (bw * bh) > 0.85 || pix.len() != area || !oval_shape(&pix, w, by0, by1, sp, bulge) && !split_oval()) {
+                let thick_ring = || pass == Pass::Lines && pix.len() == area && whole_ring(clean, w, &pix, (by0, by1), s);
+                if strict && !thick_ring() && ((area as f32) / (bw * bh) > 0.85 || pix.len() != area || !oval_shape(&pix, w, by0, by1, sp, bulge) && !split_oval()) {
                     continue;
                 }
                 // entre dos líneas del pentagrama, el hueco de una cabeza va inclinado: arriba a la derecha, abajo a la izquierda
