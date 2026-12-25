@@ -2373,7 +2373,10 @@ fn between_beams(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool
     let yb = hd.y1.saturating_sub(e);
     let above = (1..=4).any(|d| ya >= d && long_run(ya - d));
     let below = (1..=4).any(|d| long_run(yb + d));
-    above && below
+    // (entre dos barras se ve blanco también a los lados; si es tinta de arriba abajo es la cabeza maciza de la otra voz)
+    let solid = |x: usize| x < w && (ya..=yb).all(|y| clean[y * w + x] == 1);
+    let head = |at: &dyn Fn(usize) -> usize| ((0.6 * sp) as usize..=(0.9 * sp) as usize).all(|d| solid(at(d)));
+    above && below && !head(&|d| x1 + d) && !head(&|d| x0.saturating_sub(d))
 }
 
 /// Blanca a la que llega una ligadura: por el lado de la ligadura parece que sigue una barra, pero por el otro el contorno acaba
