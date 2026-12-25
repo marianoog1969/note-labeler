@@ -1752,6 +1752,8 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
             }
         }
     }
+    let clefs: Vec<&Comp> = marks.iter().filter(|c| staff_of(staves, (c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0).is_some_and(|i| clef_like(&clean, w, &marks, c, &staves[i]))).collect();
+    out.retain(|o| !clefs.iter().any(|c| o.cx > c.x0 as f32 && o.cx < c.x1 as f32 && o.cy > c.y0 as f32 && o.cy < c.y1 as f32));
     out
 }
 
@@ -2059,6 +2061,30 @@ fn clef_loop(comps: &[Comp], hh: &Hollow, s: &Staff) -> bool {
             && hh.cy < c.y0 as f32 + 0.3 * ch
             && hh.cx > (c.x0 + c.x1) as f32 / 2.0
     })
+}
+
+/// ¿Es una clave, también la pequeña de un cambio a mitad de línea? Va siempre a la misma altura y no tiene plica.
+fn clef_like(clean: &[u8], w: usize, comps: &[Comp], c: &Comp, s: &Staff) -> bool {
+    let sp = s.sp;
+    let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
+    let (up, down) = ((c.y0 as f32 - s.top) / sp, (c.y1 as f32 - s.top) / sp);
+    let stem = |least: f32| (c.x0..=c.x1).any(|x| runs_in(clean, w, x, c.y0, c.y1).iter().any(|&(a, b)| (b - a + 1) as f32 >= least * sp));
+    if (1.5..=3.4).contains(&cw) && (2.2..=3.4).contains(&(ch / cw)) && ch >= 4.2 {
+        return (-2.2..=0.6).contains(&up) && (4.4..=6.2).contains(&down) && !stem(2.4);
+    }
+    if !(1.4..=3.2).contains(&cw) || !(2.0..=3.8).contains(&ch) || !(-0.3..=0.5).contains(&up) || stem(1.6) {
+        return false;
+    }
+    // la de fa acaba en punta a la izquierda y lleva dos puntos, uno a cada lado de su línea
+    let row = c.y1 - (0.15 * sp) as usize;
+    let foot: Vec<usize> = (c.x0..=c.x1).filter(|&x| clean[row * w + x] == 1).collect();
+    let dot = |rel: std::ops::Range<f32>| {
+        comps.iter().any(|d| {
+            let (dw, dh) = ((d.x1 - d.x0 + 1) as f32 / sp, (d.y1 - d.y0 + 1) as f32 / sp);
+            dw < 0.7 && dh < 0.7 && d.x0 > c.x1 && ((d.x0 - c.x1) as f32) < sp && rel.contains(&(((d.y0 + d.y1) as f32 / 2.0 - s.top) / sp))
+        })
+    };
+    foot.last().is_some_and(|&x| x < (c.x0 + c.x1) / 2) && dot(0.2..0.95) && dot(1.05..1.8)
 }
 
 /// ¿El hueco es la panza de un bemol? Su palo sube por la izquierda y acaba al pie de la panza; la plica de una
