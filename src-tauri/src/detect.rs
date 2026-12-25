@@ -3588,6 +3588,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             let count = |wa: usize, wb: usize| -> (u8, usize, Vec<usize>) {
             let mut bars = Vec::new();
             let mut runs = 0u8;
+            let mut first = usize::MAX;
             let mut longest = 0usize;
             let mut len = 0usize;
             let mut gap = 0usize;
@@ -3623,6 +3624,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
                             bars.push(bar);
+                            first = first.min(if up { rs.saturating_sub(s) } else { e.saturating_sub(rs + bar - 1) });
                             // dos barras casi pegadas se funden en una sola racha gruesa (abcm2ps: dos barras gruesas
                             // con 1 px de hueco miden ~1,5 espacios; tres barras miden 2 o más)
                             // si llena la ventana es una plica vecina o una cabeza, salvo que sean tres barras: acaba poco después
@@ -3648,6 +3650,10 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         gap = 0;
                     }
                 }
+            }
+            // (la primera barra está en la punta de la plica: un trazo fino más adentro es la ligadura que llega a la cabeza)
+            if side == -1 && first != usize::MAX && first as f32 > 1.1 * sp && (longest as f32) < 0.42 * sp {
+                return (0, 0, Vec::new());
             }
             (runs, longest, bars)
             };
