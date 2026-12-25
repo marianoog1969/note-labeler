@@ -2286,7 +2286,8 @@ fn find_meters(clean: &[u8], w: usize, comps: &[Comp], s: &Staff) -> Vec<(f32, f
 /// abierto a la derecha en el centro, de unos 2 espacios de alto y centrado en la 3.ª línea.
 fn c_like(clean: &[u8], w: usize, c: &Comp, mid: f32, sp: f32) -> bool {
     let (bw, bh) = ((c.x1 - c.x0 + 1) as f32, (c.y1 - c.y0 + 1) as f32);
-    if bw < 1.0 * sp || bw > 2.2 * sp || bh < 1.6 * sp || bh > 3.8 * sp {
+    // (un silencio de negra también se abre a la derecha, pero es más estrecho)
+    if bw < 1.3 * sp || bw > 2.2 * sp || bh < 1.6 * sp || bh > 3.8 * sp {
         return false;
     }
     let row = |y: usize| -> Vec<usize> { (c.x0..=c.x1).filter(|&x| clean[y * w + x] == 1).collect() };
