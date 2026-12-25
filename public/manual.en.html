@@ -272,7 +272,7 @@ section.hide,nav li.dim{display:none}
 <ul>
 <li>Clef (treble and bass) and key signature are detected at the start of each staff. Key changes in the middle of a staff, right after a barline, are read too. C clefs and clef changes in the middle of a staff are not recognised; in that case set the option by hand.</li>
 <li><strong>Hollow notes</strong> (half and whole notes) are detected, but less reliably than quarter notes, especially next to accidentals. Notes with many ledger lines are read much better than before, but check them. Always review the pages and add by hand whatever is missing with the <em>Add note</em> mode.</li>
-<li>It works best with <strong>clean PDFs</strong> exported from a notation editor (Finale, MuseScore, Sibelius…). Skewed or low-quality scans can give poor results.</li>
+<li>It works best with <strong>clean PDFs</strong> exported from a notation editor (Finale, MuseScore, Sibelius…). Slightly skewed or grey scans and small print are read too: the page is straightened and whitened before looking for the notes. Photos of a curved sheet and blurry scans can give poor results.</li>
 <li><strong>Rotated</strong> pages are not supported.</li>
 <li>Naturals and sharps have been checked against real scores. <strong>Accidental flats</strong> have been tested less: check those with special care.</li>
 <li>Groups of 5, 6, 7 and 9 notes (quintuplets, sextuplets, septuplets, nonuplets) and double dots are recognised, but they have been tested on few real scores: check them. Slurs (curves between different notes) are not interpreted because they do not change the sound.</li>

@@ -70,5 +70,5 @@ La interfaz está en inglés y en español (botón EN/ES de la cabecera; por def
   (17 de 17, sin falsos positivos); los bemoles accidentales, no se han podido probar todavía.
 - Las notas huecas (blancas y redondas) se detectan con menos fiabilidad que las negras; añade las que falten con «+ Añadir nota».
 - La lectura del ritmo no es perfecta: los compases que no suman se marcan en ámbar para revisarlos.
-- Páginas rotadas y PDF escaneados torcidos o de baja calidad no están soportados.
+- Las páginas giradas 90°, las fotos con la hoja curvada y los escaneos borrosos no están soportados. Un escaneo algo torcido o gris sí se lee.
 - Pensado para PDF vectoriales exportados desde un editor (Finale, MuseScore, Sibelius…).

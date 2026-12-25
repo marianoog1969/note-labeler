@@ -145,7 +145,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
 }
 
 /// Espacio entre líneas por debajo del que los signos no tienen píxeles bastantes para distinguirlos.
-const SMALL: f32 = 12.0;
+const SMALL: f32 = 11.5;
 
 /// Una página de letra pequeña se lee al doble de tamaño.
 fn read_sized(gray: &[u8], w: usize, h: usize) -> Analysis {
