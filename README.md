@@ -33,6 +33,15 @@ El ejecutable queda en `src-tauri/target/release/`. Para desarrollo: `npm run ta
 Una alteración puesta a mano se arrastra hasta la siguiente barra de compás a las notas de la misma altura
 (como en una partitura). Las notas sin marcar usan la armadura.
 
+## Música gallega
+
+El botón **Música gallega** busca entre las 1.502 partituras de la [Folkoteca Galega](https://folkotecagalega.gal). 50 van
+incluidas; las demás se descargan de su web al abrirlas y quedan en `Documentos/Note Labeler/Folkoteca Galega`.
+
+Las partituras no son de este proyecto: tienen [licencia CC BY-NC 4.0](https://folkotecagalega.gal/licenza), que obliga a
+citar la procedencia con enlace y no permite venderlas ni meterlas en un producto de pago. Por eso la aplicación tiene que seguir
+siendo gratuita mientras las incluya. El catálogo se actualiza con `python3 tools/folkoteca_catalogo.py`.
+
 ## Cómo funciona
 
 - `src-tauri/src/detect.rs`: localiza los pentagramas (5 líneas equidistantes), aísla las cabezas de nota con una
@@ -43,6 +52,7 @@ Una alteración puesta a mano se arrastra hasta la siguiente barra de compás a 
   líneas adicionales, compases, dos voces) para medir cada cambio del detector.
 - `src-tauri/src/export.rs` (lopdf): añade un flujo de contenido al final de cada página con Helvetica-Bold; las
   alteraciones se dibujan como trazos vectoriales.
+- `src-tauri/src/folkoteca.rs` y `src/Folkoteca.tsx`: buscador de música gallega, partituras incluidas y descargas.
 - `src/names.ts`: armadura, clave, arrastre de alteraciones y etiquetas.
 
 ## Versiones

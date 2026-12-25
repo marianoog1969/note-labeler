@@ -208,3 +208,33 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border: 1px soli
 .fixes{display:flex;flex-direction:column;gap:6px}
 .mixrow{display:flex;align-items:center;gap:6px;margin:4px 0}.mixrow input[type=range]{flex:1;min-width:0}.mixname{width:44px;font-size:12px}.mixrow select{max-width:92px;font-size:12px}.chk{display:flex;gap:6px;align-items:center;font-size:13px;margin:4px 0}
 .mixcard{margin:6px 0}.mixrow select{flex:1;min-width:0;max-width:none}.vol{width:100%;margin:2px 0}
+
+/* ---- música gallega ---- */
+.modal.gal { width: min(820px, 94vw); }
+.gal-filters { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.gal-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
+.gal-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.gal-search input { flex: 1; min-width: 0; padding: 9px 0; border: 0; outline: none; background: transparent; color: var(--text); }
+.gal-filters .chk { white-space: nowrap; cursor: pointer; }
+.gal-count { min-width: 104px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gal-error { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 9px 12px; border-radius: 8px; background: #fdf1f1; color: var(--danger); }
+.gal-list { flex: 1; min-height: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+.gal-none { padding: 24px; text-align: center; }
+.gal-item { border-bottom: 1px solid var(--line); }
+.gal-item.open { background: #f8fafd; }
+.gal-row { display: flex; align-items: center; gap: 12px; padding: 4px 12px 4px 4px; }
+.gal-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.gal-info:hover { background: #f1f4fa; }
+.gal-info:focus-visible, .link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.gal-info .icon { color: var(--muted); transform: rotate(-90deg); transition: transform .15s; }
+.gal-item.open .gal-info .icon { transform: none; }
+.gal-info span { min-width: 0; }
+.gal-info b, .gal-info small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gal-info b { font-weight: 600; }
+.gal-info small { color: var(--muted); font-size: 12.5px; }
+.gal-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); font-size: 12.5px; white-space: nowrap; }
+.gal-more { padding: 2px 16px 12px 34px; }
+.gal-more img { display: block; width: 100%; min-height: 40px; margin-bottom: 8px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.gal-next { display: flex; margin: 12px auto; }
+.gal-credit { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; }
+.link { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }

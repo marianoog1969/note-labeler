@@ -3,6 +3,11 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Música gallega: buscador con las 1.502 partituras de la Folkoteca Galega (folkotecagalega.gal, CC BY-NC 4.0), por título, autor, lugar, gaitero o tipo de pieza, sin tener que escribir las tildes. Enseña los primeros compases y abre la partitura con sus notas detectadas. Botón en la pantalla de inicio y en el panel izquierdo, o tecla G.
+- 50 de esas partituras van incluidas y se abren sin internet; las demás se descargan la primera vez y quedan en `Documentos/Note Labeler/Folkoteca Galega`.
+- `tools/folkoteca_catalogo.py` rehace el catálogo y el paquete de partituras incluidas a partir de la web.
+
 ## 2.8.0
 - Bancos nuevos: 300 melodías de gaita gallega en MusicXML (`bench_pos.py`, hromerovelo/folkroot, BSD-2) y `bench_pdf.py`, con el PDF que publicó el autor (MuseScore, Sibelius, Encore...) de 557 piezas de gralla y dulzaina y su solución nota a nota (159.392 notas). Estas últimas no tienen licencia: sólo se descargan en local para medir.
 - Detector: notas que no existían. Se leían como blancas el «4» de un compás 1/4, el «2» o el «8» de un compás con una cifra partida por una línea del pentagrama o al final de la línea, y el hueco entre la plica y los corchetes o las barras cortas de una nota.
