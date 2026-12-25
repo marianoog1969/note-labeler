@@ -3392,8 +3392,11 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                             0
                         };
                         let whole = bar >= min_t.max(2) || bar >= 2 && bar * 4 >= min_t * 3 && (0.4 * sp..=0.7 * sp).contains(&((bar + over) as f32));
-                        let mid = rs as f32 + bar as f32 / 2.0;
-                        let head = bar as f32 <= 1.2 * sp && heads.iter().any(|&(hx, hy, stem)| stem.abs_diff(col) > 3 && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp);
+                        // (la ventana puede cortar la cabeza de otra voz: se mide entera)
+                        let above = if rs == wa { (1..=sp as usize).take_while(|&k| k <= rs && ink(rs - k)).count() } else { 0 };
+                        let below = if rs + bar == wb + 1 { (1..=sp as usize).take_while(|&k| wb + k < h && ink(wb + k)).count() } else { 0 };
+                        let mid = rs as f32 + (bar + below) as f32 / 2.0 - above as f32 / 2.0;
+                        let head = (bar + above + below) as f32 <= 1.2 * sp && heads.iter().any(|&(hx, hy, stem)| stem.abs_diff(col) > 3 && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp);
                         if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
                             bars.push(bar);
