@@ -3,6 +3,17 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Detector: cambios de armadura a mitad de línea, detrás de una barra de compás, también cuando sólo hay becuadros que la quitan. Cuentan en los nombres, la reproducción, el MIDI y el MusicXML. En 40 piezas de gaita gallega que cambian de armadura, las 583 notas que van detrás de un cambio tenían mal la armadura y ahora ninguna; en gralla y dulzaina, 529 → 0. En los PDF de la Folkoteca a una voz se leen bien las 16 piezas con cambio.
+- La alteración de la primera nota de la línea ya no se confunde con la armadura.
+- Grupos de 5 notas en el tiempo de 3 y de 7 en el de 6, en compases como el 6/8. El detector los distingue por lo que dura el compás y también se ponen a mano (botón de grupo: 5:3 y 7:6).
+- Detector: blancas de trazo fino que se perdían; blanca falsa al repetirse la clave a mitad de línea, y blanca falsa entre un sostenido y su nota, que además se quedaba sin la alteración.
+- Detector: barras fundidas en una sola mancha o apoyadas en una línea del pentagrama, que se contaban de más o de menos; nota pegada a la barra gruesa de una repetición, y barra que sobresale de la punta de la plica.
+- Detector: el «3» en cursiva de los tresillos de semicorcheas; puntos de repetición y silencios de corchea leídos como puntillo, y puntillo pegado a una ligadura.
+- Duraciones mal: gaita gallega 30 → 9 de 70.610 notas, PDF reales de gralla y dulzaina 829 → 805 de 162.567, lieder 589 → 558, Mozart 177 → 161, cuartetos 35 → 28. Notas falsas: Mozart 58 → 36, Joplin 20 → 8, cuartetos 18 → 6. Alteraciones mal: Mozart 92 → 70, cuartetos 14 → 2.
+- Piezas gallegas grabadas con Harmony Assistant (16 obras, 4.232 notas): perdidas 17 → 5, duraciones mal 23 → 5.
+- Banco nuevo `bench_keys.py`: armadura con la que se lee cada nota en las obras que la cambian.
+
 ## 3.0.0
 - Detector: tresillos de piano que se quedaban en corcheas o semicorcheas normales: páginas enteras sin ningún «3» (se sobrentienden porque la otra mano o la voz marca lo que dura el compás), seisillos que empiezan por un silencio, un silencio o una nota suelta seguidos de dos barradas, y arpegios que saltan de una mano a la otra bajo la misma barra.
 - Detector: dos voces que nunca coinciden en la vertical (una blanca abajo; arriba, silencio y corcheas) se separan si así cada una llena el compás.

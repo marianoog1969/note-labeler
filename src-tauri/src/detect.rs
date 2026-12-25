@@ -3143,15 +3143,21 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     let loose = if hollow { None } else { loose_stem(bin, w, h, x0, x1, cy, sp) };
     let near = cols.len();
     cols.extend(loose);
-    // la barra gruesa de una repetición, pegada a la cabeza: mucho más ancha que una plica en casi toda su altura
+    // la barra gruesa de una repetición, pegada a la cabeza: mucho más ancha que una plica e igual de ancha en casi toda su
+    // altura (los corchetes de una plica ensanchan unas filas más que otras)
     let thick = |x: usize, s: usize, e: usize| {
-        let least = (0.35 * sp).max(4.0) as usize;
-        let rows: Vec<usize> = (s..=e).filter(|&y| (y as f32 - cy).abs() > 0.8 * sp).collect();
-        let wide = |y: usize| {
-            let on = |q: &usize| bin[y * w + *q] == 1;
-            (x..w.min(x + least)).take_while(on).count() + (x.saturating_sub(least)..x).rev().take_while(on).count() >= least
-        };
-        rows.iter().filter(|&&y| wide(y)).count() * 10 >= rows.len() * 9
+        let most = (1.2 * sp) as usize;
+        let mut rows: Vec<(usize, usize)> = (s..=e)
+            .filter(|&y| (y as f32 - cy).abs() > 0.8 * sp)
+            .map(|y| {
+                let on = |q: &usize| bin[y * w + *q] == 1;
+                ((x.saturating_sub(most)..x).rev().take_while(on).count(), (x..w.min(x + most)).take_while(on).count())
+            })
+            .collect();
+        rows.sort();
+        let Some(&(a, b)) = rows.get(rows.len() / 2) else { return false };
+        let same = rows.iter().filter(|r| r.0.abs_diff(a) <= 1 && r.1.abs_diff(b) <= 1).count();
+        (a + b) as f32 >= (0.35 * sp).max(4.0) && (a + b) as f32 <= 0.9 * sp && same * 10 >= rows.len() * 8
     };
     for (k, x) in cols.into_iter().enumerate() {
         if x >= w || k >= near && best.is_some() {
@@ -3311,7 +3317,17 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                     if gap > 1 || y > wb {
                         // una línea del pentagrama a 1 px de la barra se une a la racha: su grosor no cuenta
                         let (rs, bar) = trim_line(rs, len);
-                        if bar >= min_t.max(2) && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
+                        // (la barra puede sobresalir de la punta de la plica: ese trozo también es grosor suyo)
+                        let ink = |y: usize| dark[y * w + x] == 1;
+                        let over = if up && rs == wa {
+                            (1..=sp as usize).take_while(|&k| k <= rs && ink(rs - k)).count()
+                        } else if !up && bar > 0 && rs + bar - 1 == wb {
+                            (1..=sp as usize).take_while(|&k| wb + k < h && ink(wb + k)).count()
+                        } else {
+                            0
+                        };
+                        let whole = bar >= min_t.max(2) || bar >= 2 && bar * 4 >= min_t * 3 && (0.4 * sp..=0.7 * sp).contains(&((bar + over) as f32));
+                        if whole && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
                             bars.push(bar);
                             // dos barras casi pegadas se funden en una sola racha gruesa (abcm2ps: dos barras gruesas
@@ -3333,7 +3349,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                             let edge = (0..bar).take_while(|&k| on_line(rs + k)).count().max((0..bar).take_while(|&k| on_line(rs + bar - 1 - k)).count());
                             let solid = (0..bar).all(|k| dark[(rs + k) * w + x] == 1);
                             let bar = if solid && (bar as f32) < 1.25 * sp && edge as f32 <= 0.3 * sp { bar - edge } else { bar };
-                            runs += if len + 1 >= wb - wa && !three_beams() { 0 } else if bar as f32 >= 1.72 * sp { 3 } else if bar as f32 >= 0.89 * sp { 2 } else { 1 };
+                            runs += if len + 1 >= wb - wa && !three_beams() { 0 } else if bar as f32 >= 1.65 * sp { 3 } else if bar as f32 >= 0.89 * sp { 2 } else { 1 };
                         }
                         len = 0;
                         gap = 0;
@@ -3397,7 +3413,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             if let ([bar], 1..) = (&bars[..], pers[*side][*at]) {
                 let times = *bar as f32 / one;
                 let was = pers[*side][*at];
-                if was == 1 && times >= 1.9 && *bar as f32 >= 0.8 * sp || was == 3 && times <= 2.4 {
+                if was == 1 && times >= 1.9 && *bar as f32 >= 0.8 * sp || was == 3 && times <= 2.4 && (*bar as f32) < 1.9 * sp {
                     pers[*side][*at] = 2;
                 }
             }
@@ -3731,7 +3747,8 @@ fn rest_ball(clean: &[u8], w: usize, h: usize, d: &Comp, sp: f32) -> bool {
     let ends: Vec<(usize, usize)> = (ya..=yb)
         .filter_map(|y| {
             let right = (xa..=xb).rev().find(|&x| clean[y * w + x] == 1)?;
-            let width = (xa..=right).rev().take_while(|&x| clean[y * w + x] == 1).count();
+            // (entero, también lo que sigue a la derecha: el borde de una cabeza no es un trazo fino)
+            let width = (0..=right).rev().take_while(|&x| clean[y * w + x] == 1).count() + (right + 1..w).take_while(|&x| clean[y * w + x] == 1).count();
             Some((right, width))
         })
         .collect();
@@ -3739,8 +3756,10 @@ fn rest_ball(clean: &[u8], w: usize, h: usize, d: &Comp, sp: f32) -> bool {
     if thin * 10 < (yb + 1 - ya) * 8 {
         return false;
     }
-    let slant = ends[0].0 as f32 - ends[ends.len() - 1].0 as f32;
-    (0.2 * sp..=0.8 * sp).contains(&slant) && ends.windows(2).all(|p| p[1].0 <= p[0].0 + 1)
+    // (en las dos mitades: en una cabeza con la plica hacia abajo sólo se mete la primera fila)
+    let (top, mid, foot) = (ends[0].0, ends[ends.len() / 2].0, ends[ends.len() - 1].0);
+    let slant = top as f32 - foot as f32;
+    top > mid && mid > foot && (0.2 * sp..=0.8 * sp).contains(&slant) && ends.windows(2).all(|p| p[1].0 <= p[0].0 + 1)
 }
 
 /// Resto de una línea del pentagrama mal borrada (entre dos plicas, junto a una barra...): es más bajo que un puntillo y en
