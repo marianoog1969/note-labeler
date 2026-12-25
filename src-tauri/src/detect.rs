@@ -2191,7 +2191,9 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
     let (l, r) = (far(c.x0.saturating_sub(2)..c.x0 + third), far(c.x1 + 1 - third..c.x1 + 3));
     let (long, short) = ((2.2 * sp) as usize, (0.8 * sp) as usize);
     // (dos blancas a distancia de tercera se tocan, y un palo de cada una sigue por el borde de la otra)
-    let unison = l.1 >= long && r.0 >= long && (l.0 <= short || r.1 <= short);
+    // (y ahí acaba: el palo que sigue más allá es la plica de un grupo, y el hueco está debajo de su barra)
+    let edge = (1.65 * sp) as usize;
+    let unison = l.1 >= long && r.0 >= long && l.0.min(r.1) <= short && l.0.max(r.1) <= edge;
     // Las paredes de una redonda son mucho más gruesas que los palos de un sostenido, y dos a distancia de tercera se
     // tocan: juntas parecen dos trazos largos. Se mira a la altura del centro (el 8 de un compás es más estrecho).
     let mid = (c.x0 + c.x1) / 2;
@@ -2203,7 +2205,9 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
     };
     let m = (0.2 * sp) as usize;
     let rows: Vec<(usize, usize)> = (yc.saturating_sub(m)..=(yc + m).min(h - 1)).map(row).collect();
-    let whole = rows.iter().all(|r| r.0 as f32 >= 0.26 * sp && r.1 as f32 >= 1.52 * sp);
+    // (entre dos barras rectas el centro cae en la propia barra)
+    let open = (yc.saturating_sub(m)..=(yc + m).min(h - 1)).any(|y| bin[y * w + mid] == 0);
+    let whole = open && rows.iter().all(|r| r.0 as f32 >= 0.26 * sp && r.1 as f32 >= 1.52 * sp);
     left && right && !unison && !whole
 }
 
@@ -2473,7 +2477,9 @@ fn between_beams(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool
     let below = (1..=4).any(|d| long_run(yb + d));
     // (entre dos barras se ve blanco también a los lados; si es tinta de arriba abajo es la cabeza maciza de la otra voz)
     let solid = |x: usize| x < w && (ya..=yb).all(|y| clean[y * w + x] == 1);
-    let head = |at: &dyn Fn(usize) -> usize| ((0.6 * sp) as usize..=(0.9 * sp) as usize).all(|d| solid(at(d)));
+    // (una barra inclinada también tapa el lado del hueco, pero es más delgada que una cabeza)
+    let thick = |x: usize| runs_in(clean, w, x, ya.saturating_sub(sp as usize), (yb + sp as usize).min(h - 1)).iter().any(|&(a, b)| a <= ya && b >= yb && (0.7 * sp..=1.3 * sp).contains(&((b - a + 1) as f32)));
+    let head = |at: &dyn Fn(usize) -> usize| ((0.6 * sp) as usize..=(0.9 * sp) as usize).all(|d| solid(at(d))) && thick(at((0.75 * sp) as usize));
     above && below && !head(&|d| x1 + d) && !head(&|d| x0.saturating_sub(d))
 }
 
@@ -2878,7 +2884,17 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                     }
                     // (la misma nota en la otra voz, con cabeza maciza, puede ir pegada a un lado: esa pared es la de la otra)
                     let (thin, thick) = (l.min(r) as f32, l.max(r) as f32);
-                    if thin <= 0.45 * sp && (1.0 * sp..=1.75 * sp).contains(&thick) && pix.len() == area && oval_shape(&pix, w, by0, by1, sp, 1.35) {
+                    // (la barra que cierra un hueco entre barras es más delgada que una cabeza)
+                    let head = |x: usize| {
+                        let near = (1.3 * sp) as usize;
+                        runs_in(clean, w, x, row.saturating_sub(near), (row + near).min(h - 1)).iter().any(|&(a, b)| a <= row && b >= row && (0.75 * sp..=1.3 * sp).contains(&((b - a + 1) as f32)))
+                    };
+                    let middle = if l > r { bx0 - 1 - l / 2 } else { (bx1 + 1 + r / 2).min(w - 1) };
+                    // (y el otro lado es su propio borde, con la plica hacia un solo lado: un palo que lo atraviesa es de otra nota)
+                    let rim = if l > r { bx1 + 1..=(bx1 + r).min(w - 1) } else { bx0 - l..=bx0 - 1 };
+                    let far = (0.7 * sp) as usize;
+                    let through = rim.clone().any(|x| runs_in(clean, w, x, row.saturating_sub(2 * far), (row + 2 * far).min(h - 1)).iter().any(|&(a, b)| a + far <= row && b >= row + far));
+                    if thin <= 0.45 * sp && (1.0 * sp..=1.75 * sp).contains(&thick) && head(middle) && !through && pix.len() == area && oval_shape(&pix, w, by0, by1, sp, 1.35) {
                         (l, r) = (l.min(r), l.min(r));
                     }
                     let span = (l + r) as f32 + bw;
