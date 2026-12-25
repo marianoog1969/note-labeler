@@ -1421,7 +1421,12 @@ fn detect_accidental(
             // bemol: una plica larga que acaba cerca de la cabeza
             let (_, e) = groups[0];
             let (sy, _) = groups[0];
-            if (e as f32) >= cy - 0.2 * sp && (e as f32) <= cy + 1.3 * sp {
+            // a la derecha del pie está la panza; el corchete largo de la nota de antes acaba ahí sin nada a su derecha
+            let x = stems[stems.len() - 1].0;
+            let belly = (e.saturating_sub((0.9 * sp) as usize)..=e)
+                .filter(|&y| (x + (0.2 * sp).ceil() as usize..(x + (0.6 * sp) as usize).min(head_x0.saturating_sub(1))).any(|q| clean[y * w + q] == 1))
+                .count();
+            if (e as f32) >= cy - 0.2 * sp && (e as f32) <= cy + 1.3 * sp && belly as f32 >= 0.3 * sp {
                 Some(("b".into(), (sy + e) as f32 / 2.0))
             } else {
                 None
