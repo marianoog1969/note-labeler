@@ -6,6 +6,8 @@
 const GRAINY: f32 = 0.2;
 /// Inclinación máxima que se corrige (unos 4 grados).
 const MAX_SLOPE: f32 = 0.07;
+/// Cuánto se afilan los trazos.
+const FORCE: f32 = 3.5;
 
 /// Página lista para el detector, con su inclinación (píxeles que baja cada línea por píxel hacia la derecha).
 pub struct Scan {
@@ -22,9 +24,29 @@ pub fn prepare(gray: &[u8], w: usize, h: usize) -> Option<Scan> {
     let page: &[u8] = flat.as_deref().unwrap_or(gray);
     let slope = find_slope(page, w, h);
     if slope == 0.0 {
-        return flat.map(|gray| Scan { gray, slope });
+        return flat.map(|gray| Scan { gray: sharpen(&gray, w, h), slope });
     }
-    Some(Scan { gray: straighten(page, w, h, slope), slope })
+    Some(Scan { gray: sharpen(&straighten(page, w, h, slope), w, h), slope })
+}
+
+/// Afila los trazos finos (plicas, palos de los sostenidos), que en un escaneo quedan en gris claro.
+fn sharpen(gray: &[u8], w: usize, h: usize) -> Vec<u8> {
+    // desenfoque de 5 × 5 (1 4 6 4 1), por filas y por columnas
+    let k = [1f32, 4.0, 6.0, 4.0, 1.0];
+    let blur = |src: &[f32], step: usize, len: usize, at: &dyn Fn(usize) -> usize| -> Vec<f32> {
+        (0..src.len())
+            .map(|i| {
+                let p = at(i);
+                if p < 2 || p + 2 >= len {
+                    return src[i];
+                }
+                (0..5).map(|j| k[j] * src[i + j * step - 2 * step]).sum::<f32>() / 16.0
+            })
+            .collect()
+    };
+    let src: Vec<f32> = gray.iter().map(|&v| v as f32).collect();
+    let soft = blur(&blur(&src, 1, w, &|i| i % w), w, h, &|i| i / w);
+    src.iter().zip(&soft).map(|(&v, &s)| (v + FORCE * (v - s)).clamp(0.0, 255.0) as u8).collect()
 }
 
 /// Punto de la página original que corresponde a (x, y) en la enderezada.
