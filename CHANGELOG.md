@@ -3,7 +3,7 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
-## Sin publicar
+## 3.0.0
 - Detector: tresillos de piano que se quedaban en corcheas o semicorcheas normales: páginas enteras sin ningún «3» (se sobrentienden porque la otra mano o la voz marca lo que dura el compás), seisillos que empiezan por un silencio, un silencio o una nota suelta seguidos de dos barradas, y arpegios que saltan de una mano a la otra bajo la misma barra.
 - Detector: dos voces que nunca coinciden en la vertical (una blanca abajo; arriba, silencio y corcheas) se separan si así cada una llena el compás.
 - Detector: la plica larga de una nota con líneas adicionales, que cruza el pentagrama entero, ya no se lee como barra de compás.

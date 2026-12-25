@@ -2268,7 +2268,7 @@ dependencies = [
 
 [[package]]
 name = "note-labeler"
-version = "2.9.0"
+version = "3.0.0"
 dependencies = [
  "base64 0.22.1",
  "image",
