@@ -3651,6 +3651,15 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             };
             let (mut runs, _, bars) = count(wa, wb);
             seen_bars.push((pers.len(), per.len(), bars));
+            // (el tercer corchete también sale de la plica: el rabo de uno largo vuelve hacia la cabeza por fuera)
+            let rooted = |(mut a, mut b): (usize, usize)| {
+                (col + 2..x).rev().all(|q| {
+                    let next = runs_in(dark, w, q, a.saturating_sub(2), (b + 2).min(h - 1));
+                    let hit = next.first().zip(next.last()).map(|(f, l)| (f.0, l.1));
+                    (a, b) = hit.unwrap_or((a, b));
+                    hit.is_some()
+                })
+            };
             // fusas con plica corta (gaita, abcm2ps: corcheas con puntillo y fusa sueltas): los tres corchetes ocupan
             // casi toda la plica y el más cercano a la cabeza queda fuera de la ventana. Se amplía hasta 2,8 espacios
             // desde la punta, sin acercarse a menos de 0,55 espacios del centro de la cabeza. Sólo a la derecha de la
@@ -3664,13 +3673,19 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                 };
                 // tres corchetes finos: una racha gruesa es una cabeza de otra voz o dos barras fundidas
                 let (r4, l4, _) = count(xa, xb);
-                if (xa, xb) != (wa, wb) && r4 == 3 && (l4 as f32) < 0.9 * sp {
+                let third = || {
+                    let mut it = runs_in(dark, w, x, xa, xb).into_iter().filter(|&(a, b)| b + 1 - a >= min_t.max(2));
+                    if up { it.last() } else { it.next() }
+                };
+                if (xa, xb) != (wa, wb) && r4 == 3 && (l4 as f32) < 0.9 * sp && third().is_some_and(rooted) {
                     runs = 3;
                 }
             }
             // fusas: la 3.ª barra puede quedar fuera de la ventana; cuenta si va pegada a la 2.ª
             if runs == 2 {
                 let tip = if up { s } else { e };
+                // (lo ya contado llega hasta donde llega la ventana)
+                let win = win.max(wb - wa);
                 let at = |d: usize| -> bool {
                     let y = if up { tip + d } else { tip.wrapping_sub(d) };
                     (if up { y < h } else { d <= tip }) && dark[y * w + x] == 1
@@ -3685,7 +3700,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         let st = d;
                         while d <= win3 + 1 && at(d) { d += 1; }
                         let l = d - st;
-                        if st <= win3 && (st - le) as f32 <= 0.45 * sp && l >= min_t.max(2) && (l as f32) < 0.9 * sp && d <= win3 {
+                        if st <= win3 && (st - le) as f32 <= 0.45 * sp && l >= min_t.max(2) && (l as f32) < 0.9 * sp && d <= win3 && (side == 0 || rooted(if up { (tip + st, tip + d - 1) } else { (tip + 1 - d, tip - st) })) {
                             runs = 3;
                         }
                     }
