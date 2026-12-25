@@ -225,6 +225,6 @@ pub fn double(gray: &[u8], w: usize, h: usize) -> Vec<u8> {
 }
 
 /// Realza los trazos finos de una página de letra pequeña, que no llegan a un píxel de ancho y quedan grises.
-pub fn crisp(gray: &[u8], w: usize, h: usize) -> Vec<u8> {
-    sharpen_by(gray, w, h, 0.7, 40.0)
+pub fn crisp(gray: &[u8], w: usize, h: usize, force: f32) -> Vec<u8> {
+    sharpen_by(gray, w, h, force, 40.0)
 }

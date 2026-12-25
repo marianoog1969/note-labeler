@@ -151,9 +151,9 @@ const SMALL: f32 = 12.0;
 fn read_sized(gray: &[u8], w: usize, h: usize) -> Analysis {
     let line: Vec<u8> = gray.iter().map(|&v| (v < DARK_LINE) as u8).collect();
     if !staff_sizes(&find_staves(&line, w, h)).first().is_some_and(|s| s.0 < SMALL) {
-        return read_page(gray, w, h);
+        return read_page(gray, gray, w, h);
     }
-    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h), w, h), 2 * w, 2 * h);
+    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h, 0.7), w, h), &scan::double(&scan::crisp(gray, w, h, 2.5), w, h), 2 * w, 2 * h);
     (a.width, a.height) = (w as u32, h as u32);
     // (el centro de un píxel cae entre los dos en que se convierte)
     let half = |v: &mut f32| *v = (*v - 0.5) / 2.0;
@@ -170,9 +170,10 @@ fn read_sized(gray: &[u8], w: usize, h: usize) -> Analysis {
     a
 }
 
-fn read_page(gray: &[u8], w: usize, h: usize) -> Analysis {
-    let under = |t: u8| -> Vec<u8> { gray.iter().map(|&v| (v < t) as u8).collect() };
-    let page = Page { w, h, bin: under(DARK), bin_line: under(DARK_LINE), bin_h: under(180), faint: under(235) };
+/// `sharp` es la misma página, quizá más afilada: en ella se buscan los huecos de las blancas.
+fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize) -> Analysis {
+    let under = |gray: &[u8], t: u8| -> Vec<u8> { gray.iter().map(|&v| (v < t) as u8).collect() };
+    let page = Page { w, h, bin: under(gray, DARK), bin_line: under(gray, DARK_LINE), bin_h: under(sharp, 180), faint: under(sharp, 235) };
     let staves = find_staves(&page.bin_line, w, h);
     if staves.is_empty() {
         return Analysis { width: w as u32, height: h as u32, staves, notes: vec![], rests: vec![] };
