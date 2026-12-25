@@ -13,7 +13,7 @@ import { sysTable, maxVoices, mergedBars, meterZones, type SysInfo } from "./sys
 import { BUILTIN_IDS, DEFAULT_INSTRUMENT, REMOTE_IDS, Instrument, cachedInstruments, isInstrument, isRemote, loadInstrument } from "./sampler";
 import Folkoteca, { FOLKOTECA_URL, isFolkPath, openWeb } from "./Folkoteca";
 import { DONATE_URL, DONATE_CONFIGURED, DONATE_QR } from "./donate";
-import { ACC_SYMBOL, buildLabels, effectiveStaffSetup, resolveNames, type Clef, type Notation } from "./names";
+import { ACC_SYMBOL, buildLabels, effectiveStaffSetup, resolveNames, tiltAt, type Clef, type Notation } from "./names";
 import { DPI, canvasToPngB64, loadPdf, renderPage, type PdfDoc } from "./pdf";
 import type { Acc, Label, NoteState, PageData, Rest, Staff } from "./types";
 import { COLOR_NAMES, STR, defaultLang, type Lang } from "./i18n";
@@ -745,7 +745,9 @@ export default function App() {
       // el primer y el último compás de una línea pueden ser incompletos (anacrusis, repeticiones)
       if (v.sum < zExp && (b === firstBar.get(si) || b === lastBar.get(si))) return;
       const s = st[si];
-      out.push({ staff: si, lane, x0: b > 0 ? bars[si][b - 1] : s.x0, x1: bars[si][b] ?? s.x1, top: s.top, bottom: s.bottom, sum: v.sum, expected: zExp, noteId: v.id });
+      const [x0, x1] = [b > 0 ? bars[si][b - 1] : s.x0, bars[si][b] ?? s.x1];
+      const dy = tiltAt(s, (x0 + x1) / 2);
+      out.push({ staff: si, lane, x0, x1, top: s.top + dy, bottom: s.bottom + dy, sum: v.sum, expected: zExp, noteId: v.id });
     });
     return out.sort((p, q) => p.staff - q.staff || p.x0 - q.x0);
   }, [data, resolved, meter]);
@@ -881,21 +883,23 @@ export default function App() {
     let best = -1;
     let bd = Infinity;
     data.analysis.staves.forEach((s, i) => {
-      if (p.x < s.x0 || p.x > s.x1 || p.y < s.top - 4 * s.sp || p.y > s.bottom + 4 * s.sp) return;
-      const d = Math.abs(p.y - (s.top + s.bottom) / 2);
+      const y = p.y - tiltAt(s, p.x);
+      if (p.x < s.x0 || p.x > s.x1 || y < s.top - 4 * s.sp || y > s.bottom + 4 * s.sp) return;
+      const d = Math.abs(y - (s.top + s.bottom) / 2);
       if (d < bd) { bd = d; best = i; }
     });
     if (best < 0) { notify(L.clickInStaff, "info"); return; }
     const s = data.analysis.staves[best];
+    const dy = tiltAt(s, p.x);
     if (mode === "rest") {
-      const r: Rest = { staff: best, x: p.x, y: (s.top + s.bottom) / 2, kind: "quarter", dots: 0, tuplet: 0 };
+      const r: Rest = { staff: best, x: p.x, y: (s.top + s.bottom) / 2 + dy, kind: "quarter", dots: 0, tuplet: 0 };
       updateRests((rs) => [...rs, r]);
       setSelected(null);
       setSelRest(data.analysis.rests.length);
       return;
     }
-    const step = Math.round((s.bottom - p.y) / (s.sp / 2));
-    const n: NoteState = { id: nextId.current++, staff: best, x: p.x, y: s.bottom - (step * s.sp) / 2, step, acc: "auto", hollow: false, stem: true, beams: 0, dots: 0, tied: false, tuplet: 0 };
+    const step = Math.round((s.bottom + dy - p.y) / (s.sp / 2));
+    const n: NoteState = { id: nextId.current++, staff: best, x: p.x, y: s.bottom + dy - (step * s.sp) / 2, step, acc: "auto", hollow: false, stem: true, beams: 0, dots: 0, tied: false, tuplet: 0 };
     updateNotes((ns) => [...ns, n]);
     setSelected(n.id);
   };

@@ -17,6 +17,8 @@ export interface Staff {
   voltas?: [number, number][];
   /** cambios de armadura dentro de la línea: [x donde acaban los signos, armadura nueva] */
   keys?: [number, number][];
+  /** escaneo torcido: lo que bajan las líneas por píxel hacia la derecha (top y bottom son los del centro) */
+  slope?: number;
   /** indicaciones de compás (cifras apiladas) [x0, x1], también a mitad de línea */
   meters?: [number, number][];
 }
