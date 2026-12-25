@@ -44,15 +44,36 @@ export interface Options {
   showKey: boolean;
 }
 
+/** Cambio de armadura dentro de un pentagrama: vale para las notas a la derecha de `x`. */
+export interface KeyChange {
+  x: number;
+  key: number;
+}
+
+export interface StaffSetup {
+  /** armadura al comienzo del pentagrama */
+  key: number;
+  clef: Clef;
+  changes: KeyChange[];
+}
+
 /** Clave y armadura efectivas de cada pentagrama según el ajuste elegido. */
-export function effectiveStaffSetup(staves: Staff[], key: number | "auto", clef: Clef | "auto"): Array<{ key: number; clef: Clef }> {
+export function effectiveStaffSetup(staves: Staff[], key: number | "auto", clef: Clef | "auto"): StaffSetup[] {
   let lastKey = 0;
   let lastClef: Clef = "treble";
   return staves.map((s) => {
     if (s.key != null) lastKey = s.key;
     if (s.clef != null) lastClef = s.clef;
-    return { key: key === "auto" ? lastKey : key, clef: clef === "auto" ? lastClef : clef };
+    const changes = key === "auto" ? (s.keys ?? []).map(([x, k]) => ({ x, key: k })) : [];
+    const own = { key: key === "auto" ? lastKey : key, clef: clef === "auto" ? lastClef : clef, changes };
+    if (changes.length) lastKey = changes[changes.length - 1].key; // sigue en la línea de abajo si no trae la suya
+    return own;
   });
+}
+
+/** Armadura en vigor en el punto `x` de un pentagrama. */
+export function keyAt(s: StaffSetup | undefined, x: number): number {
+  return (s?.changes ?? []).reduce((k, c) => (c.x < x ? c.key : k), s?.key ?? 0);
 }
 
 /**
@@ -62,7 +83,6 @@ export function effectiveStaffSetup(staves: Staff[], key: number | "auto", clef:
  */
 export function resolveNames(notes: NoteState[], staves: Staff[], o: Options): Resolved[] {
   const setup = effectiveStaffSetup(staves, o.key, o.clef);
-  const keyAccs = setup.map((s) => keyAccidentals(s.key));
   const sorted = [...notes].sort((a, b) => a.staff - b.staff || a.x - b.x || b.step - a.step);
   const carry = new Map<string, Acc>(); // "staff|compás|paso" -> alteración
   const out: Resolved[] = [];
@@ -72,7 +92,7 @@ export function resolveNames(notes: NoteState[], staves: Staff[], o: Options): R
     const st = staves[n.staff];
     const bar = st ? st.barlines.filter((b) => b < n.x).length : 0;
     const ck = `${n.staff}|${bar}|${n.step}`;
-    const keyAcc = keyAccs[n.staff] ?? keyAccidentals(0);
+    const keyAcc = keyAccidentals(keyAt(setup[n.staff], n.x));
     const letter = letterOf(n.step, setup[n.staff]?.clef ?? "treble");
     let eff: Acc = n.acc;
     if (eff === "auto") {

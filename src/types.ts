@@ -15,6 +15,8 @@ export interface Staff {
   repeats?: [number, "start" | "end"][];
   /** corchetes de casilla [x0, x1] */
   voltas?: [number, number][];
+  /** cambios de armadura dentro de la línea: [x donde acaban los signos, armadura nueva] */
+  keys?: [number, number][];
   /** indicaciones de compás (cifras apiladas) [x0, x1], también a mitad de línea */
   meters?: [number, number][];
 }

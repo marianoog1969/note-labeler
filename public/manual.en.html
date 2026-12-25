@@ -149,7 +149,7 @@ section.hide,nav li.dim{display:none}
 <p>Settings apply to the whole document and are <strong>remembered</strong> the next time you open the program.</p>
 <table>
 <tr><th>Setting</th><th>What it is for</th></tr>
-<tr><td><strong>Key signature</strong></td><td>Default is <em>Automatic</em>: the program reads the key signature of each staff. If it gets it wrong, pick one by hand (applies to the whole document). It decides which notes are shown as E♭, A♭, B♭, F♯…</td></tr>
+<tr><td><strong>Key signature</strong></td><td>Default is <em>Automatic</em>: the program reads the key signature of each staff and its changes in mid-line. If it gets it wrong, pick one by hand (applies to the whole document). It decides which notes are shown as E♭, A♭, B♭, F♯…</td></tr>
 <tr><td><strong>Clef</strong></td><td><em>Auto</em> (detects treble or bass in each staff), <em>Treble</em> or <em>Bass</em>. Changes the name given to each pitch.</td></tr>
 <tr><td><strong>Show ♭/♯ from the key signature</strong></td><td>When on, notes affected by the key signature carry the sign (E♭). When off, only the name is written (E) and you only see accidental signs.</td></tr>
 <tr><td><strong>Language</strong></td><td>The <em>EN / ES</em> button at the top switches the interface (and this manual) between English and Spanish.</td></tr>
@@ -270,7 +270,7 @@ section.hide,nav li.dim{display:none}
 <section id="limites">
 <h2>10. Limits</h2>
 <ul>
-<li>Clef (treble and bass) and key signature are detected at the start of each staff. C clefs and clef or key changes in the middle of a staff are not recognised; in that case set the option by hand.</li>
+<li>Clef (treble and bass) and key signature are detected at the start of each staff. Key changes in the middle of a staff, right after a barline, are read too. C clefs and clef changes in the middle of a staff are not recognised; in that case set the option by hand.</li>
 <li><strong>Hollow notes</strong> (half and whole notes) are detected, but less reliably than quarter notes, especially next to accidentals. Notes with many ledger lines are read much better than before, but check them. Always review the pages and add by hand whatever is missing with the <em>Add note</em> mode.</li>
 <li>It works best with <strong>clean PDFs</strong> exported from a notation editor (Finale, MuseScore, Sibelius…). Skewed or low-quality scans can give poor results.</li>
 <li><strong>Rotated</strong> pages are not supported.</li>

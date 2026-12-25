@@ -1,6 +1,6 @@
 // Exportación a MusicXML (score-partwise 3.1): una parte, un compás por cada compás de la partitura.
 import { METERS, durOf, kindOf, restDur, tupRatio, type MeterId } from "./rhythm";
-import type { Resolved } from "./names";
+import { keyAt, type Resolved, type StaffSetup } from "./names";
 import type { NoteState, Rest, Staff } from "./types";
 import { groupSystems } from "./systems";
 
@@ -9,7 +9,7 @@ export interface XmlPage {
   notes: NoteState[];
   rests: Rest[];
   resolved: Resolved[];
-  setup: Array<{ key: number; clef: "treble" | "bass" }>;
+  setup: StaffSetup[];
 }
 
 const TYPE: Record<string, string> = { whole: "whole", half: "half", quarter: "quarter", eighth: "eighth", sixteenth: "16th", thirtysecond: "32nd" };
@@ -93,16 +93,19 @@ export function buildMusicXml(pages: XmlPage[], title: string, bpm: number, mete
         for (let bi = 0; bi < nMeas; bi++) {
           mnum += 1;
           out += `<measure number="${mnum}">\n`;
-          const needKey = lastKey !== setup.key;
+          // (la armadura puede cambiar dentro de la línea; un compás sin nada escrito sigue con la que hubiera)
+          const firstX = (own[bi] ?? []).flat().reduce((x, it) => Math.min(x, it.x), Infinity);
+          const barKey = Number.isFinite(firstX) ? keyAt(setup, firstX) : bi === 0 || lastKey === null ? setup.key : lastKey;
+          const needKey = lastKey !== barKey;
           const needClef = lastClef !== setup.clef;
-          if (mnum === 1 || (bi === 0 && (needKey || needClef))) {
+          if (mnum === 1 || needKey || (bi === 0 && needClef)) {
             out += `<attributes>`;
             if (mnum === 1) out += `<divisions>${DIV}</divisions>`;
-            if (needKey) out += `<key><fifths>${setup.key}</fifths></key>`;
+            if (needKey) out += `<key><fifths>${barKey}</fifths></key>`;
             if (mnum === 1) out += `<time><beats>${m.num}</beats><beat-type>${m.den}</beat-type></time>`;
             if (needClef) out += setup.clef === "treble" ? `<clef><sign>G</sign><line>2</line></clef>` : `<clef><sign>F</sign><line>4</line></clef>`;
             out += `</attributes>\n`;
-            lastKey = setup.key;
+            lastKey = barKey;
             lastClef = setup.clef;
           }
           if (mnum === 1 && partIdx === 0) out += `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${bpm}</per-minute></metronome></direction-type><sound tempo="${bpm}"/></direction>\n`;
