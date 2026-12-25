@@ -294,6 +294,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             }
         }
         let Some((si, _)) = best else { continue };
+        let si = by_ledgers(&bin, &bin_line, w, h, &staves, si, cx, cy);
         if !own.contains(&si) {
             continue; // sus cabezas, de otro tamaño, falsearían la típica
         }
@@ -412,6 +413,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     }
     for hh in hollows {
         let Some(si) = staff_of(&staves, hh.cx, hh.cy) else { continue };
+        let si = by_ledgers(&bin, &bin_line, w, h, &staves, si, hh.cx, hh.cy);
         let s = &staves[si];
         let step = ((s.bottom - hh.cy) / (s.sp / 2.0)).round() as i32;
         let ny = s.bottom - step as f32 * s.sp / 2.0;
@@ -3267,6 +3269,19 @@ fn ink_groups(clean: &[u8], w: usize, (xa, xe): (usize, usize), (ya, yb): (usize
         }
     }
     groups
+}
+
+/// Entre dos pentagramas, una cabeza es del que le llega con sus líneas adicionales, aunque el otro (`near`) esté más cerca.
+fn by_ledgers(bin: &[u8], bin_line: &[u8], w: usize, h: usize, staves: &[Staff], near: usize, cx: f32, cy: f32) -> usize {
+    let reaches = |i: usize| {
+        let s = &staves[i];
+        has_ledger(bin, bin_line, w, h, s, ((s.bottom - cy) / (s.sp / 2.0)).round() as i32, cx)
+    };
+    let in_reach = |s: &Staff| cx >= s.x0 && cx <= s.x1 && cy >= s.top - REACH * s.sp && cy <= s.bottom + REACH * s.sp;
+    if reaches(near) {
+        return near;
+    }
+    (0..staves.len()).find(|&i| i != near && in_reach(&staves[i]) && reaches(i)).unwrap_or(near)
 }
 
 /// Una nota fuera del pentagrama necesita una línea adicional entre ella y el pentagrama
