@@ -10,6 +10,7 @@ Uso:
            musicxml_irl_dataset NO se usa (sale de TheSession), ni el corpus FGRC de la misma autora (su licencia sólo permite
            investigación científica).
   gralla   gralla y dulzaina, los .mxl de github.com/josepsanzcamp/gralla: sin licencia, sólo en local (ver bench_pdf.py).
+  DESDE=5 empieza por la 6.ª obra: otra muestra, para comprobar un cambio con partituras que no se miraron al hacerlo.
 Mide sobre las notas que no son adorno: perdidas, sobrantes (una cabeza de adorno no cuenta), duración mal y
 alteración impresa mal leída. Dos voces al unísono que comparten cabeza cuentan como una nota, con cualquiera de sus figuras.
 """
@@ -113,7 +114,7 @@ def medir(t):
 if __name__ == '__main__':
     R = sys.argv[1]; N = int(sys.argv[2]); W = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else S + '/bench_pos'); os.makedirs(W, exist_ok=True)
     ps = sorted(f for e in ('krn', 'mxl', 'musicxml', 'xml') for f in glob.glob(R + '/**/*.' + e, recursive=True))
-    ps = ps[::max(1, len(ps) // N)][:N]; nom = os.path.basename(R.rstrip('/'))
+    ps = ps[int(os.environ.get('DESDE', 0))::max(1, len(ps) // N)][:N]; nom = os.path.basename(R.rstrip('/'))
     T = collections.Counter(); E = []
     with multiprocessing.Pool(int(os.environ.get('J', os.cpu_count() or 1))) as pool:
         for p, c, err in pool.imap(medir, [(p, '%s/%s_%s' % (W, nom, os.path.splitext(os.path.basename(p))[0])) for p in ps]):

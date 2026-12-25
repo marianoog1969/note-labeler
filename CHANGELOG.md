@@ -3,6 +3,13 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Detector: tresillos de piano que se quedaban en corcheas o semicorcheas normales: páginas enteras sin ningún «3» (se sobrentienden porque la otra mano o la voz marca lo que dura el compás), seisillos que empiezan por un silencio, un silencio o una nota suelta seguidos de dos barradas, y arpegios que saltan de una mano a la otra bajo la misma barra.
+- Detector: dos voces que nunca coinciden en la vertical (una blanca abajo; arriba, silencio y corcheas) se separan si así cada una llena el compás.
+- Detector: la plica larga de una nota con líneas adicionales, que cruza el pentagrama entero, ya no se lee como barra de compás.
+- Duraciones mal en 150 lieder: 1.369 → 795 de 41.600 notas; en otros 150 que no se usaron para corregir, 1.046 → 830 de 43.168. Mozart 192 → 177. Compases que cuadran en Mutopia: 83,5 % → 84,2 %. En los bancos de gaita no cambia nada.
+- `bench_pos.py`: `DESDE=n` elige otra muestra de obras.
+
 ## 2.9.0
 - Música gallega: buscador con las 1.502 partituras de la Folkoteca Galega (folkotecagalega.gal, CC BY-NC 4.0), por título, autor, lugar, gaitero o tipo de pieza, sin tener que escribir las tildes. Enseña los primeros compases y abre la partitura con sus notas detectadas. Botón en la pantalla de inicio y en el panel izquierdo, o tecla G.
 - 50 de esas partituras van incluidas y se abren sin internet; las demás se descargan la primera vez y quedan en `Documentos/Note Labeler/Folkoteca Galega`.
