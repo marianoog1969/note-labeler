@@ -2093,7 +2093,8 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
     let far = |it: std::ops::Range<usize>| it.filter(|&x| x < w).map(reach).fold((0, 0), |m, r| (m.0.max(r.0), m.1.max(r.1)));
     let (l, r) = (far(c.x0.saturating_sub(2)..c.x0 + third), far(c.x1 + 1 - third..c.x1 + 3));
     let (long, short) = ((2.2 * sp) as usize, (0.8 * sp) as usize);
-    let unison = l.1 >= long && l.0 <= short && r.0 >= long && r.1 <= short;
+    // (dos blancas a distancia de tercera se tocan, y un palo de cada una sigue por el borde de la otra)
+    let unison = l.1 >= long && r.0 >= long && (l.0 <= short || r.1 <= short);
     // Las paredes de una redonda son mucho más gruesas que los palos de un sostenido, y dos a distancia de tercera se
     // tocan: juntas parecen dos trazos largos. Se mira a la altura del centro (el 8 de un compás es más estrecho).
     let mid = (c.x0 + c.x1) / 2;
