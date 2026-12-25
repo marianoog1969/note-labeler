@@ -1789,7 +1789,34 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
     }
     let clefs: Vec<&Comp> = marks.iter().filter(|c| staff_of(staves, (c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0).is_some_and(|i| clef_like(&clean, w, &marks, c, &staves[i]))).collect();
     out.retain(|o| !clefs.iter().any(|c| o.cx > c.x0 as f32 && o.cx < c.x1 as f32 && o.cy > c.y0 as f32 && o.cy < c.y1 as f32));
+    out.retain(|o| !ragged(&clean, w, h, o, sp));
     out
+}
+
+/// ¿Es un hueco entre dos signos (un corchete y un silencio, una plica y un sostenido)? Desde el centro de una cabeza el
+/// borde queda a parecida distancia en todas direcciones y tiene un grueso parecido; en estos huecos no.
+fn ragged(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
+    let (bw, bh) = ((o.x1 - o.x0) as f32 / sp, (o.y1 - o.y0) as f32 / sp);
+    let reach = (1.3 * sp) as usize;
+    // en 16 direcciones: distancia al borde y grueso (None: no hay borde, o el trazo sigue)
+    let rays: Vec<(Option<f32>, Option<f32>)> = (0..16)
+        .map(|k| {
+            let (sin, cos) = (k as f32 * std::f32::consts::PI / 8.0).sin_cos();
+            let ink = |d: usize| {
+                let (x, y) = ((o.cx + cos * d as f32).round() as usize, (o.cy - sin * d as f32).round() as usize);
+                x < w && y < h && clean[y * w + x] == 1
+            };
+            let near = (1..reach).find(|&d| ink(d));
+            let far = near.and_then(|n| (n..2 * reach).find(|&d| !ink(d)));
+            (near.map(|d| d as f32 / sp), near.zip(far).map(|(n, f)| (f - n) as f32 / sp))
+        })
+        .collect();
+    let edge: Vec<f32> = rays.iter().map(|r| r.0.unwrap_or(2.0)).collect();
+    let mean = edge.iter().sum::<f32>() / 16.0;
+    let spread = (edge.iter().map(|e| (e - mean).powi(2)).sum::<f32>() / 16.0).sqrt();
+    let narrowest = (0..8).map(|k| edge[k] + edge[k + 8]).fold(f32::MAX, f32::min);
+    let thick = rays.iter().any(|r| r.1.is_none_or(|t| t > 0.89));
+    bh < 0.9 && spread > 0.21 || bw < 1.37 && narrowest > 0.72 || bw < 0.9 && thick
 }
 
 /// ¿Es el hueco de una letra («ritardando»)? Fuera del pentagrama, con otra letra pegada a cada lado.
