@@ -8,6 +8,8 @@ const GRAINY: f32 = 0.2;
 const MAX_SLOPE: f32 = 0.07;
 /// Cuánto se afilan los trazos.
 const FORCE: f32 = 3.5;
+/// Cuánto se oscurecen los grises, para que no se corten los trazos finos que el escáner deja pálidos.
+const INK: f32 = 20.0;
 
 /// Página lista para el detector, con su inclinación (píxeles que baja cada línea por píxel hacia la derecha).
 pub struct Scan {
@@ -46,7 +48,15 @@ fn sharpen(gray: &[u8], w: usize, h: usize) -> Vec<u8> {
     };
     let src: Vec<f32> = gray.iter().map(|&v| v as f32).collect();
     let soft = blur(&blur(&src, 1, w, &|i| i % w), w, h, &|i| i / w);
-    src.iter().zip(&soft).map(|(&v, &s)| (v + FORCE * (v - s)).clamp(0.0, 255.0) as u8).collect()
+    src.iter()
+        .zip(&soft)
+        .map(|(&v, &s)| {
+            let sharp = (v + FORCE * (v - s)).clamp(0.0, 255.0);
+            // por encima de un cuarto de gris entra entero; el papel blanco no cambia
+            let gray = ((255.0 - sharp) / 64.0).min(1.0);
+            (sharp - INK * gray).max(0.0) as u8
+        })
+        .collect()
 }
 
 /// Punto de la página original que corresponde a (x, y) en la enderezada.
