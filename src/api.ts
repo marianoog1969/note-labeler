@@ -46,3 +46,9 @@ export interface PageLabels {
 
 export const exportPdf = (src: string, dst: string, pages: PageLabels[], color: [number, number, number]) =>
   invoke<void>("export_pdf", { req: { src, dst, color, pages } });
+
+/** Ruta en el equipo de una partitura de la Folkoteca Galega; la descarga si hace falta. */
+export const openFolkScore = (id: string, kind: string, file: string) => invoke<string>("folkoteca_open", { id, kind, file });
+
+/** Partituras de la Folkoteca que ya están en el equipo, como «tipo/fichero». */
+export const savedFolkScores = () => invoke<string[]>("folkoteca_saved");
