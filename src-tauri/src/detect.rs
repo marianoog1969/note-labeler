@@ -4260,7 +4260,7 @@ impl RestShape {
             hook: ball >= 2 && wide == 0 && right(n / 2) - right(n - 1) >= 0.2 * sp,
             wide_foot: wide >= 2,
             tail: runs[n / 2..].iter().all(|r| r.len() <= 1 && r.iter().all(|q| (q.1 - q.0 + 1) as f32 <= 0.42 * sp)),
-            bends: turns >= 3 && split * 10 <= n,
+            bends: turns >= 3 && split * 10 <= 3 * n,
         }
     }
 }
