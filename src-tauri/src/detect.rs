@@ -414,7 +414,9 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         .collect();
     // Signos enteros: cada uno es de la nota de su misma altura, aunque en un acorde vayan escalonados en varias columnas
     let loose = without_heads(&clean0, w, h, &staves, &notes, &head_boxes);
-    let signs = find_signs(&components(&loose, w, h), &loose, w, sp);
+    let loose_comps = components(&loose, w, h);
+    let mut signs = find_signs(&loose_comps, &loose, w, sp);
+    widen_to_brackets(&mut signs, &loose_comps, &loose, w, sp);
     // los signos de un cambio de armadura no son de la nota que sigue
     let in_key = |x: f32, s: &Staff| s.keys.iter().any(|&(end, _)| x <= end + 2.0 && !s.barlines.iter().any(|&b| b > x && b < end));
     let owners = sign_owners(&signs, &staves, &header_ends, &notes, &edges, &note_boxes);
@@ -1776,6 +1778,12 @@ fn find_signs(comps: &[Comp], clean: &[u8], w: usize, sp: f32) -> Vec<Sign> {
 
 /// Signos de una mancha. Dos signos de un acorde que se rozan forman una sola: se busca el corte que deja un signo a cada lado.
 fn split_signs(clean: &[u8], w: usize, b: (usize, usize, usize, usize), sp: f32, depth: usize, out: &mut Vec<Sign>) -> bool {
+    if depth == 0 {
+        if let Some(g) = bracketed_sign(clean, w, b, sp) {
+            out.push(g);
+            return true;
+        }
+    }
     if let Some(g) = read_sign(clean, w, b, sp) {
         out.push(g);
         return true;
@@ -1798,6 +1806,55 @@ fn split_signs(clean: &[u8], w: usize, b: (usize, usize, usize, usize), sp: f32,
         }
     }
     false
+}
+
+/// ¿Es un paréntesis? Un arco alto y estrecho: las puntas quedan a un lado y el centro al otro.
+fn bracket_arc(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32, open: bool) -> bool {
+    let (cw, ch) = ((x1 - x0 + 1) as f32 / sp, (y1 - y0 + 1) as f32 / sp);
+    if !(0.25..=1.0).contains(&cw) || !(1.5..=3.4).contains(&ch) {
+        return false;
+    }
+    let mid_x = |y: usize| -> Option<f32> {
+        let xs: Vec<usize> = (x0..=x1).filter(|&x| clean[y * w + x] == 1).collect();
+        (!xs.is_empty() && xs.len() as f32 <= 0.45 * sp).then(|| (xs[0] + xs[xs.len() - 1]) as f32 / 2.0)
+    };
+    let at = |from: f32, to: f32| -> Option<f32> {
+        let h = (y1 - y0) as f32;
+        let v: Vec<f32> = ((y0 as f32 + from * h) as usize..=(y0 as f32 + to * h) as usize).filter_map(mid_x).collect();
+        (!v.is_empty()).then(|| v.iter().sum::<f32>() / v.len() as f32)
+    };
+    let (Some(top), Some(mid), Some(foot)) = (at(0.0, 0.12), at(0.35, 0.65), at(0.88, 1.0)) else { return false };
+    let side = if open { 1.0 } else { -1.0 };
+    side * (top - mid) >= 0.15 * sp && side * (foot - mid) >= 0.15 * sp
+}
+
+/// Signo y sus dos paréntesis fundidos en una mancha por una línea del pentagrama: la caja del signo, sin ellos.
+fn bracketed_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32) -> Option<Sign> {
+    let cw = (x1 - x0 + 1) as f32 / sp;
+    if !(1.6..=2.7).contains(&cw) {
+        return None;
+    }
+    let widths = || (0.3 * sp) as usize..=(0.6 * sp) as usize;
+    let edge = |a: usize, b: usize, open: bool| trim(clean, w, (a, y0, b, y1)).is_some_and(|b| bracket_arc(clean, w, b, sp, open));
+    let a = widths().find(|&k| edge(x0, x0 + k, true))?;
+    let b = widths().find(|&k| edge(x1 - k, x1, false))?;
+    let mut g = (0..=(0.35 * sp) as usize).find_map(|k| read_sign(clean, w, trim(clean, w, (x0 + a + k, y0, x1 - b - k, y1))?, sp))?;
+    (g.x0, g.x1) = (x0, x1);
+    Some(g)
+}
+
+/// Un signo entre paréntesis ocupa también los paréntesis: así toca a su nota, y el de cerrar no se lee como un bemol.
+fn widen_to_brackets(signs: &mut [Sign], comps: &[Comp], clean: &[u8], w: usize, sp: f32) {
+    let arc = |c: &Comp, open: bool| bracket_arc(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, open);
+    for g in signs {
+        let near = |c: &&Comp| ((c.y0 + c.y1) as f32 / 2.0 - g.center).abs() <= 0.6 * sp;
+        let close = |a: usize, b: usize| (-0.3 * sp..=0.5 * sp).contains(&(b as f32 - a as f32));
+        let open = comps.iter().filter(near).find(|c| close(c.x1, g.x0) && arc(c, true)).map(|c| c.x0);
+        let shut = comps.iter().filter(near).find(|c| close(g.x1, c.x0) && arc(c, false)).map(|c| c.x1);
+        if let (Some(a), Some(b)) = (open, shut) {
+            (g.x0, g.x1) = (a, b);
+        }
+    }
 }
 
 /// Caja de la tinta que hay dentro de otra caja.
