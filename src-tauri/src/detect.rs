@@ -678,7 +678,9 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         // En la segunda de un acorde la nota de arriba va a la derecha. Si está a la izquierda son dos voces: la suya sube y la otra
         // baja, aunque las dos plicas caigan en la misma columna y parezcan una sola.
         if !hollow {
-            let column = |k: usize| stem_run(&bin_line, w, h, rhy_src[k].0, rhy_src[k].1, note_boxes[k].1, sp_i).map(|s| s.0);
+            // (en un grupo apretado la cabeza de la izquierda roza la plica de la siguiente, pero ésa sólo va hacia un lado)
+            let both = |s: &(usize, usize, usize)| s.1 as f32 <= cy - 1.8 * sp_i && s.2 as f32 >= cy + 1.8 * sp_i;
+            let column = |k: usize| stem_run(&bin_line, w, h, rhy_src[k].0, rhy_src[k].1, note_boxes[k].1, sp_i).filter(both).map(|s| s.0);
             let beside = |sign: f32| (0..notes.len()).any(|j| {
                 let (dx, dy) = ((notes[j].x - notes[i].x) * sign / sp_i, (note_boxes[j].1 - cy) * sign / sp_i);
                 notes[j].staff == notes[i].staff && !notes[j].hollow && (0.7..1.3).contains(&dx) && (0.3..0.75).contains(&dy) && column(j).zip(column(i)).is_some_and(|(a, b)| a.abs_diff(b) <= 2)
