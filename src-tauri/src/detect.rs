@@ -2328,7 +2328,18 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
     // (entre dos barras rectas el centro cae en la propia barra)
     let open = (yc.saturating_sub(m)..=(yc + m).min(h - 1)).any(|y| bin[y * w + mid] == 0);
     let whole = open && rows.iter().all(|r| r.0 as f32 >= 0.26 * sp && r.1 as f32 >= 1.52 * sp);
-    left && right && !unison && !whole
+    // (la plica propia de una blanca sale de su borde hacia un solo lado, y al otro lado la de la otra voz sigue hacia el
+    // contrario; los palos de un sostenido siguen los dos por arriba y por abajo, y los de un grupo, los dos hacia el mismo)
+    let past = (0.8 * sp) as usize;
+    // (una plica es fina: el borde de un rótulo negro, no)
+    let thin = |xs: std::ops::Range<usize>, y: usize| {
+        let ink = |x: usize| x < w && y < h && bin[y * w + x] == 1;
+        xs.filter(|&x| ink(x)).any(|x| ((0..w).take_while(|&k| ink(x + k)).count() + (1..=x).take_while(|&k| ink(x - k)).count()) as f32 <= 0.35 * sp)
+    };
+    let tip = (1.7 * sp) as usize;
+    let own = r.0 >= long && r.1 as f32 <= 0.6 * sp && l.1 >= past && thin(c.x1 + 1 - third..c.x1 + 3, yc.saturating_sub(tip))
+        || l.1 >= long && l.0 as f32 <= 0.6 * sp && r.0 >= past && thin(c.x0.saturating_sub(2)..c.x0 + third, yc + tip);
+    left && right && !unison && !whole && !own
 }
 
 /// Signos «=» de la página: dos rayas cortas, finas, igual de anchas y una encima de otra. Devuelve (x0, x1, y central).
@@ -2601,12 +2612,12 @@ fn between_beams(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool
     let thick = |x: usize| runs_in(clean, w, x, ya.saturating_sub(sp as usize), (yb + sp as usize).min(h - 1)).iter().any(|&(a, b)| a <= ya && b >= yb && (0.7 * sp..=1.3 * sp).contains(&((b - a + 1) as f32)));
     let head = |at: &dyn Fn(usize) -> usize| ((0.6 * sp) as usize..=(0.9 * sp) as usize).all(|d| solid(at(d))) && thick(at((0.75 * sp) as usize));
     // (la línea del pentagrama que no se pudo borrar entre una blanca y su sostenido también es una franja larga)
-    above && below && !head(&|d| x1 + d) && !head(&|d| x0.saturating_sub(d)) && !tied_half(clean, w, h, hd, sp)
+    above && below && !head(&|d| x1 + d) && !head(&|d| x0.saturating_sub(d)) && !tied_half(clean, w, h, hd, sp, 1.8)
 }
 
 /// Blanca a la que llega una ligadura: por el lado de la ligadura parece que sigue una barra, pero por el otro el contorno acaba
 /// enseguida en blanco, y la plica sale de la cabeza hacia un solo lado (abajo por la izquierda o arriba por la derecha).
-fn tied_half(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool {
+fn tied_half(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32, back: f32) -> bool {
     let e = 3usize;
     let (x0, x1, y0, y1) = (hd.x0 + e, hd.x1.saturating_sub(e), hd.y0 + e, hd.y1.saturating_sub(e));
     let dark = |x: usize, y: usize| x < w && y < h && clean[y * w + x] == 1;
@@ -2623,7 +2634,7 @@ fn tied_half(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool {
         }
         (last - cy).abs() as f32
     };
-    let stem = |xs: std::ops::RangeInclusive<usize>, dir: i64| xs.into_iter().any(|x| run(x, dir) >= 2.2 * sp && run(x, -dir) <= 0.75 * sp);
+    let stem = |xs: std::ops::RangeInclusive<usize>, dir: i64| xs.into_iter().any(|x| run(x, dir) >= 2.2 * sp && run(x, -dir) <= back * sp);
     blank(x1 + near..=x1 + far) && stem(x0.saturating_sub(near)..=x0, 1) || x0 > far && blank(x0 - far..=x0 - near) && stem(x1..=x1 + near, -1)
 }
 
@@ -2631,7 +2642,7 @@ fn tied_half(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool {
 /// más allá del hueco: el hueco entre dos barras inclinadas de semicorcheas, o entre una barra y una línea o una plica
 /// (frecuente bajo los grupos de gaita). El contorno de una blanca acaba a menos de medio espacio del hueco.
 fn beam_wedge(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool {
-    if !hd.wedge || tied_half(clean, w, h, hd, sp) {
+    if !hd.wedge || tied_half(clean, w, h, hd, sp, 0.75) {
         return false;
     }
     let dark = |x: usize, y: usize| x < w && y < h && clean[y * w + x] == 1;
