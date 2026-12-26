@@ -2515,7 +2515,8 @@ fn between_beams(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool
     // (una barra inclinada también tapa el lado del hueco, pero es más delgada que una cabeza)
     let thick = |x: usize| runs_in(clean, w, x, ya.saturating_sub(sp as usize), (yb + sp as usize).min(h - 1)).iter().any(|&(a, b)| a <= ya && b >= yb && (0.7 * sp..=1.3 * sp).contains(&((b - a + 1) as f32)));
     let head = |at: &dyn Fn(usize) -> usize| ((0.6 * sp) as usize..=(0.9 * sp) as usize).all(|d| solid(at(d))) && thick(at((0.75 * sp) as usize));
-    above && below && !head(&|d| x1 + d) && !head(&|d| x0.saturating_sub(d))
+    // (la línea del pentagrama que no se pudo borrar entre una blanca y su sostenido también es una franja larga)
+    above && below && !head(&|d| x1 + d) && !head(&|d| x0.saturating_sub(d)) && !tied_half(clean, w, h, hd, sp)
 }
 
 /// Blanca a la que llega una ligadura: por el lado de la ligadura parece que sigue una barra, pero por el otro el contorno acaba
@@ -2762,10 +2763,13 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
         Pass::FaintLines => (0.60, 1.15, 1.0),
         _ => (0.60, 1.35, 0.9),
     };
-    let mut seen = vec![false; w * h];
+    // el blanco ya recorrido: con el número del pentagrama, o DONE si el hueco cabía entero en su banda (uno cortado por el
+    // borde de la banda puede ser la cabeza de una nota del pentagrama siguiente)
+    const DONE: u16 = u16::MAX;
+    let mut seen = vec![0u16; w * h];
     let mut out = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
-    for s in staves {
+    for (mark, s) in (1u16..).zip(staves) {
         let ya = (s.top - REACH * s.sp).max(0.0) as usize;
         let yb = ((s.bottom + REACH * s.sp) as usize).min(h - 1);
         let xa = s.x0 as usize;
@@ -2773,11 +2777,11 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
         for y0 in ya..=yb {
             for x0 in xa..=xb {
                 let i0 = y0 * w + x0;
-                if clean[i0] == 1 || seen[i0] {
+                if clean[i0] == 1 || seen[i0] == mark || seen[i0] == DONE {
                     continue;
                 }
                 // componente blanca (agujero candidato) dentro de la banda del pentagrama
-                seen[i0] = true;
+                seen[i0] = mark;
                 stack.push(i0);
                 let (mut bx0, mut by0, mut bx1, mut by1) = (usize::MAX, usize::MAX, 0usize, 0usize);
                 let (mut area, mut sx, mut sy) = (0usize, 0f32, 0f32);
@@ -2805,8 +2809,8 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                             continue;
                         }
                         let ni = ny as usize * w + nx as usize;
-                        if clean[ni] == 0 && !seen[ni] {
-                            seen[ni] = true;
+                        if clean[ni] == 0 && seen[ni] != mark && seen[ni] != DONE {
+                            seen[ni] = mark;
                             stack.push(ni);
                         }
                     }
@@ -2814,6 +2818,7 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 if touches_edge {
                     continue;
                 }
+                pix.iter().for_each(|&i| seen[i] = DONE);
                 let bw = (bx1 - bx0 + 1) as f32;
                 let bh = (by1 - by0 + 1) as f32;
                 if bw < 0.3 * sp || bw > 1.3 * sp || bh < 0.2 * sp || bh > tallest * sp {
