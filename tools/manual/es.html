@@ -2,7 +2,7 @@
 <div class="layout">
 <nav aria-label="Índice">
   <div class="logo">♪ Note Labeler</div>
-  <div class="ver">Manual de usuario · v<span class="appver">3.3.0</span></div>
+  <div class="ver">Manual de usuario · v<span class="appver">3.4.0</span></div>
   <div class="search"><input id="q" type="search" placeholder="%PLACEHOLDER%" aria-label="Buscar en el manual" autocomplete="off"><button id="qx" title="Borrar (Esc)" aria-label="Borrar búsqueda">×</button></div>
   <div class="sinfo" id="qi"></div>
   <div class="snav" id="qn"><button id="qp">%PREV%</button><button id="qnx">%NEXT%</button></div>
@@ -26,6 +26,7 @@
     <li><a href="#version">Aviso de nueva versión</a></li>
     <li><a href="#manual-app">Este manual en la aplicación</a></li>
     <li><a href="#musica-gallega">Música gallega</a></li>
+    <li><a href="#atril">Atril</a></li>
   </ol>
 </nav>
 <main>
@@ -36,7 +37,7 @@
 
 <section id="que-es">
 <h2>1. Qué es</h2>
-<p>Es una aplicación de escritorio. Abres una partitura en PDF, el programa <strong>detecta las notas</strong> y escribe su nombre debajo de cada una. Tú revisas lo que haga falta y <strong>exportas una copia nueva</strong> del PDF. El archivo original no se modifica.</p>
+<p>Es una aplicación de escritorio. Abres una partitura en PDF o en foto (JPG o PNG), el programa <strong>detecta las notas</strong> y escribe su nombre debajo de cada una. Tú revisas lo que haga falta y <strong>exportas una copia nueva</strong> del PDF. El archivo original no se modifica.</p>
 <p>Sirve para materiales de aula, clases particulares o cualquier persona que esté aprendiendo a leer música y quiera ver el nombre de las notas sobre la partitura.</p>
 <figure><img src="{{img:man_main.jpg}}" alt="Pantalla principal de la aplicación con una partitura y los nombres de las notas"><figcaption>Pantalla principal: partitura en el centro, ajustes a la izquierda y panel de nota a la derecha.</figcaption></figure>
 </section>
@@ -46,7 +47,7 @@
 <p>Al abrir el programa aparece durante unos <strong>3 segundos</strong> una pantalla de inicio con el icono, el nombre, el lema «Tus partituras, nota a nota» y la versión instalada. Después se abre la ventana principal.</p>
 <p>Con tres pasos tienes la partitura rotulada:</p>
 <ol class="steps">
-<li><strong>Abre el PDF.</strong> Pulsa <em>Abrir</em>, arrastra el archivo a la ventana o elige uno de la lista de <em>Recientes</em>. La página se analiza sola (unos segundos).</li>
+<li><strong>Abre la partitura.</strong> Pulsa <em>Abrir</em>, arrastra el archivo a la ventana o elige uno de la lista de <em>Recientes</em>. La página se analiza sola (unos segundos). Puede ser un PDF o una <strong>foto JPG o PNG</strong>; la foto se endereza según cómo se hizo con el móvil y, al exportar, sale en PDF.</li>
 <li><strong>Revisa la armadura</strong> en el panel izquierdo. Por defecto se lee sola en cada pentagrama (<em>Automática</em>); si se equivoca, elígela a mano: si la partitura tiene 3 bemoles, «3 ♭ · Mi♭ M / Do m».</li>
 <li><strong>Pulsa «Exportar PDF»</strong> y elige dónde guardar la copia. Por defecto se llama igual que el original con <code>_notas</code> al final.</li>
 </ol>
@@ -72,6 +73,8 @@
 <tr><td>↶ ↷</td><td>Deshacer y rehacer.</td></tr>
 <tr><td>Lupas</td><td>Alejar y acercar. También con <kbd>Ctrl</kbd> + rueda del ratón.</td></tr>
 <tr><td>Marco</td><td>Ajustar la página al ancho de la ventana.</td></tr>
+<tr><td>Flecha circular</td><td><em>Girar la página</em> 90° a la derecha (ver el apartado 6).</td></tr>
+<tr><td>Pantalla</td><td><em>Atril</em> (tecla <kbd>F</kbd>): la partitura a pantalla completa (ver el apartado 20).</td></tr>
 </table>
 </section>
 
@@ -143,6 +146,8 @@
 <li>Al exportar, las páginas que no hayas abierto se analizan en ese momento, <strong>sin revisión</strong>. Si quieres revisarlas, visítalas antes.</li>
 <li>La armadura, la clave y la notación son <strong>comunes a todo el documento</strong>.</li>
 </ul>
+<h3>Girar una página</h3>
+<p>Si una página sale tumbada o boca abajo, pulsa el botón de la flecha circular hasta que quede derecha. Cada pulsación la gira 90° y vuelve a buscar las notas; el PDF exportado sale también girado. Si ya habías corregido notas en ella, el programa pregunta antes; cuatro giros la dejan como estaba, con sus correcciones.</p>
 </section>
 
 <section id="exportar">
@@ -177,6 +182,7 @@
 <tr><td><kbd>Mayús</kbd>/<kbd>Ctrl</kbd> + clic</td><td>Añadir o quitar una nota de la selección</td></tr>
 <tr><td>Arrastrar en vacío</td><td>Seleccionar con un rectángulo</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>Deseleccionar y volver al modo seleccionar</td></tr>
+<tr><td><kbd>F</kbd></td><td>Atril (pantalla completa)</td></tr>
 <tr><td><kbd>G</kbd></td><td>Buscar música gallega</td></tr>
 <tr><td><kbd>?</kbd></td><td>Mostrar / ocultar la ayuda</td></tr>
 </table>
@@ -200,8 +206,8 @@
 <ul>
 <li>La clave (Sol y Fa en 4.ª) y la armadura se detectan al principio de cada pentagrama. Los cambios de armadura a mitad de un pentagrama, detrás de una barra de compás, también se leen. Las claves de Do y los cambios de clave a mitad de un pentagrama no se reconocen; en ese caso elige el ajuste a mano.</li>
 <li>Las <strong>notas huecas</strong> (blancas y redondas) se detectan, pero con menos fiabilidad que las negras, sobre todo junto a alteraciones. Las que tienen muchas líneas adicionales se leen mucho mejor que antes, pero conviene revisarlas. Revisa siempre las páginas y añade a mano lo que falte con el modo <em>Añadir nota</em>.</li>
-<li>Funciona mejor con <strong>PDF «limpios»</strong> exportados desde un editor de partituras (Finale, MuseScore, Sibelius…). Los escaneos algo torcidos, grises o con la letra pequeña también se leen: la página se endereza y se aclara antes de buscar las notas. Las fotos de móvil guardadas como PDF también: se aplana la hoja curvada y se corrige la perspectiva. Conviene hacerlas de frente, con buena luz y con el pentagrama entero dentro; las muy borrosas pueden dar resultados pobres.</li>
-<li>Las páginas <strong>rotadas</strong> no están soportadas.</li>
+<li>Funciona mejor con <strong>PDF «limpios»</strong> exportados desde un editor de partituras (Finale, MuseScore, Sibelius…). Los escaneos algo torcidos, grises o con la letra pequeña también se leen: la página se endereza y se aclara antes de buscar las notas. Las fotos de móvil, en JPG, PNG o PDF, también: se aplana la hoja curvada y se corrige la perspectiva. Conviene hacerlas de frente, con buena luz y con el pentagrama entero dentro; las muy borrosas pueden dar resultados pobres.</li>
+<li>Cada foto se abre como <strong>una partitura de una página</strong>. Las fotos HEIC del iPhone no se abren: guárdalas antes como JPG.</li>
 <li>Los becuadros y sostenidos están comprobados con partituras reales. Los <strong>bemoles accidentales</strong> aún no se han probado tanto: revisa estos con especial atención.</li>
 <li>Los grupos de 5, 6, 7 y 9 notas (quintillos, seisillos, septillos, nonillos) y los dobles puntillos se reconocen, pero se han probado con pocas partituras reales: revísalos. Las ligaduras de expresión (curvas entre notas distintas) no se interpretan porque no cambian el sonido.</li>
 <li>No escribe música: solo rotula la partitura que ya existe.</li>
@@ -220,10 +226,10 @@
 <p>Comprueba la <em>clave</em> (Sol / Fa en 4.ª).</p>
 <h3>Los nombres se tocan entre sí</h3>
 <p>Reduce el <em>tamaño</em> del texto o usa la notación <em>C D E</em>.</p>
-<h3>Sale «La página N está rotada»</h3>
-<p>Gira la página con otra herramienta de PDF antes de abrirla aquí.</p>
+<h3>La página sale tumbada o no encuentra ninguna nota</h3>
+<p>Gírala con el botón de la flecha circular de la barra flotante.</p>
 <h3>El archivo no se puede abrir</h3>
-<p>Comprueba que es un PDF válido y que no está protegido con contraseña. Si estaba en <em>Recientes</em> y lo moviste de sitio, la entrada se elimina sola al fallar.</p>
+<p>Comprueba que es un PDF, JPG o PNG válido y que no está protegido con contraseña. Si estaba en <em>Recientes</em> y lo moviste de sitio, la entrada se elimina sola al fallar.</p>
 <h3>Tengo otra duda sobre un detalle</h3>
 <p>Pulsa <kbd>?</kbd> en el programa para recordar los atajos.</p>
 </section>
@@ -294,12 +300,15 @@
 
 <section id="proyectos">
 <h2>16. Proyectos, audio y lote</h2>
+<h3>Autoguardado</h3>
+<p>Tus correcciones y los giros de página <strong>se guardan solos</strong> en este equipo. Al volver a abrir la misma partitura aparecen como las dejaste, aunque el archivo haya cambiado de nombre o de carpeta. Para empezar de cero, pulsa <strong>Descartar correcciones</strong> en el resumen del documento, abajo en el panel izquierdo. Se recuerdan las 300 últimas partituras corregidas.</p>
+<p>El proyecto sigue siendo útil para llevar el trabajo a otro equipo o tener una copia aparte.</p>
 <h3>Guardar y abrir un proyecto</h3>
 <p><strong>Guardar proyecto</strong> (sección Partitura del panel izquierdo) crea un archivo <code>.nlproj</code> con la partitura analizada, <strong>todas tus correcciones</strong> y los ajustes. <strong>Abrir proyecto</strong> (o arrastrar el archivo <code>.nlproj</code> a la ventana) lo recupera tal cual lo dejaste, sin volver a analizar. El PDF original debe seguir existiendo; si lo moviste, la aplicación te pide que lo elijas.</p>
 <h3>Exportar audio (WAV y MP3)</h3>
 <p>Los botones <strong>WAV</strong> y <strong>MP3</strong> de la cabecera generan un archivo de audio de toda la partitura con el instrumento, tempo, volúmenes, repeticiones, metrónomo y cuenta atrás que tengas elegidos. El MP3 es de 128 kbps.</p>
-<h3>Exportar varios PDF a la vez</h3>
-<p><strong>Exportar varios PDF…</strong> te deja elegir varias partituras. Cada una se analiza y se exporta junto al original con el sufijo <code>_notas</code>, usando los ajustes actuales (notación, color, tamaño, color por voz). <strong>No hay revisión</strong>: es para materiales ya conocidos o para ahorrar tiempo; revisa luego los PDF que importen. Si alguno falla, el aviso final lo indica.</p>
+<h3>Exportar varias partituras a la vez</h3>
+<p><strong>Exportar varias a PDF…</strong> te deja elegir varias partituras (PDF o fotos). Cada una se analiza y se exporta junto al original con el sufijo <code>_notas</code>, usando los ajustes actuales (notación, color, tamaño, color por voz). <strong>No hay revisión</strong>: es para materiales ya conocidos o para ahorrar tiempo; revisa luego los PDF que importen. Si alguno falla, el aviso final lo indica.</p>
 </section>
 
 <section id="version">
@@ -325,6 +334,18 @@
 <div class="warn box"><b>Licencia</b>Las partituras son de la Folkoteca Galega (folkotecagalega.gal), con licencia CC BY-NC 4.0 (folkotecagalega.gal/licenza). Puedes copiarlas, compartirlas y adaptarlas si citas la procedencia con un enlace a su web y sin ánimo de lucro. Cada PDF lleva esa cita al pie: no la quites.</div>
 </section>
 
-<footer>Note Labeler · Manual de usuario · versión <span class="appver">3.3.0</span></footer>
+<section id="atril">
+<h2>20. Atril</h2>
+<p>El botón de la pantalla de la barra flotante, o la tecla <kbd>F</kbd>, muestra <strong>solo la partitura, a pantalla completa</strong>, para tocar con ella delante.</p>
+<figure><img src="{{img:man_atril.jpg}}" alt="La partitura a pantalla completa con los mandos del atril"><figcaption>Atril a lo ancho. Los mandos se esconden solos; vuelven al mover el ratón.</figcaption></figure>
+<ul>
+<li><kbd>Espacio</kbd> reproduce o para. Mientras suena se marca la nota y, al terminar la página, <strong>pasa sola a la siguiente</strong> y sigue tocando. Si está puesto el bucle, vuelve a la primera al acabar.</li>
+<li>Para pasar página a mano: las flechas, <kbd>Re Pág</kbd> / <kbd>Av Pág</kbd>, o un clic en la mitad derecha o izquierda de la pantalla. Sirven los pedales que mandan esas teclas.</li>
+<li><strong>Ver a lo ancho</strong> agranda la partitura; entonces <kbd>Av Pág</kbd> baja por la página antes de pasar a la siguiente.</li>
+<li>Con − y + cambias el tempo. <kbd>Esc</kbd> sale del atril.</li>
+</ul>
+</section>
+
+<footer>Note Labeler · Manual de usuario · versión <span class="appver">3.4.0</span></footer>
 </main>
 </div>

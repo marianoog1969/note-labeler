@@ -1,6 +1,6 @@
 # Note Labeler
 
-Abre una partitura en PDF, detecta las notas y escribe su nombre (Do, Re, Mi…) debajo de cada una.
+Abre una partitura en PDF o en foto (JPG, PNG), detecta las notas y escribe su nombre (Do, Re, Mi…) debajo de cada una.
 Tauri 2 + Rust + React/TypeScript. El PDF original no se modifica: se guarda una copia nueva.
 Al arrancar muestra 3 segundos una pantalla de inicio con el lema «Tus partituras, nota a nota».
 
@@ -21,7 +21,7 @@ El ejecutable queda en `src-tauri/target/release/`. Para desarrollo: `npm run ta
 
 ## Uso
 
-1. **Abrir** un PDF (botón, arrastrándolo a la ventana o desde «Recientes»). Se analiza la página automáticamente.
+1. **Abrir** un PDF o una foto JPG o PNG (botón, arrastrándolo a la ventana o desde «Recientes»). Se analiza la página automáticamente.
 2. En el panel izquierdo revisa la **armadura** y la **clave** (por defecto se leen solas en cada pentagrama, también armaduras con varios sostenidos; p. ej. «3 ♭ · Mi♭ M / Do m»), la notación
    (Do Re Mi o C D E), y el tamaño y color del texto. Los ajustes se recuerdan.
 3. Revisa: los ♭ ♮ ♯ escritos delante de las notas se detectan solos y se marcan con un círculo naranja.
@@ -30,6 +30,7 @@ El ejecutable queda en `src-tauri/target/release/`. Para desarrollo: `npm run ta
 4. **Exportar PDF** guarda una copia con los nombres (todas las páginas).
 
 `Ctrl+Z` / `Ctrl+Y` deshacen y rehacen. `Ctrl + rueda` hace zoom. `?` muestra todos los atajos.
+`F` abre el **atril**: la partitura a pantalla completa, que pasa de página sola al reproducir. Las correcciones se guardan solas y vuelven al abrir la misma partitura.
 Una alteración puesta a mano se arrastra hasta la siguiente barra de compás a las notas de la misma altura
 (como en una partitura). Las notas sin marcar usan la armadura.
 
@@ -53,6 +54,7 @@ siendo gratuita mientras las incluya. El catálogo se actualiza con `python3 too
 - `src-tauri/src/export.rs` (lopdf): añade un flujo de contenido al final de cada página con Helvetica-Bold; las
   alteraciones se dibujan como trazos vectoriales.
 - `src-tauri/src/folkoteca.rs` y `src/Folkoteca.tsx`: buscador de música gallega, partituras incluidas y descargas.
+- `src-tauri/src/source.rs`: convierte las fotos en un PDF de una página; `src-tauri/src/autosave.rs` y `src/autosave.ts`: autoguardado.
 - `src/names.ts`: armadura, clave, arrastre de alteraciones y etiquetas.
 
 ## Versiones
@@ -70,5 +72,5 @@ La interfaz está en inglés y en español (botón EN/ES de la cabecera; por def
   (17 de 17, sin falsos positivos); los bemoles accidentales, no se han podido probar todavía.
 - Las notas huecas (blancas y redondas) se detectan con menos fiabilidad que las negras; añade las que falten con «+ Añadir nota».
 - La lectura del ritmo no es perfecta: los compases que no suman se marcan en ámbar para revisarlos.
-- Las páginas giradas 90°, las fotos con la hoja curvada y los escaneos borrosos no están soportados. Un escaneo algo torcido o gris sí se lee.
+- Los escaneos y las fotos muy borrosos no se leen bien. Una página tumbada se gira con el botón de la barra flotante. Las fotos HEIC hay que guardarlas antes como JPG.
 - Pensado para PDF vectoriales exportados desde un editor (Finale, MuseScore, Sibelius…).

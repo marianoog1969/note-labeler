@@ -2,7 +2,7 @@
 <div class="layout">
 <nav aria-label="Contents">
   <div class="logo">♪ Note Labeler</div>
-  <div class="ver">User manual · v<span class="appver">3.3.0</span></div>
+  <div class="ver">User manual · v<span class="appver">3.4.0</span></div>
   <div class="search"><input id="q" type="search" placeholder="%PLACEHOLDER%" aria-label="Search the manual" autocomplete="off"><button id="qx" title="Clear (Esc)" aria-label="Clear search">×</button></div>
   <div class="sinfo" id="qi"></div>
   <div class="snav" id="qn"><button id="qp">%PREV%</button><button id="qnx">%NEXT%</button></div>
@@ -26,6 +26,7 @@
     <li><a href="#version">New version notice</a></li>
     <li><a href="#manual-app">This manual in the app</a></li>
     <li><a href="#musica-gallega">Galician music</a></li>
+    <li><a href="#atril">Music stand</a></li>
   </ol>
 </nav>
 <main>
@@ -36,7 +37,7 @@
 
 <section id="que-es">
 <h2>1. What it is</h2>
-<p>It is a desktop application. You open a PDF score, the program <strong>detects the notes</strong> and writes their names under each one. You review whatever needs it and <strong>export a new copy</strong> of the PDF. The original file is never modified.</p>
+<p>It is a desktop application. You open a score, as a PDF or a photo (JPG or PNG), the program <strong>detects the notes</strong> and writes their names under each one. You review whatever needs it and <strong>export a new copy</strong> of the PDF. The original file is never modified.</p>
 <p>It is meant for classroom material, private lessons or anyone learning to read music who wants to see the note names on the score.</p>
 <figure><img src="{{img:man_main.jpg}}" alt="Main screen of the application with a score and note names"><figcaption>Main screen: score in the centre, settings on the left and note panel on the right.</figcaption></figure>
 </section>
@@ -46,7 +47,7 @@
 <p>When the program starts, a start screen shows for about <strong>3 seconds</strong> with the icon, the name, the motto «Tus partituras, nota a nota» (your scores, note by note) and the installed version. Then the main window opens.</p>
 <p>Three steps and your score is labelled:</p>
 <ol class="steps">
-<li><strong>Open the PDF.</strong> Press <em>Open</em>, drag the file onto the window or pick one from the <em>Recent</em> list. The page is analysed automatically (a few seconds).</li>
+<li><strong>Open the score.</strong> Press <em>Open</em>, drag the file onto the window or pick one from the <em>Recent</em> list. The page is analysed automatically (a few seconds). It can be a PDF or a <strong>JPG or PNG photo</strong>; a photo is turned upright using the data saved by the phone and is exported as a PDF.</li>
 <li><strong>Check the key signature</strong> in the left panel. By default it is read on each staff (<em>Automatic</em>); if it is wrong, set it by hand: if the score has 3 flats, «3 ♭ · E♭ M / C m».</li>
 <li><strong>Press «Export PDF»</strong> and choose where to save the copy. By default it keeps the original name with <code>_notes</code> at the end.</li>
 </ol>
@@ -72,6 +73,8 @@
 <tr><td>↶ ↷</td><td>Undo and redo.</td></tr>
 <tr><td>Magnifiers</td><td>Zoom out and in. Also <kbd>Ctrl</kbd> + mouse wheel.</td></tr>
 <tr><td>Frame</td><td>Fit the page to the window width.</td></tr>
+<tr><td>Circular arrow</td><td><em>Rotate the page</em> 90° clockwise (see section 6).</td></tr>
+<tr><td>Screen</td><td><em>Music stand</em> (key <kbd>F</kbd>): the score in full screen (see section 20).</td></tr>
 </table>
 </section>
 
@@ -143,6 +146,8 @@
 <li>When exporting, pages you have not opened are analysed at that moment, <strong>unreviewed</strong>. If you want to review them, visit them first.</li>
 <li>Key signature, clef and notation are <strong>shared by the whole document</strong>.</li>
 </ul>
+<h3>Rotating a page</h3>
+<p>If a page is sideways or upside down, press the circular arrow button until it is upright. Each press rotates it 90° and looks for the notes again; the exported PDF is rotated too. If you had already corrected notes on it, the program asks first; four turns leave it as it was, with your corrections.</p>
 </section>
 
 <section id="exportar">
@@ -180,6 +185,7 @@
 <tr><td><kbd>,</kbd> <kbd>.</kbd></td><td>Previous / next measure warning</td></tr>
 <tr><td><kbd>F1</kbd></td><td>Open this manual</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>Deselect and go back to select mode</td></tr>
+<tr><td><kbd>F</kbd></td><td>Music stand (full screen)</td></tr>
 <tr><td><kbd>G</kbd></td><td>Search Galician music</td></tr>
 <tr><td><kbd>?</kbd></td><td>Show / hide help</td></tr>
 </table>
@@ -203,8 +209,8 @@
 <ul>
 <li>Clef (treble and bass) and key signature are detected at the start of each staff. Key changes in the middle of a staff, right after a barline, are read too. C clefs and clef changes in the middle of a staff are not recognised; in that case set the option by hand.</li>
 <li><strong>Hollow notes</strong> (half and whole notes) are detected, but less reliably than quarter notes, especially next to accidentals. Notes with many ledger lines are read much better than before, but check them. Always review the pages and add by hand whatever is missing with the <em>Add note</em> mode.</li>
-<li>It works best with <strong>clean PDFs</strong> exported from a notation editor (Finale, MuseScore, Sibelius…). Slightly skewed or grey scans and small print are read too: the page is straightened and whitened before looking for the notes. So are phone photos saved as PDF: a curved sheet is flattened and the perspective corrected. Take them from the front, in good light and with the whole staff in the picture; very blurry ones can give poor results.</li>
-<li><strong>Rotated</strong> pages are not supported.</li>
+<li>It works best with <strong>clean PDFs</strong> exported from a notation editor (Finale, MuseScore, Sibelius…). Slightly skewed or grey scans and small print are read too: the page is straightened and whitened before looking for the notes. So are phone photos, as JPG, PNG or PDF: a curved sheet is flattened and the perspective corrected. Take them from the front, in good light and with the whole staff in the picture; very blurry ones can give poor results.</li>
+<li>Each photo opens as <strong>a one-page score</strong>. iPhone HEIC photos cannot be opened: save them as JPG first.</li>
 <li>Naturals and sharps have been checked against real scores. <strong>Accidental flats</strong> have been tested less: check those with special care.</li>
 <li>Groups of 5, 6, 7 and 9 notes (quintuplets, sextuplets, septuplets, nonuplets) and double dots are recognised, but they have been tested on few real scores: check them. Slurs (curves between different notes) are not interpreted because they do not change the sound.</li>
 <li>It does not write music: it only labels a score that already exists.</li>
@@ -223,10 +229,10 @@
 <p>Check the <em>clef</em> (treble / bass).</p>
 <h3>Names touch each other</h3>
 <p>Reduce the text <em>size</em> or use the <em>C D E</em> notation.</p>
-<h3>«Page N is rotated» appears</h3>
-<p>Rotate the page with another PDF tool before opening it here.</p>
+<h3>The page is sideways or no notes are found</h3>
+<p>Rotate it with the circular arrow button in the floating toolbar.</p>
 <h3>The file cannot be opened</h3>
-<p>Check that it is a valid PDF and not password-protected. If it was in <em>Recent</em> and you moved it, the entry is removed automatically when it fails.</p>
+<p>Check that it is a valid PDF, JPG or PNG and not password-protected. If it was in <em>Recent</em> and you moved it, the entry is removed automatically when it fails.</p>
 <h3>I have another question</h3>
 <p>Press <kbd>?</kbd> in the program to recall the shortcuts.</p>
 </section>
@@ -296,12 +302,15 @@
 
 <section id="proyectos">
 <h2>16. Projects, audio and batch</h2>
+<h3>Autosave</h3>
+<p>Your corrections and page rotations <strong>are saved automatically</strong> on this computer. When you open the same score again they are as you left them, even if the file has been renamed or moved. To start from scratch, press <strong>Discard corrections</strong> in the document summary, at the bottom of the left panel. The last 300 corrected scores are remembered.</p>
+<p>A project is still useful to take the work to another computer or to keep a separate copy.</p>
 <h3>Saving and opening a project</h3>
 <p><strong>Save project</strong> (Score section of the left panel) creates a <code>.nlproj</code> file with the analysed score, <strong>all your corrections</strong> and the settings. <strong>Open project</strong> (or dragging the <code>.nlproj</code> file onto the window) brings it back exactly as you left it, without analysing again. The original PDF must still exist; if you moved it, the application asks you to pick it.</p>
 <h3>Exporting audio (WAV and MP3)</h3>
 <p>The <strong>WAV</strong> and <strong>MP3</strong> buttons in the header generate an audio file of the whole score with the instrument, tempo, volumes, repeats, metronome and count-in you have chosen. The MP3 is 128 kbps.</p>
-<h3>Exporting several PDFs at once</h3>
-<p><strong>Export several PDFs…</strong> lets you pick several scores. Each one is analysed and exported next to the original with the <code>_notes</code> suffix, using the current settings (notation, colour, size, colour per voice). There is <strong>no review</strong>: it is for known material or to save time; check afterwards the PDFs that matter. If any fails, the final notice says so.</p>
+<h3>Exporting several scores at once</h3>
+<p><strong>Export several to PDF…</strong> lets you pick several scores (PDFs or photos). Each one is analysed and exported next to the original with the <code>_notes</code> suffix, using the current settings (notation, colour, size, colour per voice). There is <strong>no review</strong>: it is for known material or to save time; check afterwards the PDFs that matter. If any fails, the final notice says so.</p>
 </section>
 
 <section id="version">
@@ -327,6 +336,18 @@
 <div class="warn box"><b>Licence</b>The scores belong to the Folkoteca Galega (folkotecagalega.gal), under the CC BY-NC 4.0 licence (folkotecagalega.gal/licenza). You may copy, share and adapt them if you credit the source with a link to its website and make no profit. Every PDF carries that credit at the foot of the page: keep it.</div>
 </section>
 
-<footer>Note Labeler · User manual · version <span class="appver">3.3.0</span></footer>
+<section id="atril">
+<h2>20. Music stand</h2>
+<p>The screen button in the floating toolbar, or the <kbd>F</kbd> key, shows <strong>only the score, in full screen</strong>, to play with it in front of you.</p>
+<figure><img src="{{img:man_atril.jpg}}" alt="The score in full screen with the music stand controls"><figcaption>Music stand fitted to the width (Spanish interface). The controls hide by themselves and come back when you move the mouse.</figcaption></figure>
+<ul>
+<li><kbd>Space</kbd> plays or stops. While it plays the current note is marked and, at the end of the page, it <strong>turns to the next one by itself</strong> and keeps playing. With the loop on, it goes back to the first page at the end.</li>
+<li>To turn pages by hand: the arrow keys, <kbd>Page Up</kbd> / <kbd>Page Down</kbd>, or a click on the right or left half of the screen. Pedals that send those keys work too.</li>
+<li><strong>Fit the width</strong> makes the score larger; <kbd>Page Down</kbd> then moves down the page before turning to the next one.</li>
+<li>− and + change the tempo. <kbd>Esc</kbd> leaves the music stand.</li>
+</ul>
+</section>
+
+<footer>Note Labeler · User manual · version <span class="appver">3.4.0</span></footer>
 </main>
 </div>

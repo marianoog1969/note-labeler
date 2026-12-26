@@ -238,3 +238,16 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border: 1px soli
 .gal-next { display: flex; margin: 12px auto; }
 .gal-credit { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; }
 .link { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; text-align: left; }
+
+/* ---- atril ---- */
+.stand .top, .stand .panel, .stand .playerbar, .stand .tools, .stand .pager, .stand .toast.update { display: none; }
+.stand .view { padding: 0; background: #22262e; align-items: safe center; }
+.stand .page { box-shadow: none; }
+.stand .page svg { pointer-events: none; }
+.stand .hit { fill: none; stroke: none; }
+.stand .hit.now { fill: rgba(31, 79, 184, .30); stroke: var(--accent); stroke-width: 3; }
+.stand .rest-mark, .stand .warn-mark { display: none; }
+.standbar { bottom: 18px; left: 50%; transform: translateX(-50%); gap: 8px; padding: 8px 14px; white-space: nowrap; transition: opacity .25s; }
+.standpos { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.stand.idle { cursor: none; }
+.stand.idle .standbar { opacity: 0; pointer-events: none; }

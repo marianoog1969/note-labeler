@@ -78,6 +78,12 @@ export interface PageData {
   analysis: Analysis;
   notes: NoteState[];
   view: [number, number, number, number];
+  /** giro total con el que se analizó (el del PDF más `turn`) */
+  rotate?: number;
+  /** giro añadido a mano: 0, 90, 180 o 270 */
+  turn?: number;
+  /** con notas o silencios corregidos a mano */
+  edited?: boolean;
 }
 
 export interface Label {

@@ -3,6 +3,12 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 3.4.0
+- Nuevo: **atril**. La partitura a pantalla completa (botón de la barra flotante o tecla F), con la nota que suena marcada. Al reproducir pasa sola a la página siguiente y sigue tocando. También se pasa página con las flechas, Re Pág / Av Pág (o un pedal que mande esas teclas) o con un clic.
+- Nuevo: **abrir fotos JPG y PNG** directamente, sin convertirlas antes a PDF. Se respeta el giro que guarda el móvil y se exportan a PDF. También en «Exportar varias a PDF».
+- Nuevo: **girar páginas** de 90 en 90 grados. Las que ya venían giradas en el PDF, que antes daban error, se abren solas.
+- Nuevo: **autoguardado**. Las correcciones y los giros se guardan solos y vuelven al abrir la misma partitura, aunque haya cambiado de nombre o de carpeta. «Descartar correcciones» la deja como recién abierta.
+
 ## 3.3.0
 - Fotos de móvil (guardadas como PDF): se aplana la hoja curvada, se corrige la perspectiva y se ponen derechas las plicas antes de leer; los nombres de las notas siguen la curva de cada pentagrama. En 38 páginas que imitan una foto (9.603 notas): notas perdidas 2.894 → 12, y en otras 38 peores (giradas, más curvadas y con la mesa alrededor), 16.
 - Letra pequeña y fotos: ya no aparece una blanca falsa entre la barra de compás y la nota que la sigue.
