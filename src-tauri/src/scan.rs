@@ -719,6 +719,27 @@ fn join_stems(ink: &[bool], out: &mut [u8], w: usize, h: usize, sp: f32, thin: u
     }
 }
 
+/// La barra de unión que se queda corta: se alarga hasta la plica que tiene al lado.
+fn join_beams(out: &mut [u8], w: usize, h: usize, sp: f32) {
+    let ink: Vec<bool> = out.iter().map(|&v| v < 160).collect();
+    let gap = (0.3 * sp).max(2.0) as usize;
+    // alto de la tinta en una columna, a partir de una fila
+    let tall = |x: usize, y: usize| {
+        let up = (1..=y).take_while(|&k| ink[(y - k) * w + x]).count();
+        (up + 1 + (y + 1..h).take_while(|&k| ink[k * w + x]).count()) as f32 / sp
+    };
+    let beam = |r: (usize, usize), x: usize, y: usize| (r.1 - r.0) as f32 > 1.4 * sp && (0.25..0.9).contains(&tall(x, y));
+    let stem = |r: (usize, usize), y: usize| ((r.1 - r.0) as f32) < 0.35 * sp && tall((r.0 + r.1) / 2, y) > 1.8;
+    for y in 0..h {
+        for p in strokes(w, &|x| ink[y * w + x]).windows(2) {
+            let (a, b) = (p[0], p[1]);
+            if b.0 - a.1 <= gap && (beam(a, a.1.saturating_sub(3), y) && stem(b, y) || stem(a, y) && beam(b, (b.0 + 2).min(w - 1), y)) {
+                out[y * w + a.1..y * w + b.0].fill(0);
+            }
+        }
+    }
+}
+
 /// Música impresa con tipos sueltos (libros antiguos): las líneas, las barras y las plicas están hechas de trozos que no llegan
 /// a tocarse. Une los trozos, o devuelve None si la página no es así.
 pub fn mend(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
@@ -782,5 +803,8 @@ pub fn mend(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
         (ink[i], out[i]) = (true, 0);
     }
     join_stems(&ink, &mut out, w, h, sp, thin);
+    join_beams(&mut out, w, h, sp);
+    // (el borde gris de cada trozo, junto a lo que se ha pintado, dejaría otra vez un corte de un píxel)
+    out.iter_mut().filter(|v| **v < 160).for_each(|v| *v /= 2);
     Some(out)
 }

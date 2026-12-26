@@ -304,12 +304,16 @@ fn staff_sizes(staves: &[Staff]) -> Vec<(f32, Vec<usize>)> {
 
 /// Cabezas de nota con su figura y su alteración, y clave, armadura, barras y compases de cada pentagrama, buscados con
 /// un espacio entre líneas de `sp` píxeles. Sólo valen las de los pentagramas `own`, los de ese tamaño.
+const WORN: (f32, f32) = (0.75, 0.55);
+
 fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     let Page { w, h, bin, bin_line, bin_h, faint, worn } = page;
     let (w, h) = (*w, *h);
     let mut staves = staves.to_vec();
 
-    let opened = open_ellipse(&bin, w, h, (0.85 * sp).round().max(3.0), (0.66 * sp).round().max(3.0));
+    // (los tipos gastados tienen cabezas melladas o sin un trozo)
+    let (ew, eh) = if *worn { WORN } else { (0.85, 0.66) };
+    let opened = open_ellipse(&bin, w, h, (ew * sp).round().max(3.0), (eh * sp).round().max(3.0));
     let (comps, runs) = split_seconds(components(&opened, w, h), &opened, &bin_line, w, h, sp);
 
     let mut notes: Vec<Note> = Vec::new();
@@ -527,6 +531,10 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     for (i, s) in staves.iter_mut().enumerate() {
         let _ = i;
         s.barlines = find_barlines(&bin, &bin_line, w, h, s, &head_boxes);
+        if *worn {
+            // (el palo de la clave, repasado, parece una barra)
+            s.barlines.retain(|&x| x < s.x0 + 0.5 * s.sp || x > s.x0 + 4.0 * s.sp);
+        }
     }
 
     // Clave y armadura de cada pentagrama
@@ -4409,6 +4417,10 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     let loose = if hollow { None } else { loose_stem(bin, w, h, x0, x1, cy, sp) };
     let near = cols.len();
     cols.extend(loose);
+    // (con una línea adicional o una cabeza mellada, el borde queda algo más allá de la plica)
+    if !hollow {
+        cols.extend((3..=(0.25 * sp) as usize).flat_map(|k| [x0 + k, x1.saturating_sub(k)]));
+    }
     // la barra gruesa de una repetición, pegada a la cabeza: mucho más ancha que una plica e igual de ancha en casi toda su
     // altura (los corchetes de una plica ensanchan unas filas más que otras)
     let thick = |x: usize, s: usize, e: usize| {
