@@ -1473,6 +1473,10 @@ fn detect_accidental(
     let yb = ((cy + 2.1 * sp) as usize).min(h - 1);
     let need = (1.5 * sp) as usize;
 
+    // barra gruesa (la de una repetición): varias columnas seguidas llenas de arriba abajo del pentagrama
+    let full = |x: usize| x < w && (st.top as usize..=st.bottom as usize).all(|y| bin[y * w + x] == 1);
+    let thick = |x: usize| full(x) && 1 + (1..w - x).take_while(|&k| full(x + k)).count() + (1..=x).take_while(|&k| full(x - k)).count() >= (0.3 * sp).ceil() as usize;
+
     // columnas con racha vertical larga (y su extensión)
     let mut stems: Vec<(usize, usize, usize)> = Vec::new(); // (x, y_ini, y_fin)
     for x in xa..=xb {
@@ -1489,7 +1493,7 @@ fn detect_accidental(
                 continue;
             }
         }
-        if st.barlines.iter().any(|&bx| (bx - x as f32).abs() <= 4.0) {
+        if st.barlines.iter().any(|&bx| (bx - x as f32).abs() <= 4.0) || thick(x) {
             continue;
         }
         let (mut best_len, mut best_s, mut best_e) = (0usize, 0usize, 0usize);
@@ -1954,6 +1958,17 @@ fn without_heads(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[No
             img[y * w + x0.saturating_sub(2)..=y * w + (x1 + 2).min(w - 1)].fill(0);
         }
     }
+    // la plica que baja por la izquierda de su cabeza queda a un pelo de la alteración, y una línea las une
+    for n in notes {
+        let sp = staves[n.staff].sp;
+        let from = (n.y + 0.3 * sp) as usize;
+        for x in (n.x - 0.75 * sp).max(0.0) as usize..=(n.x - 0.35 * sp).max(0.0) as usize {
+            let run = (from..h).take_while(|&y| clean[y * w + x] == 1).count();
+            if run as f32 >= 2.0 * sp {
+                (from..from + run).for_each(|y| img[y * w + x] = 0);
+            }
+        }
+    }
     for n in notes {
         let s = &staves[n.staff];
         let last = ((n.y - s.top) / s.sp * 2.0).round() as i32; // medios espacios desde la 1.ª línea
@@ -1966,7 +1981,8 @@ fn without_heads(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[No
             for x in xa..=xb {
                 // el trazo de una alteración que cruza la línea sigue más allá
                 let ink = |y: usize| clean[y * w + x] == 1;
-                if ya > 0 && yb + 1 < h && !ink(ya - 1) && !ink(yb + 1) {
+                // (y el travesaño de un ♮ o un ♯ que cae en la línea es más grueso)
+                if ya > 0 && yb + 1 < h && !ink(ya - 1) && !ink(yb + 1) && (ya..=yb).filter(|&y| ink(y)).count() as f32 <= (0.27 * s.sp).max(3.0) {
                     for y in ya..=yb {
                         img[y * w + x] = 0;
                     }
@@ -3575,7 +3591,7 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
 /// La plica acaba en su barra de fuera. Si más allá hay otra barra y la plica no llena el blanco que las separa, esa barra es
 /// de otro pentagrama que queda casi pegado.
 fn own_tip(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), up: bool, cy: f32, sp: f32) -> (usize, usize) {
-    let d = (0.4 * sp).round() as usize;
+    let d = ((0.4 * sp).round() as usize).max(3);
     if col < d || col + d >= w {
         return (s, e);
     }
@@ -3585,7 +3601,7 @@ fn own_tip(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), 
     let at = |k: usize| if up { (cy as usize).saturating_sub(k) } else { cy as usize + k };
     for k in (1.5 * sp) as usize..len {
         // un blanco en la plica y a los dos lados, con una barra justo antes y otra justo después
-        if (col - 1..=col + 1).any(|x| ink(x, at(k))) {
+        if (col - 2..=col + 2).any(|x| ink(x, at(k))) {
             continue;
         }
         let bar = |x: usize| (1..=thick).all(|j| ink(x, at(k - j)));
@@ -3688,6 +3704,21 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     }
     let Some((col, s, e)) = proper.or(best) else { return (false, 0, 0) };
     let up = if want.abs() == 2 { want > 0 } else { (cy - s as f32) > (e as f32 - cy) };
+    // (el borde de una plica fina puede tener un mordisco de unos píxeles entre dos barras: sigue por la columna de al lado)
+    let (mut s, mut e) = (s, e);
+    let side_ink = |y: usize| (col > 0 && dark[y * w + col - 1] == 1) || (col + 1 < w && dark[y * w + col + 1] == 1);
+    let bite = (0.3 * sp) as usize;
+    if up {
+        while let Some(k) = (1..=bite).take_while(|&k| s > k && side_ink(s - k)).find(|&k| dark[(s - k - 1) * w + col] == 1) {
+            s -= k + 1;
+            while s > 0 && dark[(s - 1) * w + col] == 1 { s -= 1; }
+        }
+    } else {
+        while let Some(k) = (1..=bite).take_while(|&k| e + k + 1 < h && side_ink(e + k)).find(|&k| dark[(e + k + 1) * w + col] == 1) {
+            e += k + 1;
+            while e + 1 < h && dark[(e + 1) * w + col] == 1 { e += 1; }
+        }
+    }
     let (s, e) = own_tip(dark, w, h, col, (s, e), up, cy, sp);
     let win = (1.6 * sp) as usize;
     // Ventana de búsqueda desde la punta de la plica. Los corchetes sueltos de una semicorchea con plica corta
@@ -4319,6 +4350,10 @@ fn cut_slur(clean: &[u8], w: usize, h: usize, d: &Comp, s: &Staff) -> bool {
     // (también las líneas adicionales, que se borran a la altura que les toca aunque ahí sólo pase la ligadura)
     (-4i32..=8).any(|k| {
         let line = s.top + k as f32 * s.sp;
+        // (toca la franja de la línea: un puntillo, en medio del espacio, no llega)
+        if d.y0 as f32 <= line + half && d.y1 as f32 >= line - half {
+            return true;
+        }
         // primera fila al otro lado de la línea
         let (gap, down) = if line > d.y1 as f32 { (line - half - d.y1 as f32, true) } else if line < d.y0 as f32 { (d.y0 as f32 - line - half, false) } else { return false };
         if gap > 2.0 {
