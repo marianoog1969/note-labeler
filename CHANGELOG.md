@@ -3,7 +3,7 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
-## Sin publicar
+## 3.1.0
 - Detector: cambios de armadura a mitad de línea, detrás de una barra de compás, también cuando sólo hay becuadros que la quitan. Cuentan en los nombres, la reproducción, el MIDI y el MusicXML. En 40 piezas de gaita gallega que cambian de armadura, las 583 notas que van detrás de un cambio tenían mal la armadura y ahora ninguna; en gralla y dulzaina, 529 → 0. En los PDF de la Folkoteca a una voz se leen bien las 16 piezas con cambio.
 - La alteración de la primera nota de la línea ya no se confunde con la armadura.
 - Grupos de 5 notas en el tiempo de 3 y de 7 en el de 6, en compases como el 6/8. El detector los distingue por lo que dura el compás y también se ponen a mano (botón de grupo: 5:3 y 7:6).
