@@ -120,7 +120,11 @@ struct Heads {
 
 /// Lee una página. Un escaneo torcido o gris se corrige antes, y lo leído se devuelve en su sitio de la página original.
 pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
-    let Some(scan) = scan::prepare(gray, w, h) else { return read_sized(gray, gray, w, h, false) };
+    let lines = |page: &[u8]| -> Vec<scan::Lines> {
+        let ink: Vec<u8> = page.iter().map(|&v| (v < DARK_LINE) as u8).collect();
+        find_staves(&ink, w, h).iter().map(|s| scan::Lines { top: s.top, sp: s.sp, x0: s.x0, x1: s.x1 }).collect()
+    };
+    let Some(scan) = scan::prepare(gray, w, h, &lines) else { return read_sized(gray, gray, w, h, false) };
     let mut a = read_sized(&scan.gray, &scan.open, w, h, true);
     if scan.straight() {
         return a;
@@ -135,7 +139,7 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     for s in &mut a.staves {
         let y = (s.top + s.bottom) / 2.0;
         let mid = at((s.x0 + s.x1) / 2.0, y).1;
-        if scan.bend.is_some() {
+        if !scan.bend.is_empty() {
             const POINTS: usize = 25;
             s.bend = (0..POINTS).map(|k| at(s.x0 + (s.x1 - s.x0) * k as f32 / (POINTS - 1) as f32, y).1 - mid).collect();
         }

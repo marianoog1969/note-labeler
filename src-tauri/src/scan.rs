@@ -19,41 +19,56 @@ pub struct Scan {
     /// lo mismo con los grises sin oscurecer tanto: ahí no se cierran los huecos de las blancas
     pub open: Vec<u8>,
     pub slope: f32,
-    /// lo que se curvan las líneas (papel combado, perspectiva), si se nota
-    pub bend: Option<Bend>,
+    /// lo que se curvan las líneas (papel combado, perspectiva), si se nota: lo que mide cada pasada sobre lo que dejó la anterior
+    pub bend: Vec<Bend>,
 }
 
 impl Scan {
     /// Punto de la página original que corresponde a (x, y) en la corregida.
     pub fn original(&self, x: f32, y: f32, w: usize, h: usize) -> (f32, f32) {
-        original(x, y + self.bend.as_ref().map_or(0.0, |b| b.at(x, y)), self.slope, w, h)
+        original(x, self.bend.iter().rev().fold(y, |y, b| y + b.at(x, y)), self.slope, w, h)
     }
 
     pub fn straight(&self) -> bool {
-        self.slope == 0.0 && self.bend.is_none()
+        self.slope == 0.0 && self.bend.is_empty()
     }
 }
 
-/// Devuelve la página corregida, o None si no hace falta tocar nada.
-pub fn prepare(gray: &[u8], w: usize, h: usize) -> Option<Scan> {
+/// Un pentagrama encontrado en la página: primera línea, espacio, y de dónde a dónde va.
+pub struct Lines {
+    pub top: f32,
+    pub sp: f32,
+    pub x0: f32,
+    pub x1: f32,
+}
+
+/// Devuelve la página corregida, o None si no hace falta tocar nada. `staves` busca los pentagramas de una página.
+pub fn prepare(gray: &[u8], w: usize, h: usize, staves: &dyn Fn(&[u8]) -> Vec<Lines>) -> Option<Scan> {
     if w < 100 || h < 100 {
         return None;
     }
     let flat = whiten(gray, w, h);
     let page: &[u8] = flat.as_deref().unwrap_or(gray);
     let slope = find_slope(page, w, h);
-    let level = (slope != 0.0).then(|| straighten(page, w, h, &|x, y| original(x, y, slope, w, h)));
-    let bend = Bend::find(level.as_deref().unwrap_or(page), w, h);
-    if slope == 0.0 && bend.is_none() {
-        return flat.map(|gray| Scan { gray: sharpen(&gray, w, h, INK), open: sharpen(&gray, w, h, SOFT), slope, bend });
+    let mut scan = Scan { gray: vec![], open: vec![], slope, bend: vec![] };
+    let mut level = (slope != 0.0).then(|| straighten(page, w, h, &|x, y| original(x, y, slope, w, h)));
+    // (la segunda pasada afina lo que la primera, que sigue líneas muy torcidas, dejó a medias)
+    for _ in 0..2 {
+        let Some(bend) = Bend::find(level.as_deref().unwrap_or(page), w, h) else { break };
+        scan.bend.push(bend);
+        level = Some(straighten(page, w, h, &|x, y| scan.original(x, y, w, h)));
     }
-    let mut scan = Scan { gray: vec![], open: vec![], slope, bend };
-    // (la página se interpola una sola vez)
-    let page = match level {
-        Some(level) if scan.bend.is_none() => level,
-        _ => straighten(page, w, h, &|x, y| scan.original(x, y, w, h)),
-    };
-    (scan.gray, scan.open) = (sharpen(&page, w, h, INK), sharpen(&page, w, h, SOFT));
+    if scan.straight() && flat.is_none() {
+        return None;
+    }
+    // ya con los pentagramas a la vista, se sigue cada uno de punta a punta
+    let found = staves(&sharpen(level.as_deref().unwrap_or(page), w, h, INK));
+    if let Some(bend) = Bend::along(level.as_deref().unwrap_or(page), w, h, &found) {
+        scan.bend.push(bend);
+        level = Some(straighten(page, w, h, &|x, y| scan.original(x, y, w, h)));
+    }
+    let page: &[u8] = level.as_deref().unwrap_or(page);
+    (scan.gray, scan.open) = (sharpen(page, w, h, INK), sharpen(page, w, h, SOFT));
     Some(scan)
 }
 
@@ -210,13 +225,17 @@ fn find_slope(gray: &[u8], w: usize, h: usize) -> f32 {
 
 /// Columnas en que se mide la curva de las líneas.
 const COLS: usize = 48;
+/// Inclinación máxima de un tramo de línea curvada respecto al anterior.
+const STEEP: f32 = 0.1;
 /// Alturas en que se mide.
 const ROWS: usize = 40;
 
 /// Cuánto sube o baja cada zona de la página respecto a la columna central, en píxeles.
 pub struct Bend {
-    /// por filas: ROWS × COLS
+    /// por filas
     d: Vec<f32>,
+    cols: usize,
+    rows: usize,
     w: f32,
     h: f32,
 }
@@ -224,11 +243,13 @@ pub struct Bend {
 impl Bend {
     fn at(&self, x: f32, y: f32) -> f32 {
         let part = |v: f32, len: f32, n: usize| {
-            let t = (v / len * n as f32 - 0.5).clamp(0.0, (n - 1) as f32);
-            (t as usize, (t as usize + 1).min(n - 1), t.fract())
+            // (más allá de la última medida sigue recta)
+            let t = v / len * n as f32 - 0.5;
+            let i = t.clamp(0.0, (n - 2) as f32) as usize;
+            (i, i + 1, t - i as f32)
         };
-        let ((c0, c1, fx), (r0, r1, fy)) = (part(x, self.w, COLS), part(y, self.h, ROWS));
-        let row = |r: usize| self.d[r * COLS + c0] * (1.0 - fx) + self.d[r * COLS + c1] * fx;
+        let ((c0, c1, fx), (r0, r1, fy)) = (part(x, self.w, self.cols), part(y, self.h, self.rows));
+        let row = |r: usize| self.d[r * self.cols + c0] * (1.0 - fx) + self.d[r * self.cols + c1] * fx;
         row(r0) * (1.0 - fy) + row(r1) * fy
     }
 
@@ -245,8 +266,18 @@ impl Bend {
             }
         }
         ink.iter_mut().for_each(|v| *v = (*v - 0.45).max(0.0));
+        // (la mesa oscura de alrededor llena todas las filas y no dice nada: cuenta lo que destaca sobre las de al lado)
+        let around = (w / 180).max(4);
+        for col in ink.chunks_mut(h) {
+            let mut sum = vec![0f32; h + 1];
+            (0..h).for_each(|y| sum[y + 1] = sum[y] + col[y]);
+            for (y, v) in col.iter_mut().enumerate() {
+                let (a, b) = (y.saturating_sub(around), (y + around + 1).min(h));
+                *v = (*v - 1.5 * (sum[b] - sum[a]) / (b - a) as f32).max(0.0);
+            }
+        }
         let half = h / 18;
-        let reach = MAX_SLOPE * w as f32 / COLS as f32;
+        let reach = STEEP * w as f32 / COLS as f32;
         let mut d = vec![0f32; ROWS * COLS];
         let mut trust = vec![0f32; ROWS * COLS];
         let sample = |c: usize, y: f32| -> f32 {
@@ -285,7 +316,9 @@ impl Bend {
                             *m = 0.75 * *m + 0.25 * v;
                         }
                     } else {
-                        speed *= 0.7;
+                        // (donde no se ve la línea sigue como iba)
+                        last += speed;
+                        speed *= 0.8;
                     }
                     d[r * COLS + at] = last;
                     c += dir;
@@ -316,7 +349,7 @@ impl Bend {
             let mid = row[COLS / 2];
             row.iter_mut().for_each(|v| *v -= mid);
         }
-        let bend = Bend { d: even, w: w as f32, h: h as f32 };
+        let bend = Bend { d: even, cols: COLS, rows: ROWS, w: w as f32, h: h as f32 };
         // ¿junta la tinta en menos filas?
         let score = |curved: bool| -> f64 {
             let mut rows = vec![0f32; h];
@@ -329,6 +362,92 @@ impl Bend {
             rows.iter().map(|&v| (v as f64) * (v as f64)).sum()
         };
         (score(true) > 1.05 * score(false)).then_some(bend)
+    }
+
+    /// Sigue las cinco líneas de cada pentagrama desde su centro hasta donde acaban, también más allá de lo que se había visto.
+    fn along(gray: &[u8], w: usize, h: usize, staves: &[Lines]) -> Option<Bend> {
+        const FINE: usize = 2 * COLS;
+        let side = w as f32 / FINE as f32;
+        let ink = |x: usize, y: f32| -> f32 {
+            if y < 0.0 || y + 1.0 >= h as f32 {
+                return 0.0;
+            }
+            let (i, f) = (y as usize, y.fract());
+            255.0 - gray[i * w + x] as f32 * (1.0 - f) - gray[(i + 1) * w + x] as f32 * f
+        };
+        // cuánto más oscuras son las líneas que el centro de los espacios, si van `off` más abajo
+        let comb = |s: &Lines, c: usize, off: f32| -> f32 {
+            let (a, b) = ((c as f32 * side) as usize, (((c + 1) as f32 * side) as usize).min(w));
+            let row = |y: f32| (a..b).map(|x| ink(x, y)).sum::<f32>() / (b - a).max(1) as f32;
+            // (la mediana: una barra o unas cabezas pueden tapar dos de las cinco)
+            let gaps: Vec<f32> = (0..6).map(|k| row(s.top + (k as f32 - 0.5) * s.sp + off)).collect();
+            let mut v: Vec<f32> = (0..5).map(|k| row(s.top + k as f32 * s.sp + off) - (gaps[k] + gaps[k + 1]) / 2.0).collect();
+            v.sort_by(f32::total_cmp);
+            v[2]
+        };
+        let mut curves: Vec<(f32, Vec<f32>)> = Vec::new();
+        for s in staves {
+            let mut d = vec![0f32; FINE];
+            let mid = (((s.x0 + s.x1) / 2.0 / side) as usize).min(FINE - 1);
+            let usual = {
+                let mut v: Vec<f32> = ((s.x0 / side) as usize + 1..(s.x1 / side) as usize).map(|c| comb(s, c, 0.0)).collect();
+                v.sort_by(f32::total_cmp);
+                v.get(v.len() * 3 / 4).copied().unwrap_or(0.0)
+            };
+            if usual < 20.0 {
+                continue;
+            }
+            for dir in [1isize, -1] {
+                let (mut last, mut speed, mut lost) = (0f32, 0f32, 0);
+                let mut c = mid as isize;
+                while c >= 0 && (c as usize) < FINE {
+                    // (donde ya se veía el pentagrama está casi plano; más allá sigue la curva que lleve)
+                    let known = (c as f32 + 0.5) * side > s.x0 && (c as f32 + 0.5) * side < s.x1;
+                    let guess = last + speed;
+                    let rest = if known { 0.0 } else { guess };
+                    let (off, best) = (-8..=8).map(|k| guess + k as f32 * 0.25).map(|o| (o, comb(s, c as usize, o) - usual * (0.15 * (o - guess).abs() + 0.04 * (o - rest).abs()))).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((guess, 0.0));
+                    if lost < 4 && best >= 0.35 * usual {
+                        speed = 0.6 * speed + 0.4 * (off - last);
+                        last = off;
+                        lost = 0;
+                    } else if known {
+                        (last, speed) = (0.6 * last, 0.0);
+                    } else {
+                        lost += 1;
+                        last += speed;
+                        speed *= 0.8;
+                    }
+                    d[c as usize] = last;
+                    c += dir;
+                }
+            }
+            for _ in 0..6 {
+                let old = d.clone();
+                for c in 1..FINE - 1 {
+                    d[c] = (old[c - 1] + 2.0 * old[c] + old[c + 1]) / 4.0;
+                }
+            }
+            // (menos de medio píxel no molesta)
+            d.iter_mut().for_each(|v| *v -= v.clamp(-0.4, 0.4));
+            curves.push((s.top + 2.0 * s.sp, d));
+        }
+        curves.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if curves.iter().flat_map(|c| &c.1).all(|d| d.abs() < 0.6) {
+            return None;
+        }
+        // entre dos pentagramas, la curva pasa poco a poco de la de uno a la del otro
+        let rows = 2 * ROWS;
+        let mut d = vec![0f32; rows * FINE];
+        for (r, line) in d.chunks_mut(FINE).enumerate() {
+            let y = (r as f32 + 0.5) / rows as f32 * h as f32;
+            let i = curves.partition_point(|c| c.0 < y);
+            let (a, b) = (&curves[i.saturating_sub(1)], &curves[i.min(curves.len() - 1)]);
+            let k = if b.0 > a.0 { ((y - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 0.0 };
+            for (c, v) in line.iter_mut().enumerate() {
+                *v = a.1[c] * (1.0 - k) + b.1[c] * k;
+            }
+        }
+        Some(Bend { d, cols: FINE, rows, w: w as f32, h: h as f32 })
     }
 }
 
