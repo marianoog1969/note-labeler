@@ -985,7 +985,7 @@ fn share_chord_rhythm(
         let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir, src[tip].3, thin, &wholes);
         if stem {
             for j in group {
-                if other && notes[j].dir == -dir {
+                if other && j != tip && notes[j].dir == -dir {
                     continue;
                 }
                 notes[j].stem = true;

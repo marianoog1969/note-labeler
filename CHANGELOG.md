@@ -3,6 +3,18 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Fotos de móvil (guardadas como PDF): se aplana la hoja curvada, se corrige la perspectiva y se ponen derechas las plicas antes de leer; los nombres de las notas siguen la curva de cada pentagrama. En 38 páginas que imitan una foto (9.603 notas): notas perdidas 2.894 → 12, y en otras 38 peores (giradas, más curvadas y con la mesa alrededor), 16.
+- Letra pequeña y fotos: ya no aparece una blanca falsa entre la barra de compás y la nota que la sigue.
+- Silencios de fusa, y silencios de semicorchea, negra, blanca y redonda que se perdían o se leían como nota cuando tocaban un corchete, una barra o una nota.
+- Grupos de 5 notas en el tiempo de 6 (5:6), en compases como el 6/8. El detector los distingue por lo que dura el compás y también se ponen a mano.
+- Dosillos y cuatrillos con corchete, dos cuatrillos bajo una misma barra y seisillos de figuras mezcladas.
+- Dos voces en un pentagrama: cabezas pegadas o en la misma columna, cada una con su plica; puntillo de cada voz; blancas y redondas junto a la nota de la otra voz.
+- Corchetes rectos de Harmony Assistant, puntillos que tocan una ligadura, blancas pegadas a su sostenido o a una línea adicional, y claves de fa a mitad de línea que se leían como silencios.
+- Notas falsas en «D.C.», en el signo de segno y entre un corchete y un silencio.
+@@CIFRAS@@
+- Banco nuevo `bench_silencios.py` (silencios), y `bench_pos.py` admite una foto de móvil simulada (`FOTO=2`) y una mala (`FOTO=3`).
+
 ## 3.1.0
 - Detector: cambios de armadura a mitad de línea, detrás de una barra de compás, también cuando sólo hay becuadros que la quitan. Cuentan en los nombres, la reproducción, el MIDI y el MusicXML. En 40 piezas de gaita gallega que cambian de armadura, las 583 notas que van detrás de un cambio tenían mal la armadura y ahora ninguna; en gralla y dulzaina, 529 → 0. En los PDF de la Folkoteca a una voz se leen bien las 16 piezas con cambio.
 - La alteración de la primera nota de la línea ya no se confunde con la armadura.
