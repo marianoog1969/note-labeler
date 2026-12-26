@@ -6783,9 +6783,9 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 }
                 Some((c, d))
             };
-            // todos los trozos juntos o, si encima asoma el pie de un texto, el mayor
+            // todos los trozos juntos o, si encima asoma el pie de un texto, el mayor o el más pegado a la barra
             let whole = parts.iter().fold(None, |f: Option<Comp>, c| Some(f.map_or(**c, |f| join(f, c))))?;
-            let (c, d) = read(whole).or_else(|| read(**parts.iter().max_by_key(|c| c.area)?))?;
+            let (c, d) = read(whole).or_else(|| read(**parts.iter().max_by_key(|c| c.area)?)).or_else(|| read(**parts.iter().max_by_key(|c| if l.2 { c.y1 } else { h - c.y0 })?))?;
             // (lejos de la barra, sólo si lleva corchete: allí empieza la letra de la canción)
             if (if l.2 { edge - c.y0 as f32 } else { c.y1 as f32 - edge }) > 3.0 * sp && tuplet_bracket(bin, w, &c, sp).is_none() {
                 return None;
