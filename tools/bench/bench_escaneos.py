@@ -112,7 +112,25 @@ for f in PAGES:
         ERR.append([f, f'{kind} {what}', x, y])
         shown.append(f'{kind} {what} en {x},{y}')
 
-    for a, p in align(want, got):
+    pairs = align(want, got)
+    # donde la transcripción escribe entera una repetición («bis», primera y segunda vez) o lee otra versión, faltan o sobran
+    # muchas notas seguidas sin que la página tenga nada mal: esos tramos se apartan. (Un detector que se salte pentagramas
+    # enteros también los da: para comparar, mirar que `otra_version` no cambie.)
+    skip, k = set(), 0
+    while k < len(pairs):
+        e = k
+        gap = lambda q: q < len(pairs) and None in pairs[q]
+        # (alguna nota suelta del tramo puede casar por casualidad)
+        while gap(e) or e > k and any(gap(e + q) for q in (1, 2)):
+            e += 1
+        if sum(gap(q) for q in range(k, e)) >= 8:
+            skip.update(range(k, e))
+        k = max(e, k + 1)
+    c['otra_version'] = len(skip)
+    for q, (a, p) in enumerate(pairs):
+        if q in skip:
+            LAST = got[p] if p is not None else LAST
+            continue
         w = want[a] if a is not None else None
         g = got[p] if p is not None else None
         if w is None:
