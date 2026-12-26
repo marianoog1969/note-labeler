@@ -1826,6 +1826,20 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                     if x > a && if thin { ((x - a) as f32) < 1.1 * s.sp } else { ((x - a) as f32) < 0.6 * s.sp && tall((a + x) / 2) } { v[a..x].fill(true); }
                     x += 1;
                 }
+                // (el puntillo puede quedar justo encima o debajo de esa fila, y aun así dentro de la franja que se borra)
+                for y in (yc - tb..=yc + tb).filter(|&y| y != yc && y >= 0 && y < h as isize) {
+                    let ink = |x: usize, y: usize| x < w && y < h && bin[y * w + x] == 1;
+                    let y = y as usize;
+                    let mut x = 0;
+                    while x < w {
+                        let a = x;
+                        while x < w && ink(x, y) { x += 1; }
+                        let c = (a + x) / 2;
+                        let tall = || (1..=y).take_while(|&k| ink(c, y - k)).count() + (1..h).take_while(|&k| ink(c, y + k)).count() + 1;
+                        if x > a && (0.2 * s.sp..0.6 * s.sp).contains(&((x - a) as f32)) && (0.26 * s.sp..=0.6 * s.sp).contains(&(tall() as f32)) { v[a..x].fill(true); }
+                        x += 1;
+                    }
+                }
                 v
             } else { vec![false; w] };
             let runs: Vec<Option<(isize, isize)>> = if thick { (0..w).map(|x| run_at(x)).collect() } else { Vec::new() };
@@ -1951,7 +1965,10 @@ fn ragged(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
     let spread = (edge.iter().map(|e| (e - mean).powi(2)).sum::<f32>() / 16.0).sqrt();
     let narrowest = (0..8).map(|k| edge[k] + edge[k + 8]).fold(f32::MAX, f32::min);
     let thick = rays.iter().any(|r| r.1.is_none_or(|t| t > 0.89));
-    bh < 0.9 && spread > 0.21 || bw < 1.37 && narrowest > 0.72 || bw < 0.9 && thick
+    // (una redonda de hueco ancho tiene las dos paredes gruesas y el contorno entero)
+    let wall = |k: usize| rays[k].1.is_some_and(|t| (0.35..=0.95).contains(&t));
+    let whole = wall(0) && wall(8) && rays.iter().all(|r| r.1.is_some()) && spread <= 0.21;
+    !whole && (bh < 0.9 && spread > 0.21 || bw < 1.37 && narrowest > 0.72) || bw < 0.9 && thick
 }
 
 /// ¿Es el hueco de una letra («ritardando»)? Fuera del pentagrama, con otra letra pegada a cada lado.
@@ -4041,11 +4058,55 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         } else if most < 2 {
             most = most.max(thin_flags(bin, dark, w, h, col, (s, e), up, cy, sp));
         }
+        // (el contorno de la blanca de otra voz, al pie de la plica, también se curva)
+        let tip = if up { s } else { e };
+        let other = heads.iter().any(|&(hx, hy, _, open)| open && (hx - col as f32).abs() <= 1.3 * sp && (hy - tip as f32).abs() <= 1.3 * sp);
+        if most == 0 && !other && curved_flag(dark, w, h, col, tip, up, sp) {
+            most = 1;
+        }
         if most == 0 && steep_beam(dark, w, h, col, if up { s } else { e }, up, sp, thin) {
             most = 1;
         }
     }
     (true, most, if up { 1 } else { -1 })
+}
+
+/// Corchete de una sola corchea que nace grueso en la punta de la plica y enseguida se afina y se vuelve hacia la cabeza (la
+/// letra de Finale): a medio espacio de la plica ya es más fino que una barra. Se sigue columna a columna desde la punta.
+fn curved_flag(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, sp: f32) -> bool {
+    let reach = (0.75 * sp).round() as usize;
+    if col + reach >= w {
+        return false;
+    }
+    // distancia a la punta, creciendo hacia la cabeza
+    let runs = |x: usize, far: usize| -> Vec<(usize, usize)> {
+        let ink = |d: usize| if up { tip + d < h && dark[(tip + d) * w + x] == 1 } else { d <= tip && dark[(tip - d) * w + x] == 1 };
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        for d in (0..=far).filter(|&d| ink(d)) {
+            match out.last_mut() {
+                Some(r) if r.1 + 1 == d => r.1 = d,
+                _ => out.push((d, d)),
+            }
+        }
+        out
+    };
+    let long = |r: &(usize, usize)| r.1 - r.0;
+    let from = ((0.25 * sp).round() as usize).max(2);
+    let Some(first) = runs(col + from, (1.6 * sp) as usize).into_iter().max_by_key(long) else { return false };
+    if ((first.1 - first.0 + 1) as f32) < 0.35 * sp || first.0 as f32 > 0.9 * sp {
+        return false;
+    }
+    let mid = |r: (usize, usize)| (r.0 + r.1) as f32 / 2.0;
+    let mut at = first;
+    for k in from + 1..=reach {
+        let next = runs(col + k, (2.6 * sp) as usize).into_iter().filter(|r| r.0 <= at.1 + 1 && r.1 + 1 >= at.0).max_by_key(long);
+        match next {
+            // siempre hacia la cabeza y sin engordar
+            Some(r) if mid(r) >= mid(at) - 1.0 && long(&r) <= long(&at) + 2 => at = r,
+            _ => return false,
+        }
+    }
+    mid(at) - mid(first) >= 0.5 * sp && long(&at) < first.1 - first.0
 }
 
 /// Barra muy inclinada que en esta plica está en su extremo más bajo (o más alto, si va hacia abajo): a medio espacio de la
