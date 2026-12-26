@@ -3514,7 +3514,7 @@ fn own_tip(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), 
             continue;
         }
         let bar = |x: usize| (1..=thick).all(|j| ink(x, at(k - j)));
-        let next = |x: usize| (1..=2).any(|g| (0..thick).all(|j| ink(x, at(k + g + j))));
+        let next = |x: usize| (1..=4).any(|g| (0..thick).all(|j| ink(x, at(k + g + j))));
         if (bar(col - d) || bar(col + d)) && (next(col - d) || next(col + d)) && !ink(col - d, at(k)) && !ink(col + d, at(k)) {
             return if up { (at(k - 1), e) } else { (s, at(k - 1)) };
         }
