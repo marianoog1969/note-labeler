@@ -5402,7 +5402,7 @@ fn tuplet_bracket(bin: &[u8], w: usize, c: &Comp, sp: f32) -> Option<(f32, f32, 
                 if (b - a + 1) as f32 > 0.4 * sp {
                     // el gancho sale hacia un solo lado, es corto y detrás no sigue la raya (una línea o una barra sí)
                     let one_way = (y - a).min(b - y) as f32 <= 0.3 * sp && (b - a) as f32 <= 1.5 * sp;
-                    let stops = (4..=(0.5 * sp) as i32).all(|k| !ink(x + dir * k, y));
+                    let stops = (1..=(0.5 * sp) as i32).any(|k| !ink(x + dir * k, y));
                     end = Some((x, b - y > y - a)).filter(|_| one_way && stops);
                     break;
                 }
@@ -5522,15 +5522,22 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         let Some(&(_, _, mut si)) = near.first() else { continue };
         // a media distancia de dos pentagramas (sistema de piano), es del que tiene más cerca una nota, plica o barra
         if let (None, Some(&(_, d1, other))) = (bracket, near.get(1)) {
-            if d1 - near[0].1 < 0.8 * sp0 && (cy < staves[si].top) != (cy < staves[other].top) {
+            let step = d1 - near[0].1;
+            if step < 3.0 * sp0 && (cy < staves[si].top) != (cy < staves[other].top) {
                 let h = bin.len() / w;
                 // (tinta de grosor de barra: no cuentan las líneas ni la ligadura que rodea la cifra)
                 let thick = (0.4 * sp0).ceil() as usize;
-                let row = |y: usize| y + thick < h && (c.x0..=c.x1).any(|x| (y..y + thick).all(|q| bin[q * w + x] == 1));
+                let near_step = step < 0.8 * sp0;
+                // (si queda claramente más cerca de un pentagrama, sólo cuenta una barra pegada a la cifra por el otro lado)
+                let row = |y: usize| {
+                    let solid = |x: usize| (y..y + thick).all(|q| bin[q * w + x] == 1);
+                    y + thick < h && if near_step { (c.x0..=c.x1).any(solid) } else { (c.x0..=c.x1).filter(|&x| solid(x)).count() * 4 >= (c.x1 - c.x0 + 1) * 3 }
+                };
                 let far = (4.0 * sp0) as usize;
                 let up = (1..far).find(|&k| k + thick < c.y0 && row(c.y0 - thick - k)).unwrap_or(far);
                 let down = (1..far).find(|&k| row(c.y1 + k)).unwrap_or(far);
-                if up.abs_diff(down) as f32 > 0.5 * sp0 {
+                let clear = if near_step { 0.5 } else { 1.0 };
+                if up.abs_diff(down) as f32 > clear * sp0 && (near_step || up.min(down) as f32 <= 2.0 * sp0) {
                     let below = down < up;
                     si = if (cy < staves[si].top) == below { si } else { other };
                 }
