@@ -694,7 +694,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     }
 
     // un mismo puntillo no es de dos voces a distancia de tercera: es de la nota que lo tiene a su altura (o en el espacio de
-    // encima, si está en una línea)
+    // encima, si está en una línea). En un acorde de una sola voz cada nota tiene el suyo.
     for i in 0..notes.len() {
         let sp = staves[notes[i].staff].sp;
         let off = |k: usize| (dot_y[k] - note_boxes[k].1 + if notes[k].step.rem_euclid(2) == 0 { 0.5 * sp } else { 0.0 }).abs();
@@ -702,7 +702,6 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             notes[j].staff == notes[i].staff
                 && notes[j].step.abs_diff(notes[i].step) == 2
                 && (notes[j].x - notes[i].x).abs() < 0.7 * sp
-                && (notes[j].dir * notes[i].dir == -1 || notes[j].hollow != notes[i].hollow || notes[j].hollow && notes[j].stem != notes[i].stem)
                 && notes[j].dots > 0
                 && (dot_y[j] - dot_y[i]).abs() < 0.3 * sp
                 && off(j) + 0.3 * sp < off(i)
@@ -4518,7 +4517,7 @@ fn blot_at_tip(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool
     let toward = |r: (usize, usize)| if up { (r.0 + r.1) as f32 / 2.0 } else { -((r.0 + r.1) as f32) / 2.0 };
     // (los dos puntos de una repetición son dos)
     !first.is_empty() && first.into_iter().all(|start| {
-        let (mut at, mut most) = (start, long(&start));
+        let (mut at, mut most, mut even) = (start, long(&start), 0usize);
         for k in near + 1..=far {
             let Some(r) = runs_in(dark, w, col + k, at.0.saturating_sub(1), (at.1 + 1).min(h - 1)).into_iter().max_by_key(long) else { break };
             // (entera, no sólo el trozo que toca a la columna anterior)
@@ -4527,11 +4526,18 @@ fn blot_at_tip(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool
             while b + 1 < h && dark[(b + 1) * w + col + k] == 1 && b - a < sp as usize { b += 1; }
             at = (a, b);
             most = most.max(long(&at));
+            even += (long(&at).abs_diff(long(&start)) <= 1) as usize;
             if toward(at) > toward(start) + 0.15 * sp {
                 return false;
             }
         }
         if most as f32 >= 0.52 * sp {
+            return false;
+        }
+        // el corchete recto de algunos programas es un trozo de barra: igual de grueso de punta a punta
+        // y sale justo de la punta de la plica (una ligadura sale de más adentro). Un punto se redondea.
+        let edge = if up { start.0 } else { start.1 };
+        if edge.abs_diff(tip) as f32 <= 0.2 * sp && long(&start) as f32 >= 0.3 * sp && even as f32 >= 0.4 * sp {
             return false;
         }
         // si sigue, la ligadura engorda, y una barra fina es siempre igual de gruesa y acaba en la plica de otra nota
@@ -4914,8 +4920,7 @@ fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, 
     let xa = x1 + (0.35 * sp) as usize;
     let xb = (x1 as f32 + 1.45 * sp) as usize;
     let first = find_dot(clean, w, h, xa, xb, ya, yb, sp, &bad)
-        .or_else(|| find_glued_dot(clean, w, h, x1, xb, cy, s, glued?, false, &bad))
-        .or_else(|| find_glued_dot(clean, w, h, x1, xb, cy, s, glued?, true, &bad));
+        .or_else(|| find_glued_dot(clean, w, h, x1, xb, cy, s, glued?, &bad));
     let Some(first) = first else { return (0, 0.0) };
     let at = (first.y0 + first.y1) as f32 / 2.0;
     // segundo puntillo: a la derecha del primero
@@ -5025,9 +5030,9 @@ fn repeat_dot(clean: &[u8], bin: &[u8], w: usize, h: usize, d: &Comp, s: &Staff)
 }
 
 /// Puntillo pegado a otro trazo fino (el arranque de una ligadura o la punta de un corchete): la única parte gruesa de la
-/// mancha, redonda y en el centro de un espacio. Con `loose` puede faltarle un píxel al puntillo si la ligadura sale de él. `(flag, hollow)`: la nota lleva corchete, o es una blanca. No lo son la cabeza de un adorno, una alteración ni la bola de un silencio.
+/// mancha, redonda y en el centro de un espacio. `(flag, hollow)`: la nota lleva corchete, o es una blanca. No lo son la cabeza de un adorno, una alteración ni la bola de un silencio.
 #[allow(clippy::too_many_arguments)]
-fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f32, s: &Staff, (flag, hollow): (bool, bool), loose: bool, bad: &dyn Fn(&Comp) -> bool) -> Option<Comp> {
+fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f32, s: &Staff, (flag, hollow): (bool, bool), bad: &dyn Fn(&Comp) -> bool) -> Option<Comp> {
     let sp = s.sp;
     // espacio de la nota o, si está en una línea, el de encima
     let k = ((cy - s.top) / (0.5 * sp)).round() as i32;
@@ -5037,10 +5042,7 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
     let ri = r.ceil() as i32;
     let disc: Vec<(i32, i32)> = (-ri..=ri).flat_map(|a| (-ri..=ri).map(move |b| (a, b))).filter(|&(a, b)| (a * a + b * b) as f32 <= r * r).collect();
     // (en el puntillo de 5 píxeles de una nota con corchete puede faltar uno del borde; en el de una blanca, dos)
-    let miss = if r >= 3.0 { 0 } else if hollow { 2 } else { (flag || loose) as usize };
-    if loose && (r >= 3.0 || flag || hollow) {
-        return None;
-    }
+    let miss = if r >= 3.0 { 0 } else if hollow { 2 } else { flag as usize };
     let fits = |x: i32, y: i32| ink(x, y) && disc.iter().filter(|&&(a, b)| !ink(x + a, y + b)).count() <= miss;
     let slack = (0.15 * sp).round() as i32;
     let start = (x1 as f32 + if hollow { 0.28 } else { 0.35 } * sp + r) as i32;
@@ -5092,8 +5094,7 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
         // (y sale por la derecha del puntillo: a la izquierda de la panza de un bemol está su palo)
         let cut = left >= a0 - ri - (0.35 * sp) as i32 && far - x > (0.5 * sp) as i32 && (tip as f32 - line).abs() <= 0.5 * s.line_px + 2.0;
         let stub = (hollow || cut) && left > x1 as i32 + 1;
-        let own = left >= a0 - ri - (0.35 * sp) as i32;
-        (left <= x1 as i32 + 1, (far - x > (1.7 * sp) as i32 || stub) && (own || !loose))
+        (left <= x1 as i32 + 1, far - x > (1.7 * sp) as i32 || stub)
     };
     let touches = reach(a1 + ri + 1).0;
     let upright = |from: i32| {
@@ -5457,12 +5458,12 @@ fn detect_rests(
                 continue;
             }
         }
-        // una clave de fa a mitad de línea se parece a un silencio de semicorchea, pero lleva dos puntos a la derecha
+        // una clave de fa a mitad de línea se parece a un silencio de semicorchea o de negra, pero lleva dos puntos a la derecha
         let clef_dots = comps.iter().filter(|d| {
             let (dw, dh) = ((d.x1 - d.x0 + 1) as f32 / sp, (d.y1 - d.y0 + 1) as f32 / sp);
             (0.15..=0.6).contains(&dw) && (0.15..=0.6).contains(&dh) && d.x0 > c.x1 && ((d.x0 - c.x1) as f32) < 0.7 * sp && d.y0 >= c.y0 && d.y1 < c.y1
         });
-        if kind == "sixteenth" && clef_dots.count() >= 2 {
+        if matches!(kind, "quarter" | "sixteenth") && clef_dots.count() >= 2 {
             continue;
         }
         // se descartan las cabezas, plicas, barras y alteraciones pegadas a una cabeza
