@@ -4871,7 +4871,8 @@ fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, 
     let xa = x1 + (0.35 * sp) as usize;
     let xb = (x1 as f32 + 1.45 * sp) as usize;
     let first = find_dot(clean, w, h, xa, xb, ya, yb, sp, &bad)
-        .or_else(|| find_glued_dot(clean, w, h, x1, xb, cy, s, glued?, &bad));
+        .or_else(|| find_glued_dot(clean, w, h, x1, xb, cy, s, glued?, false, &bad))
+        .or_else(|| find_glued_dot(clean, w, h, x1, xb, cy, s, glued?, true, &bad));
     let Some(first) = first else { return (0, 0.0) };
     let at = (first.y0 + first.y1) as f32 / 2.0;
     // segundo puntillo: a la derecha del primero
@@ -4981,9 +4982,9 @@ fn repeat_dot(clean: &[u8], bin: &[u8], w: usize, h: usize, d: &Comp, s: &Staff)
 }
 
 /// Puntillo pegado a otro trazo fino (el arranque de una ligadura o la punta de un corchete): la única parte gruesa de la
-/// mancha, redonda y en el centro de un espacio. `(flag, hollow)`: la nota lleva corchete, o es una blanca. No lo son la cabeza de un adorno, una alteración ni la bola de un silencio.
+/// mancha, redonda y en el centro de un espacio. Con `loose` puede faltarle un píxel al puntillo si la ligadura sale de él. `(flag, hollow)`: la nota lleva corchete, o es una blanca. No lo son la cabeza de un adorno, una alteración ni la bola de un silencio.
 #[allow(clippy::too_many_arguments)]
-fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f32, s: &Staff, (flag, hollow): (bool, bool), bad: &dyn Fn(&Comp) -> bool) -> Option<Comp> {
+fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f32, s: &Staff, (flag, hollow): (bool, bool), loose: bool, bad: &dyn Fn(&Comp) -> bool) -> Option<Comp> {
     let sp = s.sp;
     // espacio de la nota o, si está en una línea, el de encima
     let k = ((cy - s.top) / (0.5 * sp)).round() as i32;
@@ -4993,7 +4994,10 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
     let ri = r.ceil() as i32;
     let disc: Vec<(i32, i32)> = (-ri..=ri).flat_map(|a| (-ri..=ri).map(move |b| (a, b))).filter(|&(a, b)| (a * a + b * b) as f32 <= r * r).collect();
     // (en el puntillo de 5 píxeles de una nota con corchete puede faltar uno del borde; en el de una blanca, dos)
-    let miss = if r >= 3.0 { 0 } else if hollow { 2 } else { 1 };
+    let miss = if r >= 3.0 { 0 } else if hollow { 2 } else { (flag || loose) as usize };
+    if loose && (r >= 3.0 || flag || hollow) {
+        return None;
+    }
     let fits = |x: i32, y: i32| ink(x, y) && disc.iter().filter(|&&(a, b)| !ink(x + a, y + b)).count() <= miss;
     let slack = (0.15 * sp).round() as i32;
     let start = (x1 as f32 + if hollow { 0.28 } else { 0.35 } * sp + r) as i32;
@@ -5042,9 +5046,11 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
         }
         // (en una blanca, el puntillo con sólo el arranque de su ligadura, cortada en la línea del pentagrama que cruza)
         let line = ((tip as f32 - s.top) / sp).round() * sp + s.top;
-        let cut = far - x > (0.5 * sp) as i32 && (tip as f32 - line).abs() <= 0.5 * s.line_px + 2.0;
+        // (y sale por la derecha del puntillo: a la izquierda de la panza de un bemol está su palo)
+        let cut = left >= a0 - ri - (0.35 * sp) as i32 && far - x > (0.5 * sp) as i32 && (tip as f32 - line).abs() <= 0.5 * s.line_px + 2.0;
         let stub = (hollow || cut) && left > x1 as i32 + 1;
-        (left <= x1 as i32 + 1, far - x > (1.7 * sp) as i32 || stub)
+        let own = left >= a0 - ri - (0.35 * sp) as i32;
+        (left <= x1 as i32 + 1, (far - x > (1.7 * sp) as i32 || stub) && (own || !loose))
     };
     let touches = reach(a1 + ri + 1).0;
     let upright = |from: i32| {
