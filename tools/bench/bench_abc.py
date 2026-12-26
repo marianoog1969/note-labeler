@@ -141,7 +141,7 @@ def medir(tarea):
 
 def silencios(g, a):
     """Silencios que hay, perdidos, falsos y con otra figura."""
-    BASE = {'whole': 4, 'half': 2, 'quarter': 1, 'eighth': 0.5, 'sixteenth': 0.25}
+    BASE = {'whole': 4, 'half': 2, 'quarter': 1, 'eighth': 0.5, 'sixteenth': 0.25, 'thirtysecond': 0.125}
     rdur = lambda r: BASE[r['kind']] * (1.75 if r['dots'] >= 2 else 1.5 if r['dots'] == 1 else 1) * float(TF.get(r['tuplet'], 1))
     d = [(n['staff'], n['x'], n['step'], 0) for n in a['notes']] + [(r['staff'], r['x'], None, rdur(r)) for r in a['rests']]
     d.sort(key=lambda e: e[:2])

@@ -71,7 +71,7 @@ pub struct Rest {
     pub staff: usize,
     pub x: f32,
     pub y: f32,
-    /// "whole", "half", "quarter", "eighth" o "sixteenth"
+    /// "whole", "half", "quarter", "eighth", "sixteenth" o "thirtysecond"
     pub kind: String,
     pub dots: u8,
     pub tuplet: u8,
@@ -5081,16 +5081,46 @@ struct RestShape {
     tail: bool,
     /// en zigzag, aunque alguna esquina esté redondeada
     bends: bool,
+    /// bolas a la izquierda del trazo, una debajo de otra: 1 en el de corchea, 2 en el de semicorchea y 3 en el de fusa
+    balls: usize,
+    /// lo que se mete el borde derecho hacia la izquierda de arriba abajo, en espacios
+    lean: f32,
 }
 
 impl RestShape {
     /// `rows` son las filas del componente sin los trocitos de línea del pentagrama de arriba y de abajo.
     fn of(clean: &[u8], w: usize, c: &Comp, rows: (usize, usize), sp: f32) -> RestShape {
+        // dentro de su caja puede asomar tinta ajena (el corchete de la nota de antes): sólo cuenta la del componente
+        let (bw, bh) = (c.x1 - c.x0 + 1, c.y1 - c.y0 + 1);
+        let mut own: Vec<bool> = (0..bw * bh).map(|k| clean[(c.y0 + k / bw) * w + c.x0 + k % bw] == 1).collect();
+        if own.iter().filter(|&&o| o).count() > c.area {
+            let mut left = own.clone();
+            let mut best: Vec<usize> = Vec::new();
+            for k in 0..bw * bh {
+                let (mut piece, mut next) = (Vec::new(), vec![k]);
+                while let Some(q) = next.pop() {
+                    if !std::mem::replace(&mut left[q], false) {
+                        continue;
+                    }
+                    piece.push(q);
+                    let (x, y) = (q % bw, q / bw);
+                    for b in y.saturating_sub(1)..=(y + 1).min(bh - 1) {
+                        next.extend((x.saturating_sub(1)..=(x + 1).min(bw - 1)).map(|a| b * bw + a).filter(|&r| left[r]));
+                    }
+                }
+                if piece.len() > best.len() {
+                    best = piece;
+                }
+            }
+            own.fill(false);
+            best.iter().for_each(|&q| own[q] = true);
+        }
+        let ink = |x: usize, y: usize| own[(y - c.y0) * bw + x - c.x0];
         // tramos de tinta (desde, hasta) de cada fila
         let runs: Vec<Vec<(usize, usize)>> = (rows.0..=rows.1)
             .map(|y| {
                 let mut v: Vec<(usize, usize)> = Vec::new();
-                for x in (c.x0..=c.x1).filter(|&x| clean[y * w + x] == 1) {
+                for x in (c.x0..=c.x1).filter(|&x| ink(x, y)) {
                     match v.last_mut() {
                         Some(r) if r.1 + 1 == x => r.1 = x,
                         _ => v.push((x, x)),
@@ -5116,12 +5146,14 @@ impl RestShape {
         }
         let (mut side, mut run) = (0usize, 0usize);
         for y in c.y0..=c.y1 {
-            run = if clean[y * w + c.x0] == 1 || clean[y * w + c.x0 + 1] == 1 { run + 1 } else { 0 };
+            run = if ink(c.x0, y) || ink(c.x0 + 1, y) { run + 1 } else { 0 };
             side = side.max(run);
         }
         let foot = &runs[n - (n * 3 / 10).max(1)..];
         let wide = foot.iter().filter(|r| r.len() > 1 || r.iter().any(|q| (q.1 - q.0 + 1) as f32 > 0.42 * sp)).count();
         let ball = runs[..n / 2].iter().filter(|r| r.len() > 1 && (r[0].1 - r[0].0 + 1) as f32 >= 0.3 * sp).count();
+        let balled: Vec<bool> = runs.iter().map(|r| r.len() > 1 && (r[0].1 - r[0].0 + 1) as f32 >= 0.3 * sp).collect();
+        let balls = balled.chunk_by(|a, b| a == b).filter(|q| q[0] && q.len() >= 2).count();
         let right = |k: usize| runs[k].last().map_or(0.0, |r| r.1 as f32);
         RestShape {
             zigzag: turns >= 4 && split * 10 <= n,
@@ -5130,6 +5162,8 @@ impl RestShape {
             wide_foot: wide >= 2,
             tail: runs[n / 2..].iter().all(|r| r.len() <= 1 && r.iter().all(|q| (q.1 - q.0 + 1) as f32 <= 0.42 * sp)),
             bends: turns >= 3 && split * 10 <= 3 * n,
+            balls,
+            lean: (right(n / 6) - right(n * 5 / 6)) / sp,
         }
     }
 }
@@ -5208,12 +5242,20 @@ fn detect_rests(
             } else {
                 "quarter"
             }
+        } else if (0.9..=2.2).contains(&wsp) && (3.0..=4.6).contains(&hsp) && fill < 0.6 {
+            "thirtysecond"
         } else if (0.6..=1.5).contains(&wsp) && (1.3..2.2).contains(&hsp) && fill < 0.65 {
             "eighth"
         } else {
             continue;
         };
         let shape = RestShape::of(clean, w, c, (ty0, ty1), sp);
+        // el de semicorchea de LilyPond es tan estrecho como uno de negra, pero lleva dos bolas y el pie es un trazo fino
+        let kind = if kind == "quarter" && shape.hook && !shape.zigzag { "sixteenth" } else { kind };
+        // (el de fusa mide como muchas otras cosas: tiene que verse el trazo con sus tres bolas)
+        if kind == "thirtysecond" && !(shape.balls == 3 && !shape.wide_foot && shape.lean >= 0.3) {
+            continue;
+        }
         // un ♮ o un ♭ (los de un cambio de armadura no tienen nota al lado) o una cifra (la de un compás o un tresillo)
         if match kind {
             "quarter" => shape.side_stroke,
@@ -5224,7 +5266,7 @@ fn detect_rests(
         }
         // Un adorno con la plica tachada (Sibelius) mide como un silencio de semicorchea y el corchete parece su bola, pero abajo
         // tiene la cabeza; el pie de un silencio es sólo el trazo.
-        if matches!(kind, "eighth" | "sixteenth") {
+        if matches!(kind, "eighth" | "sixteenth" | "thirtysecond") {
             // (el trozo de una línea del pentagrama pegado al pie también es ancho, pero sólo ocupa una o dos filas)
             let wide = |y: &usize| {
                 let longest = (c.x0..=c.x1).fold((0usize, 0usize), |(run, best), x| if clean[*y * w + x] == 1 { (run + 1, best.max(run + 1)) } else { (0, best) }).1;
@@ -5238,6 +5280,7 @@ fn detect_rests(
         let sure = match kind {
             "quarter" => shape.zigzag,
             "eighth" | "sixteenth" => shape.hook,
+            "thirtysecond" => true,
             _ => false,
         };
         // fuera de las líneas o pegado a la clave o al compás sólo vale lo que no puede ser otra cosa
@@ -5270,7 +5313,9 @@ fn detect_rests(
             continue;
         }
         // las letras de un texto tienen otras letras pegadas; un silencio está aislado
-        let gap = (0.4 * sp) as usize;
+        // (un bloque macizo de blanca o de redonda no es una letra: puede tener muy cerca la barra de compás)
+        let block = matches!(kind, "whole" | "half") && fill >= 0.9 && (1.2..=1.7).contains(&wsp);
+        let gap = (if block { 0.15 } else { 0.4 } * sp) as usize;
         let ink_in = |xa: usize, xb: usize| (xa..=xb.min(w - 1)).any(|x| (c.y0..=c.y1).any(|y| clean[y * w + x] == 1));
         if !sure && ((c.x0 > gap && ink_in(c.x0 - gap, c.x0 - 1)) || ink_in(c.x1 + 1, c.x1 + gap)) {
             continue;
@@ -5782,6 +5827,7 @@ fn rest_value(r: &Rest) -> f32 {
         "half" => 2.0,
         "eighth" => 0.5,
         "sixteenth" => 0.25,
+        "thirtysecond" => 0.125,
         _ => 1.0,
     };
     base * [1.0, 1.5, 1.75][(r.dots as usize).min(2)]

@@ -1530,8 +1530,8 @@ export default function App() {
               <div className="field">
                 <span>{L.duration}</span>
                 <div className="seg five">
-                  {(["whole", "half", "quarter", "eighth", "sixteenth"] as const).map((k) => (
-                    <button key={k} className={data.analysis.rests[selRest].kind === k ? "on" : ""} onClick={() => patchRest({ kind: k })} title={L.restNames[k]}>{({ whole: "1", half: "1/2", quarter: "1/4", eighth: "1/8", sixteenth: "1/16" } as Record<string, string>)[k]}</button>
+                  {(["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"] as const).map((k) => (
+                    <button key={k} className={data.analysis.rests[selRest].kind === k ? "on" : ""} onClick={() => patchRest({ kind: k })} title={L.restNames[k]}>{({ whole: "1", half: "1/2", quarter: "1/4", eighth: "1/8", sixteenth: "1/16", thirtysecond: "1/32" } as Record<string, string>)[k]}</button>
                   ))}
                 </div>
                 <div className="row">

@@ -13,7 +13,7 @@ os.makedirs(W, exist_ok=True)
 BIN = S + '/coretest/target/release/coretest'
 parts = [l.strip() for l in open(S + '/mutopia_parts.txt') if l.strip()]
 subprocess.run(['git', '-C', MP, 'sparse-checkout', 'set', '--no-cone'] + sorted({'/' + os.path.dirname(p) + '/' for p in parts}), capture_output=True)
-BASE = {'whole': 16, 'half': 8, 'quarter': 4, 'eighth': 2, 'sixteenth': 1}
+BASE = {'whole': 16, 'half': 8, 'quarter': 4, 'eighth': 2, 'sixteenth': 1, 'thirtysecond': .5}
 TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 53: 3/5, 56: 6/5, 76: 6/7}
 def df(d): return 1.75 if d >= 2 else 1.5 if d == 1 else 1
 def nd(n):

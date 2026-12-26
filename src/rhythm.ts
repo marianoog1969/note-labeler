@@ -29,7 +29,7 @@ export function durOf(n: Pick<NoteState, "hollow" | "stem" | "beams" | "dots" | 
   return base * dotFactor(n.dots) * tupFactor(n.tuplet);
 }
 
-const REST_BASE: Record<string, number> = { whole: 16, half: 8, quarter: 4, eighth: 2, sixteenth: 1 };
+const REST_BASE: Record<string, number> = { whole: 16, half: 8, quarter: 4, eighth: 2, sixteenth: 1, thirtysecond: 0.5 };
 export function restDur(r: { kind: string; dots: number; tuplet: number }): number {
   return REST_BASE[r.kind] * dotFactor(r.dots) * tupFactor(r.tuplet);
 }

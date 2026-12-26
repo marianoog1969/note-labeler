@@ -49,7 +49,7 @@ export interface Rest {
   staff: number;
   x: number;
   y: number;
-  kind: "whole" | "half" | "quarter" | "eighth" | "sixteenth";
+  kind: "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond";
   dots: number;
   tuplet: number;
   /** voz dentro del pentagrama */
