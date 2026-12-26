@@ -2071,22 +2071,27 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
 fn twin_stems(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
     let e = 3usize;
     let (x0, x1) = (o.x0 + e, o.x1.saturating_sub(e));
-    let pad = (0.25 * sp).ceil() as usize;
     // cuánto baja (o sube) sin cortes una columna desde el borde del hueco
-    let long = |x: usize, down: bool| {
+    let long = |x: usize, down: bool, least: f32| {
         let from = if down { o.y1.saturating_sub(e) } else { o.y0 + e };
-        (0..(1.6 * sp) as usize).all(|d| {
-            let y = if down { from + d } else { from.wrapping_sub(d) };
-            x < w && y < h && clean[y * w + x] == 1
-        })
+        // (una plica de un píxel se corta donde se ha borrado una línea del pentagrama)
+        let cut = |d: &usize| {
+            let y = if down { from + d } else { from.wrapping_sub(*d) };
+            !(x < w && y < h && clean[y * w + x] == 1)
+        };
+        (0..(least * sp) as usize).filter(cut).count() as f32 <= 0.2 * sp
     };
     // el blanco entre dos barras de adorno es mucho más bajo que el de una cabeza
     let mut high: Vec<usize> = (x0..=x1).map(|x| (o.y0 + e..=o.y1.saturating_sub(e)).filter(|&y| clean[y * w + x] == 0).count()).collect();
     high.sort_unstable();
-    if high[high.len() / 2] as f32 > 0.26 * sp {
+    let gap = high[high.len() / 2] as f32 / sp;
+    if gap > 0.26 {
         return false;
     }
-    [true, false].iter().any(|&down| (x0.saturating_sub(pad)..x0).any(|x| long(x, down)) && (x1 + 1..=x1 + pad).any(|x| long(x, down)))
+    // (con las barras muy juntas e inclinadas el hueco es un triángulo que no llega a una plica, y las plicas son más cortas)
+    let (least, pad) = if gap <= 0.18 && (x1 - x0) as f32 >= 0.75 * sp { (1.0, 0.7) } else { (1.6, 0.25) };
+    let pad = (pad * sp).ceil() as usize;
+    [true, false].iter().any(|&down| (x0.saturating_sub(pad)..x0).any(|x| long(x, down, least)) && (x1 + 1..=x1 + pad).any(|x| long(x, down, least)))
 }
 
 /// ¿Es un hueco entre dos signos (un corchete y un silencio, una plica y un sostenido)? Desde el centro de una cabeza el
