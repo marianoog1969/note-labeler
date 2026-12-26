@@ -9,11 +9,15 @@ const MAX_SLOPE: f32 = 0.07;
 /// Cuánto se afilan los trazos.
 const FORCE: f32 = 3.5;
 /// Cuánto se oscurecen los grises, para que no se corten los trazos finos que el escáner deja pálidos.
-const INK: f32 = 20.0;
+const INK: f32 = 60.0;
+/// Lo mismo para buscar los huecos de las blancas.
+const SOFT: f32 = 20.0;
 
 /// Página lista para el detector, con su inclinación (píxeles que baja cada línea por píxel hacia la derecha).
 pub struct Scan {
     pub gray: Vec<u8>,
+    /// lo mismo con los grises sin oscurecer tanto: ahí no se cierran los huecos de las blancas
+    pub open: Vec<u8>,
     pub slope: f32,
     /// lo que se curvan las líneas (papel combado, perspectiva), si se nota
     pub bend: Option<Bend>,
@@ -41,21 +45,21 @@ pub fn prepare(gray: &[u8], w: usize, h: usize) -> Option<Scan> {
     let level = (slope != 0.0).then(|| straighten(page, w, h, &|x, y| original(x, y, slope, w, h)));
     let bend = Bend::find(level.as_deref().unwrap_or(page), w, h);
     if slope == 0.0 && bend.is_none() {
-        return flat.map(|gray| Scan { gray: sharpen(&gray, w, h), slope, bend });
+        return flat.map(|gray| Scan { gray: sharpen(&gray, w, h, INK), open: sharpen(&gray, w, h, SOFT), slope, bend });
     }
-    let mut scan = Scan { gray: vec![], slope, bend };
+    let mut scan = Scan { gray: vec![], open: vec![], slope, bend };
     // (la página se interpola una sola vez)
     let page = match level {
         Some(level) if scan.bend.is_none() => level,
         _ => straighten(page, w, h, &|x, y| scan.original(x, y, w, h)),
     };
-    scan.gray = sharpen(&page, w, h);
+    (scan.gray, scan.open) = (sharpen(&page, w, h, INK), sharpen(&page, w, h, SOFT));
     Some(scan)
 }
 
 /// Afila los trazos finos (plicas, palos de los sostenidos), que en un escaneo quedan en gris claro.
-fn sharpen(gray: &[u8], w: usize, h: usize) -> Vec<u8> {
-    sharpen_by(gray, w, h, FORCE, INK)
+fn sharpen(gray: &[u8], w: usize, h: usize, ink: f32) -> Vec<u8> {
+    sharpen_by(gray, w, h, FORCE, ink)
 }
 
 /// Afila con fuerza `force` y oscurece los grises hasta `ink`.

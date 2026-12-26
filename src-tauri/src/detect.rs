@@ -117,8 +117,8 @@ struct Heads {
 
 /// Lee una página. Un escaneo torcido o gris se corrige antes, y lo leído se devuelve en su sitio de la página original.
 pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
-    let Some(scan) = scan::prepare(gray, w, h) else { return read_sized(gray, w, h) };
-    let mut a = read_sized(&scan.gray, w, h);
+    let Some(scan) = scan::prepare(gray, w, h) else { return read_sized(gray, gray, w, h) };
+    let mut a = read_sized(&scan.gray, &scan.open, w, h);
     if scan.straight() {
         return a;
     }
@@ -155,12 +155,12 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
 const SMALL: f32 = 11.5;
 
 /// Una página de letra pequeña se lee al doble de tamaño.
-fn read_sized(gray: &[u8], w: usize, h: usize) -> Analysis {
+fn read_sized(gray: &[u8], open: &[u8], w: usize, h: usize) -> Analysis {
     let line: Vec<u8> = gray.iter().map(|&v| (v < DARK_LINE) as u8).collect();
     if !staff_sizes(&find_staves(&line, w, h)).first().is_some_and(|s| s.0 < SMALL) {
-        return read_page(gray, gray, w, h);
+        return read_page(gray, open, w, h);
     }
-    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h, 0.7), w, h), &scan::double(&scan::crisp(gray, w, h, 2.5), w, h), 2 * w, 2 * h);
+    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h, 0.7), w, h), &scan::double(&scan::crisp(open, w, h, 2.5), w, h), 2 * w, 2 * h);
     (a.width, a.height) = (w as u32, h as u32);
     // (el centro de un píxel cae entre los dos en que se convierte)
     let half = |v: &mut f32| *v = (*v - 0.5) / 2.0;
@@ -2036,6 +2036,8 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                     }
                 }
             }
+            // en una foto la línea no queda recta del todo: en cada tramo puede ir un píxel o dos más arriba o más abajo
+            let drift: Vec<isize> = if ledger { vec![] } else { line_drift(bin, w, h, s, yc, tb) };
             // LilyPond dibuja las líneas adicionales más gruesas que las del pentagrama (grosor de línea + 0.1 sp):
             // con el margen fijo no se borran y parten en dos el hueco de la blanca atravesada (Do4, La3, La5...).
             // Para las adicionales se busca el tramo oscuro vertical real que cruza la línea y se borra si es fino.
@@ -2124,6 +2126,7 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                     for y in r0..=r1 { out[y as usize * w + x] = 0; }
                     continue;
                 }
+                let yc = yc + drift.get(x).copied().unwrap_or(0);
                 let ya = yc - off;
                 let yb = yc + off;
                 if ya < 0 || yb >= h as isize {
@@ -2143,6 +2146,28 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                     }
                 }
             }
+        }
+    }
+    out
+}
+
+/// Desvío de la línea del pentagrama de la fila `yc` en cada columna: la fila de alrededor con más tinta en ese tramo.
+fn line_drift(bin: &[u8], w: usize, h: usize, s: &Staff, yc: isize, tb: isize) -> Vec<isize> {
+    const SIDE: usize = 12;
+    let mut out = vec![0isize; w];
+    if yc < tb + 3 || yc + tb + 3 >= h as isize {
+        return out;
+    }
+    // tinta de las filas de la línea si va `d` más abajo, en las columnas de un tramo y sus dos vecinos
+    let ink = |c: usize, d: isize| -> usize {
+        let (a, b) = ((c.saturating_sub(1) * SIDE).max(s.x0.max(0.0) as usize), ((c + 2) * SIDE).min(s.x1 as usize).min(w));
+        (yc + d - tb..=yc + d + tb).map(|y| (a..b).filter(|&x| bin[y as usize * w + x] == 1).count()).sum()
+    };
+    for c in 0..w.div_ceil(SIDE) {
+        let here = ink(c, 0);
+        let (d, most) = [-1isize, 1, -2, 2].into_iter().map(|d| (d, ink(c, d))).max_by_key(|&(d, n)| (n, -d.abs())).unwrap_or((0, 0));
+        if most as f32 > 1.12 * here as f32 {
+            out[c * SIDE..((c + 1) * SIDE).min(w)].fill(d);
         }
     }
     out
