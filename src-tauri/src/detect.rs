@@ -5112,8 +5112,11 @@ impl RestShape {
                     best = piece;
                 }
             }
-            own.fill(false);
-            best.iter().for_each(|&q| own[q] = true);
+            // (en un escaneo el propio silencio puede ir partido en trozos: entonces se deja todo)
+            if best.len() * 10 >= c.area * 9 {
+                own.fill(false);
+                best.iter().for_each(|&q| own[q] = true);
+            }
         }
         let ink = |x: usize, y: usize| own[(y - c.y0) * bw + x - c.x0];
         // tramos de tinta (desde, hasta) de cada fila
@@ -5168,6 +5171,36 @@ impl RestShape {
     }
 }
 
+/// Silencio de negra pegado al corchete de la nota de antes: van en un solo componente. Se corta por la derecha del corchete y
+/// se queda el trozo si tiene la forma de zigzag (el corte puede llevarse un poco de la punta de abajo).
+fn rests_on_flags(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], notes: &[Note]) -> Vec<Comp> {
+    let mut out = Vec::new();
+    for n in notes.iter().filter(|n| n.dir == 1 && n.beams >= 1) {
+        let s = &staves[n.staff];
+        let sp = s.sp;
+        let inside = |c: &&Comp| {
+            let (cw, ch) = ((c.x1 - c.x0 + 1) as f32, (c.y1 - c.y0 + 1) as f32);
+            (1.6 * sp..=4.2 * sp).contains(&cw) && (2.6 * sp..=6.0 * sp).contains(&ch) && (n.x + 0.6 * sp - c.x0 as f32).abs() < 1.5 * sp && c.x1 as f32 >= n.x + 2.1 * sp && c.y0 as f32 <= n.y && c.y1 as f32 >= n.y - 2.5 * sp
+        };
+        // (si llega hasta la nota siguiente, lo que toca el corchete es su plica)
+        let reaches = |c: &Comp| notes.iter().any(|m| m.staff == n.staff && m.x > n.x + 0.8 * sp && m.x <= c.x1 as f32 + 0.5 * sp);
+        for c in comps.iter().filter(inside).filter(|c| !reaches(c)) {
+            let from = (n.x + 1.0 * sp).max(c.x0 as f32) as usize;
+            let cut = (from..c.x1.saturating_sub((0.6 * sp) as usize)).find_map(|x0| {
+                let ink: Vec<usize> = (c.y0..=c.y1).filter(|&y| (x0..=c.x1).any(|x| clean[y * w + x] == 1)).collect();
+                let (y0, y1) = (*ink.first()?, *ink.last()?);
+                let area = (y0..=y1).map(|y| (x0..=c.x1).filter(|&x| clean[y * w + x] == 1).count()).sum();
+                let d = Comp { x0, y0, x1: c.x1, y1, area, sx: 0.0, sy: 0.0, wide_scan: false };
+                let hsp = (y1 - y0 + 1) as f32 / sp;
+                let middle = ((y0 + y1) as f32 / 2.0 - (s.top + s.bottom) / 2.0).abs() < 0.8 * sp && (x0 + c.x1) as f32 / 2.0 >= n.x + 1.6 * sp;
+                ((2.4..=3.3).contains(&hsp) && middle && RestShape::of(clean, w, &d, (y0, y1), sp).zigzag).then_some(d)
+            });
+            out.extend(cut);
+        }
+    }
+    out
+}
+
 fn detect_rests(
     comps: &[Comp],
     clean: &[u8],
@@ -5180,7 +5213,8 @@ fn detect_rests(
     notes: &[Note],
 ) -> Vec<Rest> {
     let mut out = Vec::new();
-    for c in comps.iter() {
+    let glued = rests_on_flags(comps, clean, w, staves, notes);
+    for c in comps.iter().chain(&glued) {
         let cw = (c.x1 - c.x0 + 1) as f32;
         let ch = (c.y1 - c.y0 + 1) as f32;
         let cx = (c.x0 + c.x1) as f32 / 2.0;
