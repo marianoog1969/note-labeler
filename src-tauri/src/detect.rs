@@ -201,6 +201,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize) -> Analysis {
     let clean0 = remove_staff_lines(bin, w, h, &staves);
     let comps0 = components(&clean0, w, h);
     settle_halves(&clean0, w, h, &staves, &mut notes);
+    drop_rest_gaps(&comps0, &clean0, w, &staves, &mut notes);
     let mut rests = detect_rests(&comps0, &clean0, &bin, w, h, &staves, &head_boxes, &header_ends, &notes);
     rests.retain(|r| !staves[r.staff].meters.iter().any(|&(a, b)| r.x >= a - 0.2 * staves[r.staff].sp && r.x <= b + 0.2 * staves[r.staff].sp));
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
@@ -213,6 +214,18 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize) -> Analysis {
     needless_fours(&bin_line, w, h, &staves, &mut notes, &mut rests);
     compound_groups(&bin_line, w, h, &staves, &mut notes, &mut rests);
     Analysis { width: w as u32, height: h as u32, staves, notes, rests }
+}
+
+/// El blanco entre un corchete y el silencio de negra que le sigue no es una blanca: ninguna nota toca un silencio.
+fn drop_rest_gaps(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], notes: &mut Vec<Note>) {
+    notes.retain(|n| {
+        let sp = staves[n.staff].sp;
+        let rest = |c: &&Comp| {
+            let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
+            (0.6..=1.3).contains(&cw) && (2.4..=3.4).contains(&ch) && c.x1 as f32 > n.x && (c.x0 as f32) < n.x + 0.75 * sp && c.y0 as f32 <= n.y && c.y1 as f32 >= n.y
+        };
+        !n.hollow || !comps.iter().filter(rest).any(|c| RestShape::of(clean, w, c, (c.y0, c.y1), sp).zigzag)
+    });
 }
 
 /// Una blanca en una línea adicional tiene el hueco partido en dos; si algo tapa una mitad (el punto de un calderón) se lee por la
@@ -321,6 +334,11 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 if !has_ledger(&bin, &bin_line, w, h, s, st, cx) {
                     continue;
                 }
+            }
+            // (más cerca basta con que se vea algo de la primera: una letra de «D.C.» o un segno no la tienen)
+            let first = if cy < s.top { 10 } else { -2 };
+            if (cy < s.top - 1.4 * s.sp || cy > s.bottom + 1.4 * s.sp) && !ledger_at(&bin_line, w, h, s, first, cx, 0.7) {
+                continue;
             }
             let d = (cy - (s.top + s.bottom) / 2.0).abs();
             if best.map_or(true, |(_, bd)| d < bd) {
@@ -4975,7 +4993,7 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
     let ri = r.ceil() as i32;
     let disc: Vec<(i32, i32)> = (-ri..=ri).flat_map(|a| (-ri..=ri).map(move |b| (a, b))).filter(|&(a, b)| (a * a + b * b) as f32 <= r * r).collect();
     // (en el puntillo de 5 píxeles de una nota con corchete puede faltar uno del borde; en el de una blanca, dos)
-    let miss = if r >= 3.0 { 0 } else if hollow { 2 } else { flag as usize };
+    let miss = if r >= 3.0 { 0 } else if hollow { 2 } else { 1 };
     let fits = |x: i32, y: i32| ink(x, y) && disc.iter().filter(|&&(a, b)| !ink(x + a, y + b)).count() <= miss;
     let slack = (0.15 * sp).round() as i32;
     let start = (x1 as f32 + if hollow { 0.28 } else { 0.35 } * sp + r) as i32;
@@ -5007,8 +5025,11 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
     let reach = |right: i32| {
         let mut seen = std::collections::HashSet::from([(x, y)]);
         let mut stack = vec![(x, y)];
-        let (mut left, mut far) = (x, x);
+        let (mut left, mut far, mut tip) = (x, x, y);
         while let Some((px, py)) = stack.pop() {
+            if px > far {
+                tip = py;
+            }
             (left, far) = (left.min(px), far.max(px));
             if far - x > (1.7 * sp) as i32 {
                 break;
@@ -5020,7 +5041,9 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
             }
         }
         // (en una blanca, el puntillo con sólo el arranque de su ligadura, cortada en la línea del pentagrama que cruza)
-        let stub = hollow && left > x1 as i32 + 1;
+        let line = ((tip as f32 - s.top) / sp).round() * sp + s.top;
+        let cut = far - x > (0.5 * sp) as i32 && (tip as f32 - line).abs() <= 0.5 * s.line_px + 2.0;
+        let stub = (hollow || cut) && left > x1 as i32 + 1;
         (left <= x1 as i32 + 1, far - x > (1.7 * sp) as i32 || stub)
     };
     let touches = reach(a1 + ri + 1).0;
