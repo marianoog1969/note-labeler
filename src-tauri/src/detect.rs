@@ -3771,6 +3771,13 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     let up = if want.abs() == 2 { want > 0 } else { (cy - s as f32) > (e as f32 - cy) };
     // (el borde de una plica fina puede tener un mordisco de unos píxeles entre dos barras: sigue por la columna de al lado)
     let (mut s, mut e) = (s, e);
+    // (las que cruzan de un pentagrama a otro pasan de lo que se ha mirado: se siguen hasta la punta)
+    let more = (5.0 * sp) as usize;
+    if up && s <= ya + 1 {
+        s -= (1..=more.min(s)).take_while(|&k| bin[(s - k) * w + col] == 1).count();
+    } else if !up && e + 1 >= yb {
+        e += (1..=more.min(h - 1 - e)).take_while(|&k| bin[(e + k) * w + col] == 1).count();
+    }
     let side_ink = |y: usize| (col > 0 && dark[y * w + col - 1] == 1) || (col + 1 < w && dark[y * w + col + 1] == 1);
     let bite = (0.3 * sp) as usize;
     if up {
@@ -3968,7 +3975,18 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             }
             (runs, longest, bars)
             };
-            let (mut runs, _, bars) = count(wa, wb);
+            let (mut runs, _, mut bars) = count(wa, wb);
+            // (una ligadura entre las dos plicas, casi pegada a la barra: la mitad de gruesa, una segunda barra mide lo mismo)
+            if let (2, &[a, b]) = (runs, &bars[..]) {
+                // (la barra inclinada sobresale de la punta de la plica: ese trozo también es suyo)
+                let ink = |y: usize| dark[y * w + x] == 1;
+                let over = if up { (1..=(sp as usize).min(s)).take_while(|&k| ink(s) && ink(s - k)).count() } else { (1..=(sp as usize).min(h - 1 - e)).take_while(|&k| ink(e) && ink(e + k)).count() };
+                let (outer, inner) = if up { (a + over, b) } else { (b + over, a) };
+                if outer as f32 >= 0.45 * sp && (inner as f32) < 0.5 * sp && inner as f32 <= 0.6 * outer as f32 {
+                    runs = 1;
+                    bars = vec![outer];
+                }
+            }
             seen_bars.push((pers.len(), per.len(), bars));
             // (el tercer corchete también sale de la plica: el rabo de uno largo vuelve hacia la cabeza por fuera)
             let rooted = |(mut a, mut b): (usize, usize)| {
@@ -4059,7 +4077,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         }
     }
     if !hollow {
-        if most >= 2 && tremolo(dark, w, h, col, (s, e), up, cy, sp) {
+        if most >= 1 && tremolo(dark, w, h, col, (s, e), up, cy, sp) {
             most = 0;
         } else if most < 2 {
             most = most.max(thin_flags(bin, dark, w, h, col, (s, e), up, cy, sp));
@@ -4170,7 +4188,7 @@ fn runs_in(img: &[u8], w: usize, x: usize, ya: usize, yb: usize) -> Vec<(usize, 
     out
 }
 
-/// Trémolo o redoble: dos o tres rayas cortas que cruzan la plica y sobresalen lo mismo por los dos lados, lejos de la punta.
+/// Trémolo o redoble: una, dos o tres rayas cortas que cruzan la plica y sobresalen lo mismo por los dos lados, lejos de la punta.
 /// No son barras: una barra llega a la plica de otra nota y sale de la punta.
 #[allow(clippy::too_many_arguments)]
 fn tremolo(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), up: bool, cy: f32, sp: f32) -> bool {
@@ -4197,12 +4215,14 @@ fn tremolo(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), 
             .collect()
     };
     let (left, right) = (side(false), side(true));
-    if left.len() < 2 || left.len() != right.len() {
+    if left.is_empty() || left.len() != right.len() {
         return false;
     }
     let short = |d: f32| (0.45 * sp..=1.35 * sp).contains(&d);
     let tip = if up { s } else { e } as f32;
-    left.iter().zip(&right).all(|(l, r)| short(l.1) && short(r.1) && (l.1 - r.1).abs() <= 0.5 * sp && (l.0 - r.0).abs() <= 0.6 * sp && ((l.0 + r.0) / 2.0 - tip).abs() >= 0.3 * sp)
+    // (una sola raya podría ser un trozo de barra: tiene que quedar más lejos de la punta)
+    let clear = if left.len() == 1 { 0.6 * sp } else { 0.3 * sp };
+    left.iter().zip(&right).all(|(l, r)| short(l.1) && short(r.1) && (l.1 - r.1).abs() <= 0.5 * sp && (l.0 - r.0).abs() <= 0.6 * sp && ((l.0 + r.0) / 2.0 - tip).abs() >= clear)
 }
 
 /// Corchetes finos (MuseScore, Sibelius): sólo son gruesos pegados a la plica y siguen como un trazo de 2 píxeles hacia la
@@ -6060,6 +6080,15 @@ fn triplet_groups(slots: &[Slot], seen: &dyn Fn(f32, f32) -> bool) -> Vec<std::o
             out.push(a..b + 1);
         }
         a = b;
+    }
+    // entre tresillos, una nota con puntillo puede valer por un grupo entero (con un trémolo, sus tres figuras)
+    if !out.is_empty() {
+        for (k, s) in slots.iter().enumerate() {
+            let alone = !s.joined && !slots.get(k + 1).is_some_and(|n| n.joined) && !s.notes.is_empty();
+            if alone && s.tuplet == 0 && seen(s.value / 3.0, s.x) && !out.iter().any(|g| g.contains(&k)) {
+                out.push(k..k + 1);
+            }
+        }
     }
     out
 }
