@@ -967,6 +967,16 @@ fn share_chord_rhythm(
             continue;
         }
         let (tip, dir) = if over > under { (top, 1) } else { (low, -1) };
+        // dos voces pegadas, cada una con su plica: la del otro extremo sale de su cabeza por el otro lado y hacia el otro lado
+        let far = if dir == 1 { low } else { top };
+        let other = notes[far].stem && notes[far].dir == -dir && {
+            let reach = (2.2 * sp) as usize;
+            let (a, b) = if dir == 1 { (src[far].0.saturating_sub(2), src[far].0 + 2) } else { (src[far].1.saturating_sub(2), src[far].1 + 2) };
+            (a..=b).filter(|&x| x < w && x.abs_diff(col) > (0.6 * sp) as usize).any(|x| {
+                let at = |k: usize| if dir == 1 { y(far) as usize + k } else { (y(far) as usize).saturating_sub(k) };
+                ((0.4 * sp) as usize..=reach).filter(|&k| at(k) >= h || bin[at(k) * w + x] == 0).count() <= 1
+            })
+        };
         // (las redondas de la otra voz pegadas a la plica no son barras)
         let wholes: Vec<(f32, f32, usize, bool)> = (0..notes.len())
             .filter(|&j| notes[j].staff == notes[i].staff && notes[j].hollow && !notes[j].stem && (notes[j].x - col as f32).abs() <= 1.6 * sp && y(j) > s as f32 && y(j) < e as f32)
@@ -975,6 +985,9 @@ fn share_chord_rhythm(
         let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir, src[tip].3, thin, &wholes);
         if stem {
             for j in group {
+                if other && notes[j].dir == -dir {
+                    continue;
+                }
                 notes[j].stem = true;
                 notes[j].dir = dir;
                 notes[j].beams = beams;
@@ -4223,7 +4236,7 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
     let mut joined: Vec<(usize, usize)> = Vec::new();
     for g in it {
         match joined.last_mut() {
-            Some(l) if st.wavy && g.0 - l.1 < (0.8 * sp) as usize && (1.2..=2.3).contains(&((g.1 - l.0 + 1) as f32 / sp)) && half_c(*l) && half_c(g) => l.1 = g.1,
+            Some(l) if st.wavy && g.0 - l.1 < (0.8 * sp) as usize && (1.2..=2.5).contains(&((g.1 - l.0 + 1) as f32 / sp)) && half_c(*l) && half_c(g) => l.1 = g.1,
             _ => joined.push(g),
         }
     }
@@ -4264,7 +4277,7 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
         // el compás «C» de una foto se puede cerrar y parecer una sola cabeza hueca, pero mide dos espacios centrados y no lleva plica
         let inside = heads.iter().filter(|&&(x, y)| x >= g.0 as f32 && x <= g.1 as f32 && y > st.top && y < st.bottom).count();
         let centred = ((y0 + y1) as f32 / 2.0 - (st.top + st.bottom) / 2.0).abs() < 0.25 * sp;
-        if has_head && inside <= 1 && !head_in(&heads[..filled.min(heads.len())]) && (1.75..=2.5).contains(&height) && (1.2..=2.3).contains(&width) && centred && !stem() {
+        if has_head && inside <= 1 && !head_in(&heads[..filled.min(heads.len())]) && (1.75..=2.5).contains(&height) && (1.2..=2.5).contains(&width) && centred && !stem() {
             end = g.1;
             break;
         }
