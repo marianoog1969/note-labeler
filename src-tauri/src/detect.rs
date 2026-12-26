@@ -5350,7 +5350,8 @@ fn detect_rests(
         // (un bloque macizo de blanca o de redonda no es una letra: puede tener muy cerca la barra de compás)
         let block = matches!(kind, "whole" | "half") && fill >= 0.9 && (1.2..=1.7).contains(&wsp);
         let gap = (if block { 0.15 } else { 0.4 } * sp) as usize;
-        let ink_in = |xa: usize, xb: usize| (xa..=xb.min(w - 1)).any(|x| (c.y0..=c.y1).any(|y| clean[y * w + x] == 1));
+        let (ya, yb) = if block { (ty0, ty1) } else { (c.y0, c.y1) };
+        let ink_in = |xa: usize, xb: usize| (xa..=xb.min(w - 1)).any(|x| (ya..=yb).any(|y| clean[y * w + x] == 1));
         if !sure && ((c.x0 > gap && ink_in(c.x0 - gap, c.x0 - 1)) || ink_in(c.x1 + 1, c.x1 + gap)) {
             continue;
         }
