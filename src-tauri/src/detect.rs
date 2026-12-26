@@ -1942,6 +1942,8 @@ struct Sign {
     x1: usize,
     center: f32,
     kind: &'static str,
+    /// lleva fundido uno de sus dos paréntesis: el de abrir (1) o el de cerrar (-1); sólo vale si aparece el otro
+    half: i8,
 }
 
 /// La página sin cabezas ni líneas adicionales: las alteraciones que las tocan quedan sueltas.
@@ -1995,10 +1997,6 @@ fn split_signs(clean: &[u8], w: usize, b: (usize, usize, usize, usize), sp: f32,
         out.push(g);
         return true;
     }
-    if let Some(g) = without_spurs(clean, w, b, sp).and_then(|b| read_sign(clean, w, b, sp)) {
-        out.push(g);
-        return true;
-    }
     let (x0, y0, x1, y1) = b;
     let (cw, ch) = ((x1 - x0 + 1) as f32 / sp, (y1 - y0 + 1) as f32 / sp);
     if depth == 2 || cw > 3.4 || !(1.8..=9.0).contains(&ch) || (cw < 1.5 && ch < 3.6) {
@@ -2017,15 +2015,6 @@ fn split_signs(clean: &[u8], w: usize, b: (usize, usize, usize, usize), sp: f32,
         }
     }
     false
-}
-
-/// La caja sin los restos de una línea del pentagrama que asoman a los lados; `None` si no asoma ninguno.
-fn without_spurs(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32) -> Option<(usize, usize, usize, usize)> {
-    let spur = |x: usize| (y0..=y1).filter(|&y| clean[y * w + x] == 1).count() as f32 <= 0.2 * sp;
-    let reach = (0.45 * sp) as usize;
-    let a = (x0..=x1).take(reach).take_while(|&x| spur(x)).count();
-    let b = (x0..=x1).rev().take(reach).take_while(|&x| spur(x)).count();
-    (a + b > 0 && x0 + a < x1 - b).then(|| trim(clean, w, (x0 + a, y0, x1 - b, y1))).flatten()
 }
 
 /// ¿Es un paréntesis? Un arco alto y estrecho: las puntas quedan a un lado y el centro al otro.
@@ -2068,23 +2057,24 @@ fn bracketed_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize
     let cut = |c: usize, k: usize| if c > 0 { c + k } else { 0 };
     let mut g = (0..=(0.35 * sp) as usize).rev().find_map(|k| read_sign(clean, w, trim(clean, w, (x0 + cut(a, k), y0, x1 - cut(b, k), y1))?, sp))?;
     (g.x0, g.x1) = (x0, x1);
+    g.half = if a > 0 && b > 0 { 0 } else if a > 0 { 1 } else { -1 };
     Some(g)
 }
 
 /// Un signo entre paréntesis ocupa también los paréntesis: así toca a su nota, y el de cerrar no se lee como un bemol.
-fn widen_to_brackets(signs: &mut [Sign], comps: &[Comp], clean: &[u8], w: usize, sp: f32) {
+fn widen_to_brackets(signs: &mut Vec<Sign>, comps: &[Comp], clean: &[u8], w: usize, sp: f32) {
     let arc = |c: &Comp, open: bool| bracket_arc(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, open);
-    for g in signs {
+    for g in signs.iter_mut() {
         let near = |c: &&Comp| ((c.y0 + c.y1) as f32 / 2.0 - g.center).abs() <= 0.6 * sp;
         let close = |a: usize, b: usize| (-0.3 * sp..=0.5 * sp).contains(&(b as f32 - a as f32));
         let open = comps.iter().filter(near).find(|c| close(c.x1, g.x0) && arc(c, true)).map(|c| c.x0);
         let shut = comps.iter().filter(near).find(|c| close(g.x1, c.x0) && arc(c, false)).map(|c| c.x1);
-        // (más ancho que un signo solo: ya lleva fundido el paréntesis que falta)
-        let fused = (g.x1 - g.x0 + 1) as f32 > 1.4 * sp;
-        if let (Some(a), Some(b)) = (open.or(fused.then_some(g.x0)), shut.or(fused.then_some(g.x1))) {
-            (g.x0, g.x1) = (a, b);
+        if let (Some(a), Some(b)) = (open.or((g.half == 1).then_some(g.x0)), shut.or((g.half == -1).then_some(g.x1))) {
+            (g.x0, g.x1, g.half) = (a, b, 0);
         }
     }
+    // (el corchete de una corchea y su plica se parecen a un ♭ con un paréntesis)
+    signs.retain(|g| g.half == 0 || g.kind != "b");
 }
 
 /// Caja de la tinta que hay dentro de otra caja.
@@ -2161,7 +2151,7 @@ fn read_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usi
         }
         _ => return None,
     };
-    Some(Sign { x0, x1, center, kind })
+    Some(Sign { x0, x1, center, kind, half: 0 })
 }
 
 /// Nota de cada signo. El signo toca casi al acorde, o a otro signo que ya es de ese acorde.
@@ -5515,6 +5505,17 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
                 (span, found) = (inside[0]..inside[0] + inside.len(), true);
             }
         }
+        // con dos voces, la cifra es de la que tiene las plicas hacia su lado; la otra sólo es también tresillo si dura lo mismo
+        if n == 3 {
+            let y = {
+                let ys: Vec<f32> = items[span.clone()].iter().flat_map(|it| &it.1).map(|&i| notes[i].y).collect();
+                ys.iter().sum::<f32>() / ys.len().max(1) as f32
+            };
+            if let Some(own) = voice_triplet(notes, rests, si, cx, if cy < y { 1 } else { -1 }, bracket.map(|b| (b.0, b.1)), bars, sp) {
+                own.iter().for_each(|&i| notes[i].tuplet = 3);
+                continue;
+            }
+        }
         if !found {
             continue;
         }
@@ -5532,6 +5533,47 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             }
         }
     }
+}
+
+/// Notas del tresillo de la voz de plicas `dir` que tiene la cifra (en `cx`) cuando a la vez suena otra voz con otro ritmo.
+/// `None` si no hay otra voz o las dos hacen el mismo grupo: entonces la cifra vale para todo lo que tiene debajo.
+fn voice_triplet(notes: &[Note], rests: &[Rest], si: usize, cx: f32, dir: i8, bracket: Option<(f32, f32)>, bars: &[f32], sp: f32) -> Option<Vec<usize>> {
+    let chords = |d: i8| -> Vec<(f32, Vec<usize>)> {
+        let mut own: Vec<usize> = (0..notes.len()).filter(|&i| notes[i].staff == si && notes[i].dir == d).collect();
+        own.sort_by(|&a, &b| notes[a].x.total_cmp(&notes[b].x));
+        let mut out: Vec<(f32, Vec<usize>)> = Vec::new();
+        for i in own {
+            match out.last_mut() {
+                Some(c) if notes[i].x - c.0 < 0.5 * sp => c.1.push(i),
+                _ => out.push((notes[i].x, vec![i])),
+            }
+        }
+        out
+    };
+    let own = chords(dir);
+    let group = own
+        .windows(3)
+        .filter(|g| {
+            let (a, b) = (g[0].0, g[2].0);
+            let centred = match bracket {
+                Some((l, r)) => a > l - 0.5 * sp && b < r + 0.7 * sp && a < l + 1.5 * sp && b > r - 1.8 * sp,
+                None => (cx - (a + b) / 2.0).abs() <= 0.9 * sp,
+            };
+            let value = |c: &(f32, Vec<usize>)| note_value(&notes[c.1[0]]);
+            centred
+                && value(&g[0]) == value(&g[1])
+                && value(&g[1]) == value(&g[2])
+                && !bars.iter().any(|&x| x > a && x < b)
+                && !rests.iter().any(|r| r.staff == si && r.x > a && r.x < b)
+        })
+        .min_by(|p, q| (cx - (p[0].0 + p[2].0) / 2.0).abs().total_cmp(&(cx - (q[0].0 + q[2].0) / 2.0).abs()))?;
+    let (a, b) = (group[0].0 - sp, group[2].0 + sp);
+    let other: Vec<f32> = chords(-dir).iter().filter(|c| c.0 > a && c.0 < b).map(|c| note_value(&notes[c.1[0]])).collect();
+    let whole = 3.0 * note_value(&notes[group[0].1[0]]);
+    if other.is_empty() || (other.iter().sum::<f32>() - whole).abs() < 1e-3 {
+        return None;
+    }
+    Some(group.iter().flat_map(|c| c.1.clone()).collect())
 }
 
 /// Un acorde, una nota suelta o un silencio de una voz de un compás.
