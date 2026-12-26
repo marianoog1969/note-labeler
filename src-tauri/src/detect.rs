@@ -2344,19 +2344,36 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
     let clefs: Vec<&Comp> = marks.iter().filter(|c| staff_of(staves, (c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0).is_some_and(|i| clef_like(&clean, w, &marks, c, &staves[i]))).collect();
     out.retain(|o| !clefs.iter().any(|c| o.cx > c.x0 as f32 && o.cx < c.x1 as f32 && o.cy > c.y0 as f32 && o.cy < c.y1 as f32));
     out.retain(|o| !ragged(&clean, w, h, o, sp) && !twin_stems(&clean, w, h, o, sp));
-    if staves.iter().any(|s| s.wavy) {
-        out.retain(|o| !beside_bar(&clean, w, h, o, sp));
-    }
+    // (con una blanca o una redonda justo al lado, a la misma altura, el resto de línea que llega hasta ella no cuenta)
+    let bars: Vec<bool> = out
+        .iter()
+        .map(|o| {
+            let head = out.iter().any(|q| (q.cy - o.cy).abs() < 0.3 * sp && (0.7 * sp..1.7 * sp).contains(&(q.cx - o.cx).abs()));
+            beside_bar(&clean, w, h, o, sp, if head { staff_of(staves, o.cx, o.cy).map_or(0, |i| staves[i].line_px as usize + 2) } else { 0 })
+        })
+        .collect();
+    let mut k = bars.iter();
+    out.retain(|_| !*k.next().unwrap());
     out
 }
 
-/// ¿Es el blanco entre dos líneas del pentagrama, junto a una barra de compás o una plica? (En una foto las líneas borrosas lo
-/// cierran.) Sin las líneas queda abierto por arriba y por abajo, y a un lado tiene un trazo recto que sigue hacia los dos.
-fn beside_bar(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
+/// ¿Es el blanco entre dos líneas del pentagrama, junto a una barra de compás o una plica? (En una foto, o en
+/// letra pequeña, las líneas borrosas lo cierran.) Sin las líneas queda abierto por arriba y por abajo, y a un lado tiene un trazo recto que sigue hacia los dos.
+/// `thin`: grosor de un resto de línea que no cuenta.
+fn beside_bar(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32, thin: usize) -> bool {
     let ink = |x: usize, y: usize| x < w && y < h && clean[y * w + x] == 1;
     let (cx, cy) = (o.cx.round() as usize, o.cy.round() as usize);
     let (tall, side) = ((0.8 * sp) as usize, (0.2 * sp) as usize);
-    let open = [cx.saturating_sub(side), cx, cx + side].iter().all(|&x| !(cy.saturating_sub(tall)..=cy + tall).any(|y| ink(x, y)));
+    // lo más largo que hay de tinta seguida en esa columna
+    let thick = |x: usize| {
+        let (mut most, mut run) = (0, 0);
+        for y in cy.saturating_sub(tall)..=cy + tall {
+            run = if ink(x, y) { run + 1 } else { 0 };
+            most = most.max(run);
+        }
+        most
+    };
+    let open = [cx.saturating_sub(side), cx, cx + side].iter().all(|&x| thick(x) <= thin);
     let reach = (1.1 * sp) as usize;
     let straight = |x: usize| {
         let run = (cy.saturating_sub(reach)..=cy + reach).filter(|&y| (x.saturating_sub(1)..=x + 1).any(|x| ink(x, y))).count();
