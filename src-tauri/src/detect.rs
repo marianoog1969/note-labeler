@@ -2294,7 +2294,7 @@ fn clef_like(clean: &[u8], w: usize, comps: &[Comp], c: &Comp, s: &Staff) -> boo
     if (1.5..=3.4).contains(&cw) && (2.2..=3.4).contains(&(ch / cw)) && ch >= 4.2 {
         return (-2.2..=0.6).contains(&up) && (4.4..=6.2).contains(&down) && !stem(2.4);
     }
-    if !(1.4..=3.2).contains(&cw) || !(2.0..=3.8).contains(&ch) || !(-0.3..=0.5).contains(&up) || stem(2.1) {
+    if !(1.4..=3.2).contains(&cw) || !(2.0..=3.8).contains(&ch) || !(-0.3..=0.5).contains(&up) || stem(2.4) {
         return false;
     }
     // la de fa acaba en punta a la izquierda y lleva dos puntos, uno a cada lado de su línea
@@ -2306,7 +2306,7 @@ fn clef_like(clean: &[u8], w: usize, comps: &[Comp], c: &Comp, s: &Staff) -> boo
             dw < 0.7 && dh < 0.7 && d.x0 > c.x1 && ((d.x0 - c.x1) as f32) < sp && rel.contains(&(((d.y0 + d.y1) as f32 / 2.0 - s.top) / sp))
         })
     };
-    foot.last().is_some_and(|&x| x < (c.x0 + c.x1) / 2) && dot(0.2..0.95) && dot(1.05..1.8)
+    foot.last().is_some_and(|&x| ((x - c.x0) as f32) < 0.6 * (c.x1 - c.x0) as f32) && dot(0.2..0.95) && dot(1.05..1.8)
 }
 
 /// ¿El hueco es la panza de un bemol? Su palo sube por la izquierda y acaba al pie de la panza; la plica de una
@@ -4526,6 +4526,14 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
     } else {
         // (una ligadura cortada al borrar la línea que cruza ya no es ancha, pero llega hasta la nota)
         if upright(a0 - ri - 2) || !touches && !reach(w as i32).1 {
+            return None;
+        }
+        // en medio de una ligadura gruesa el disco cabe casi igual un poco antes y un poco después; un puntillo sobresale de ella
+        let (cx, cy) = ((a0 + a1) / 2, (b0 + b1) / 2);
+        let far = (0.6 * sp).round() as i32;
+        let nearly = |q: (i32, i32)| disc.iter().filter(|&&(a, b)| ink(q.0 + a, q.1 + b)).count() * 10 >= disc.len() * 8;
+        let along: Vec<(i32, i32)> = (-far..=far).flat_map(|d| [(d, -far), (d, far), (-far, d), (far, d)]).filter(|&(a, b)| nearly((cx + a, cy + b))).collect();
+        if along.iter().any(|p| along.iter().any(|q| p.0 * q.0 + p.1 * q.1 < -far * far)) {
             return None;
         }
     }
