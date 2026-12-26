@@ -122,7 +122,7 @@ struct Heads {
 pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     let lines = |page: &[u8]| -> Vec<scan::Lines> {
         let ink: Vec<u8> = page.iter().map(|&v| (v < DARK_LINE) as u8).collect();
-        find_staves(&ink, w, h).iter().map(|s| scan::Lines { top: s.top, sp: s.sp, x0: s.x0, x1: s.x1 }).collect()
+        find_staves(&ink, w, h, true).iter().map(|s| scan::Lines { top: s.top, sp: s.sp, x0: s.x0, x1: s.x1 }).collect()
     };
     let Some(scan) = scan::prepare(gray, w, h, &lines) else { return read_sized(gray, gray, w, h, false) };
     let mut a = read_sized(&scan.gray, &scan.open, w, h, true);
@@ -164,7 +164,7 @@ const SMALL: f32 = 11.5;
 /// Una página de letra pequeña se lee al doble de tamaño.
 fn read_sized(gray: &[u8], open: &[u8], w: usize, h: usize, wavy: bool) -> Analysis {
     let line: Vec<u8> = gray.iter().map(|&v| (v < DARK_LINE) as u8).collect();
-    if !staff_sizes(&find_staves(&line, w, h)).first().is_some_and(|s| s.0 < SMALL) {
+    if !staff_sizes(&find_staves(&line, w, h, wavy)).first().is_some_and(|s| s.0 < SMALL) {
         return read_page(gray, open, w, h, wavy);
     }
     let mut a = read_page(&scan::double(&scan::crisp(gray, w, h, 0.7), w, h), &scan::double(&scan::crisp(open, w, h, 2.5), w, h), 2 * w, 2 * h, wavy);
@@ -188,7 +188,7 @@ fn read_sized(gray: &[u8], open: &[u8], w: usize, h: usize, wavy: bool) -> Analy
 fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool) -> Analysis {
     let under = |gray: &[u8], t: u8| -> Vec<u8> { gray.iter().map(|&v| (v < t) as u8).collect() };
     let page = Page { w, h, bin: under(gray, DARK), bin_line: under(gray, DARK_LINE), bin_h: under(sharp, 180), faint: under(sharp, 235) };
-    let mut staves = find_staves(&page.bin_line, w, h);
+    let mut staves = find_staves(&page.bin_line, w, h, wavy);
     staves.iter_mut().for_each(|s| s.wavy = wavy);
     if staves.is_empty() {
         return Analysis { width: w as u32, height: h as u32, staves, notes: vec![], rests: vec![] };
@@ -1046,7 +1046,7 @@ fn mark_joined(bin: &[u8], w: usize, h: usize, staves: &mut [Staff]) {
 
 // ---------------------------------------------------------------- pentagramas
 
-fn find_staves(bin: &[u8], w: usize, h: usize) -> Vec<Staff> {
+fn find_staves(bin: &[u8], w: usize, h: usize, wavy: bool) -> Vec<Staff> {
     // filas con una línea horizontal larga
     let mut rows: Vec<(usize, usize, usize)> = Vec::new(); // (y, x_ini, x_fin) de la racha más larga
     let mut short_rows: Vec<(usize, usize, usize)> = Vec::new(); // lo mismo, las que no llegan a 0,3 del ancho
@@ -1080,13 +1080,14 @@ fn find_staves(bin: &[u8], w: usize, h: usize) -> Vec<Staff> {
         }
     }
     let mut staves = staves_from_rows(&rows);
-    add_short_staves(&short_rows, &mut staves);
+    add_short_staves(&short_rows, &mut staves, wavy);
     staves
 }
 
 /// La última línea de una melodía suele quedarse corta (uno o dos compases) y no llega al largo mínimo. Se acepta si es
 /// igual que los demás pentagramas de la página: mismo espacio, mismo margen izquierdo y sus 5 líneas igual de largas.
-fn add_short_staves(rows: &[(usize, usize, usize)], staves: &mut Vec<Staff>) {
+/// En una foto (`wavy`) el margen se va torciendo, el espacio cambia un poco y cada línea puede ocupar varias filas.
+fn add_short_staves(rows: &[(usize, usize, usize)], staves: &mut Vec<Staff>, wavy: bool) {
     if staves.is_empty() {
         return;
     }
@@ -1097,10 +1098,20 @@ fn add_short_staves(rows: &[(usize, usize, usize)], staves: &mut Vec<Staff>) {
         .iter()
         .copied()
         .filter(|r| staves.iter().all(|s| (r.0 as f32) < s.top - sp || r.0 as f32 > s.bottom + sp))
-        .filter(|r| staves.iter().any(|s| (r.1 as f32 - s.x0).abs() <= 0.5 * sp))
+        .filter(|r| wavy || staves.iter().any(|s| (r.1 as f32 - s.x0).abs() <= 0.5 * sp))
         .collect();
     let mut found = staves_from_rows(&free);
     found.retain(|n| {
+        if wavy {
+            let ends = |k: i32| {
+                let y = n.top + k as f32 * n.sp;
+                let own = || free.iter().filter(move |r| (r.0 as f32 - y).abs() <= 2.5);
+                own().map(|r| r.1).min().zip(own().map(|r| r.2).max())
+            };
+            return (n.sp - sp).abs() <= 0.1 * sp
+                && staves.iter().any(|s| (n.x0 - s.x0).abs() <= 2.0 * sp)
+                && (0..5).all(|k| ends(k).is_some_and(|(a, b)| (a as f32 - n.x0).abs() <= 1.5 * sp && (b as f32 - n.x1).abs() <= 1.5 * sp));
+        }
         (n.sp - sp).abs() <= 0.04 * sp
             && [0, 1, 2, 3, 4].iter().all(|&k| {
                 let y = n.top + k as f32 * n.sp;
