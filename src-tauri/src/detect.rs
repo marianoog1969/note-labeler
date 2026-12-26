@@ -2466,7 +2466,7 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
     }
     let clefs: Vec<&Comp> = marks.iter().filter(|c| staff_of(staves, (c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0).is_some_and(|i| clef_like(&clean, w, &marks, c, &staves[i]))).collect();
     out.retain(|o| !clefs.iter().any(|c| o.cx > c.x0 as f32 && o.cx < c.x1 as f32 && o.cy > c.y0 as f32 && o.cy < c.y1 as f32));
-    out.retain(|o| !ragged(&clean, w, h, o, sp) && !twin_stems(&clean, w, h, o, sp));
+    out.retain(|o| (!ragged(&clean, w, h, o, sp) || outside(o.cy) && (!ragged(&shut, w, h, o, sp) || !ragged(bin, w, h, o, sp))) && !twin_stems(&clean, w, h, o, sp));
     // (con una blanca o una redonda justo al lado, a la misma altura, el resto de línea que llega hasta ella no cuenta)
     let bars: Vec<bool> = out
         .iter()
@@ -6725,7 +6725,8 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         if let Some((bl, br, _)) = bracket {
             let inside: Vec<usize> = (0..items.len()).filter(|&k| items[k].0 > bl - 0.5 * sp && items[k].0 < br + 0.7 * sp).collect();
             // con otro número de figuras, tienen que sumar tres iguales
-            if inside.len() == n || n == 3 && inside.len() == 2 && adds_three(inside[0]..inside[0] + 2) {
+            // (o más: negra y cuatro corcheas, dos corcheas y dos negras...)
+            if inside.len() == n || n == 3 && (2..=8).contains(&inside.len()) && adds_three(inside[0]..inside[0] + inside.len()) {
                 (span, found) = (inside[0]..inside[0] + inside.len(), true);
             } else if even {
                 continue;
