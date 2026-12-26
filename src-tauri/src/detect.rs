@@ -803,6 +803,25 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             notes[i].dots = 1;
         }
     }
+    // el puntillo de un bajo blanco puede quedar más lejos, detrás de la columna de las notas de arriba (la guitarra). Fuera del
+    // pentagrama y a su altura exacta, sin otra cabeza cerca, no puede ser otra cosa.
+    for i in (0..notes.len()).filter(|&i| notes[i].hollow && notes[i].dots == 0).collect::<Vec<_>>() {
+        let s = &staves[notes[i].staff];
+        let (sp, cy) = (s.sp, note_boxes[i].1);
+        let above = (0..notes.len()).any(|j| j != i && notes[j].staff == notes[i].staff && (-0.7..2.0).contains(&((notes[j].x - notes[i].x) / sp)) && notes[j].step > notes[i].step);
+        if cy < s.bottom + 0.8 * sp || !above {
+            continue;
+        }
+        let y = cy - if notes[i].step.rem_euclid(2) == 0 { 0.5 * sp } else { 0.0 };
+        let (xa, xb) = (edges[i].1 + (1.3 * sp) as usize, (edges[i].1 as f32 + 2.7 * sp) as usize);
+        let bad = |d: &Comp| {
+            let (dx, dy) = ((d.x0 + d.x1) as f32 / 2.0, (d.y0 + d.y1) as f32 / 2.0);
+            (dy - y).abs() > 0.25 * sp || s.barlines.iter().any(|&b| b > notes[i].x && b < dx) || notes.iter().any(|n| (n.x - dx).abs() < 1.2 * sp && (n.y - dy).abs() < 2.0 * sp)
+        };
+        if find_dot(&clean0, w, h, xa, xb, y.max(0.0) as usize, (y as usize + 1).min(h - 1), sp, &bad).is_some() {
+            notes[i].dots = 1;
+        }
+    }
     // dos redondas iguales pegadas, una de cada voz: el puntillo, a la derecha de las dos, es de ambas
     for i in 0..notes.len() {
         let twin = |n: &Note| n.staff == notes[i].staff && n.step == notes[i].step && n.hollow && !n.stem && (1.0..2.0).contains(&((n.x - notes[i].x) / staves[n.staff].sp));
@@ -2327,6 +2346,9 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                     while l > 0 && same(l - 1) { l -= 1; }
                     while r + 1 < w && same(r + 1) { r += 1; }
                     if !(l > 0 && r + 1 < w && stop(l - 1) && stop(r + 1)) { continue; }
+                    // (una barra inclinada tiene columnas un píxel más delgadas: al lado sigue el mismo trazo, algo más grueso)
+                    let goes_on = |c: usize| matches!(runs[c], Some((a, b)) if (a - r0).abs() <= 1 && (b - r1).abs() <= 1);
+                    if goes_on(l - 1) || goes_on(r + 1) { continue; }
                     // más larga que cualquier adicional, o entre dos plicas: es una barra fina que cae a esta altura
                     let between = runs[l - 1].is_some() && runs[r + 1].is_some();
                     if (r - l + 1) as f32 > if between { 1.5 } else { 2.6 } * s.sp { continue; }
@@ -6615,6 +6637,11 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             let reach = if n.acc.is_some() { 3.2 } else { 1.9 };
             n.staff == si && n.x > cx && n.x - cx < reach * sp && (n.y - cy).abs() < 0.45 * sp
         };
+        // (o la letra de un dedo, «a», que se parece a un 6, justo a la derecha)
+        let finger = |n: &Note| n.staff == si && !n.hollow && n.x < cx && cx - n.x < 2.0 * sp && (n.y - cy).abs() < 0.6 * sp;
+        if bracket.is_none() && *digit == Some(6) && notes.iter().any(finger) {
+            continue;
+        }
         if bracket.is_none() && notes.iter().any(fingering) && !notes.iter().any(|n| n.staff == si && (n.x - cx).abs() < 0.6 * sp) {
             continue;
         }
@@ -7260,6 +7287,47 @@ fn bars_like_marked(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mu
                 hits.extend(own.iter().flat_map(|g| g.1.iter().copied()));
             }
         }
+    }
+    // con otra voz de figuras más largas basta con que los grupos de las más cortas sean los mismos: de tres en tres, y tres o más.
+    // (la primera cabeza de un grupo puede ser también del bajo, y leída con la barra del bajo parecer más larga, unida o suelta)
+    let core = |g: &[Group]| -> Option<(i32, usize, Vec<usize>, Vec<(usize, usize)>)> {
+        let least = *g.iter().flat_map(|g| &g.2).min()?;
+        let short = |g: &Group| g.2.iter().filter(|&&v| v == least).count();
+        let (mut count, mut clean, mut members, mut shared) = (0, 0, Vec::new(), Vec::new());
+        for (k, own) in g.iter().enumerate().filter(|(_, g)| short(g) > 0) {
+            let first = match (own.2.len(), short(own)) {
+                (3, 3) => {
+                    clean += 1;
+                    None
+                }
+                (3, 2) if own.2[0] == 2 * least => Some(&own.1),
+                (2, 2) if k > 0 && g[k - 1].2 == [2 * least] => Some(&g[k - 1].1),
+                _ => return None,
+            };
+            if let Some(&i) = first.and_then(|f| f.first()) {
+                members.push(i);
+                shared.push((i, *own.1.last()?));
+            }
+            members.extend(own.1.iter().copied());
+            count += 1;
+        }
+        (count >= 3 && 2 * clean > count).then_some((least, count, members, shared))
+    };
+    let mut last: Option<((usize, f32), i32, usize)> = None;
+    let mut same: Vec<(usize, usize)> = Vec::new();
+    for (&(si, _), own) in &groups {
+        let Some((value, count, members, shared)) = core(own) else { continue };
+        let at = (si, own[0].0);
+        if members.iter().all(|&i| notes[i].tuplet == 3) {
+            last = Some((at, value, count));
+        } else if last.is_some_and(|(from, v, n)| (v, n) == (value, count) && !meter(from, at)) {
+            hits.extend(members);
+            same.extend(shared);
+        }
+    }
+    for (i, j) in same {
+        notes[i].beams = notes[j].beams;
+        notes[i].dots = 0;
     }
     hits.into_iter().for_each(|i| notes[i].tuplet = 3);
 }
