@@ -1968,7 +1968,7 @@ fn ragged(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
     let mean = known.iter().sum::<f32>() / known.len() as f32;
     let spread = (known.iter().map(|e| (e - mean).powi(2)).sum::<f32>() / known.len() as f32).sqrt();
     let narrowest = (0..8).map(|k| edge[k] + edge[k + 8]).fold(f32::MAX, f32::min);
-    let thick = rays.iter().any(|r| if open(r) { gaps > 2 } else { r.1.is_none_or(|t| t > 0.89) });
+    let thick = rays.iter().any(|r| r.1.is_none_or(|t| t > 0.89));
     // (una redonda de hueco ancho tiene gruesas las dos paredes, aunque a un lado le toque una alteración)
     let wall = |k: usize| rays[k].1.is_some_and(|t| t >= 0.42);
     let whole = wall(0) && wall(8) && gaps <= 2 && spread <= 0.21;
@@ -4358,7 +4358,7 @@ fn tremolo(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), 
     let short = |d: f32| (0.45 * sp..=1.35 * sp).contains(&d);
     let tip = if up { s } else { e } as f32;
     // (una sola raya podría ser un trozo de barra: tiene que quedar más lejos de la punta)
-    let clear = if left.len() == 1 { 0.6 * sp } else { 0.3 * sp };
+    let clear = if left.len() == 1 { 0.8 * sp } else { 0.3 * sp };
     left.iter().zip(&right).all(|(l, r)| short(l.1) && short(r.1) && (l.1 - r.1).abs() <= 0.5 * sp && (l.0 - r.0).abs() <= 0.6 * sp && ((l.0 + r.0) / 2.0 - tip).abs() >= clear)
 }
 
