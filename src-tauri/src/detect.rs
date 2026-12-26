@@ -107,6 +107,8 @@ struct Page {
     /// cabezas huecas de contorno fino
     bin_h: Vec<u8>,
     faint: Vec<u8>,
+    /// impresa con tipos sueltos (`scan::mend`)
+    worn: bool,
 }
 
 /// Lo que se lee con un tamaño de pentagrama dado.
@@ -126,8 +128,10 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
         staves.iter_mut().for_each(|s| reach_ends(&ink, w, h, s));
         staves.iter().map(|s| scan::Lines { top: s.top, sp: s.sp, x0: s.x0, x1: s.x1 }).collect()
     };
-    let Some(scan) = scan::prepare(gray, w, h, &lines) else { return read_sized(gray, gray, w, h, false) };
-    let mut a = read_sized(&scan.gray, &scan.open, w, h, true);
+    let mended = scan::mend(gray, w, h);
+    let gray = mended.as_deref().unwrap_or(gray);
+    let Some(scan) = scan::prepare(gray, w, h, &lines) else { return read_sized(gray, gray, w, h, mended.is_some(), mended.is_some()) };
+    let mut a = read_sized(&scan.gray, &scan.open, w, h, true, mended.is_some());
     if scan.straight() {
         return a;
     }
@@ -164,12 +168,12 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
 const SMALL: f32 = 11.5;
 
 /// Una página de letra pequeña se lee al doble de tamaño.
-fn read_sized(gray: &[u8], open: &[u8], w: usize, h: usize, wavy: bool) -> Analysis {
+fn read_sized(gray: &[u8], open: &[u8], w: usize, h: usize, wavy: bool, worn: bool) -> Analysis {
     let line: Vec<u8> = gray.iter().map(|&v| (v < DARK_LINE) as u8).collect();
     if !staff_sizes(&find_staves(&line, w, h, wavy)).first().is_some_and(|s| s.0 < SMALL) {
-        return read_page(gray, open, w, h, wavy);
+        return read_page(gray, open, w, h, wavy, worn);
     }
-    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h, 0.7), w, h), &scan::double(&scan::crisp(open, w, h, 2.5), w, h), 2 * w, 2 * h, wavy);
+    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h, 0.7), w, h), &scan::double(&scan::crisp(open, w, h, 2.5), w, h), 2 * w, 2 * h, wavy, worn);
     (a.width, a.height) = (w as u32, h as u32);
     // (el centro de un píxel cae entre los dos en que se convierte)
     let half = |v: &mut f32| *v = (*v - 0.5) / 2.0;
@@ -187,9 +191,9 @@ fn read_sized(gray: &[u8], open: &[u8], w: usize, h: usize, wavy: bool) -> Analy
 }
 
 /// `sharp` es la misma página, quizá más afilada: en ella se buscan los huecos de las blancas.
-fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool) -> Analysis {
+fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bool) -> Analysis {
     let under = |gray: &[u8], t: u8| -> Vec<u8> { gray.iter().map(|&v| (v < t) as u8).collect() };
-    let page = Page { w, h, bin: under(gray, DARK), bin_line: under(gray, DARK_LINE), bin_h: under(sharp, 180), faint: under(sharp, 235) };
+    let page = Page { w, h, bin: under(gray, DARK), bin_line: under(gray, DARK_LINE), bin_h: under(sharp, 180), faint: under(sharp, 235), worn };
     let mut staves = find_staves(&page.bin_line, w, h, wavy);
     if wavy {
         staves.iter_mut().for_each(|s| reach_ends(&page.bin_line, w, h, s));
@@ -301,7 +305,7 @@ fn staff_sizes(staves: &[Staff]) -> Vec<(f32, Vec<usize>)> {
 /// Cabezas de nota con su figura y su alteración, y clave, armadura, barras y compases de cada pentagrama, buscados con
 /// un espacio entre líneas de `sp` píxeles. Sólo valen las de los pentagramas `own`, los de ese tamaño.
 fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
-    let Page { w, h, bin, bin_line, bin_h, faint } = page;
+    let Page { w, h, bin, bin_line, bin_h, faint, worn } = page;
     let (w, h) = (*w, *h);
     let mut staves = staves.to_vec();
 
@@ -328,7 +332,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         hs.sort_by(|a, b| a.partial_cmp(b).unwrap());
         hs.len() >= 12 && hs[hs.len() * 9 / 10] < 0.91
     };
-    let (min_w, min_h) = if small_font { (0.88 * sp, 0.6 * sp) } else { (1.0 * sp, 0.78 * sp) };
+    let (min_w, min_h) = if small_font || *worn { (0.88 * sp, 0.6 * sp) } else { (1.0 * sp, 0.78 * sp) };
     // (área, ancho, alto, acorde) de cada cabeza aceptada, en el mismo orden que `head_boxes`
     let mut head_size: Vec<(usize, f32, f32, bool)> = Vec::new();
     for c in comps {
@@ -385,7 +389,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         if !is_chord && ch < min_h {
             continue; // demasiado aplanado para ser una cabeza: trozo de barra
         }
-        if !is_chord && !has_stem(&bin_line, w, h, &c, cy, sp) {
+        if !is_chord && !has_stem(&bin_line, w, h, &c, cy, sp) && !(*worn && broken_stem(&bin_line, w, h, &c, cy, sp)) {
             continue;
         }
         let s = &staves[si];
@@ -420,10 +424,12 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 v[v.len() / 2]
             };
             let (ma, mw, mh) = (med(&|h| h.0 as f32), med(&|h| h.1), med(&|h| h.2));
+            // (en un libro antiguo las cabezas son tipos inclinados, y las que tocan una línea salen bastante mayores)
+            let (few, low) = if *worn { (0.45, 0.55) } else { (0.6, 0.78) };
             let small: Vec<(usize, usize, usize, usize)> = head_boxes
                 .iter()
                 .zip(head_size.iter())
-                .filter(|(_, hs)| !hs.3 && ((hs.0 as f32) < 0.6 * ma && hs.1 < 0.85 * mw || (hs.0 as f32) < 0.78 * ma && hs.2 < 0.8 * mh))
+                .filter(|(_, hs)| !hs.3 && ((hs.0 as f32) < few * ma && hs.1 < 0.85 * mw || (hs.0 as f32) < low * ma && hs.2 < 0.8 * mh))
                 .map(|(b, _)| *b)
                 .collect();
             if !small.is_empty() {
@@ -1731,6 +1737,25 @@ fn has_stem(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool 
         }
     }
     !c.wide_scan && loose_stem(bin, w, h, c.x0, c.x1, cy, sp).is_some()
+}
+
+/// Plica hecha de trozos sueltos, algo corridos unos de otros (libros antiguos): por la derecha sube y por la izquierda baja.
+fn broken_stem(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool {
+    let ink = |x: usize, y: isize| y >= 0 && (y as usize) < h && (x.saturating_sub(1)..=(x + 1).min(w - 1)).any(|x| bin[y as usize * w + x] == 1);
+    let stem = |x: usize, dir: isize| -> bool {
+        let from = cy as isize + dir * (0.4 * sp) as isize;
+        let (mut last, mut seen) = (0, 0);
+        for k in 0..=(4.0 * sp) as isize {
+            if ink(x, from + dir * k) {
+                (last, seen) = (k, seen + 1);
+            } else if (k - last) as f32 > 0.45 * sp {
+                break;
+            }
+        }
+        last as f32 >= 1.9 * sp && seen as f32 >= 0.8 * last as f32
+    };
+    let slack = (0.15 * sp) as usize;
+    (c.x1.saturating_sub(slack)..=(c.x1 + slack).min(w - 1)).any(|x| stem(x, -1)) || (c.x0.saturating_sub(slack)..=c.x0 + slack).any(|x| stem(x, 1))
 }
 
 /// Plica que no llega a tocar su cabeza (algunas fuentes de Finale dejan un pelo de blanco): por la derecha acaba a la altura

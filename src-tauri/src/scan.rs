@@ -577,3 +577,210 @@ pub fn double(gray: &[u8], w: usize, h: usize) -> Vec<u8> {
 pub fn crisp(gray: &[u8], w: usize, h: usize, force: f32) -> Vec<u8> {
     sharpen_by(gray, w, h, force, 40.0)
 }
+
+/// Espacio entre líneas de la página (lo que separa cinco trazos seguidos de una columna), sin buscar aún los pentagramas.
+fn space_of(ink: &[bool], w: usize, h: usize) -> Option<f32> {
+    let mut hits = [0usize; 80];
+    for x in (0..w).step_by(3) {
+        let mids: Vec<usize> = strokes(h, &|y| ink[y * w + x]).iter().filter(|r| r.1 - r.0 < 12).map(|r| r.0 + r.1).collect();
+        for m in mids.windows(5) {
+            let steps = [m[1] - m[0], m[2] - m[1], m[3] - m[2], m[4] - m[3]];
+            let (lo, hi) = (steps.iter().min()?, steps.iter().max()?);
+            let sp = (m[4] - m[0] + 4) / 8;
+            if hi - lo <= 4 + sp / 6 && (6..80).contains(&sp) {
+                hits[sp] += 1;
+            }
+        }
+    }
+    let (sp, n) = (1..79).map(|d| (d, hits[d - 1] + hits[d] + hits[d + 1])).max_by_key(|p| p.1)?;
+    let mean = (sp - 1..=sp + 1).map(|d| d * hits[d]).sum::<usize>() as f32 / n.max(1) as f32;
+    (n >= 40).then_some(mean)
+}
+
+/// Tramos seguidos (desde, hasta sin incluir) donde se cumple `on`.
+fn strokes(len: usize, on: &dyn Fn(usize) -> bool) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut from = None;
+    for i in 0..=len {
+        match (from, i < len && on(i)) {
+            (None, true) => from = Some(i),
+            (Some(a), false) => {
+                out.push((a, i));
+                from = None;
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Completa las cinco líneas de cada pentagrama: se sigue de columna en columna y se pinta lo que falta, si el corte es corto.
+fn join_lines(ink: &mut [bool], out: &mut [u8], w: usize, h: usize, sp: f32) {
+    // (última columna, primera línea y espacio de cada columna en que se ven las cinco)
+    let mut tracks: Vec<Vec<(usize, f32, f32)>> = Vec::new();
+    for x in (0..w).step_by(2) {
+        let runs = strokes(h, &|y| ink[y * w + x]);
+        let mids: Vec<f32> = runs.iter().filter(|r| (r.1 - r.0) as f32 <= 0.35 * sp).map(|r| (r.0 + r.1 - 1) as f32 / 2.0).collect();
+        for m in mids.windows(5) {
+            let own = (m[4] - m[0]) / 4.0;
+            if (own - sp).abs() > 0.06 * sp || m.windows(2).any(|p| (p[1] - p[0] - own).abs() > 0.12 * sp) {
+                continue;
+            }
+            let near = |t: &&mut Vec<(usize, f32, f32)>| {
+                let last = t[t.len() - 1];
+                (last.1 - m[0]).abs() <= 0.15 * sp + 0.02 * (x - last.0) as f32 && ((x - last.0) as f32) < 12.0 * sp
+            };
+            match tracks.iter_mut().filter(near).max_by_key(|t| t.len()) {
+                Some(t) => t.push((x, m[0], own)),
+                None => tracks.push(vec![(x, m[0], own)]),
+            }
+        }
+    }
+    for t in tracks.iter().filter(|t| t.len() >= 20 && (t[t.len() - 1].0 - t[0].0) as f32 >= 8.0 * sp) {
+        // la mediana de nueve columnas quita los saltos
+        let calm: Vec<(usize, f32, f32)> = (0..t.len())
+            .map(|i| {
+                let near = &t[i.saturating_sub(4)..(i + 5).min(t.len())];
+                let mid = |f: &dyn Fn(&(usize, f32, f32)) -> f32| {
+                    let mut v: Vec<f32> = near.iter().map(f).collect();
+                    v.sort_by(|a, b| a.total_cmp(b));
+                    v[v.len() / 2]
+                };
+                (t[i].0, mid(&|p| p.1), mid(&|p| p.2))
+            })
+            .collect();
+        for line in 0..5 {
+            // altura de la línea en cada columna y si se ve
+            let mut path: Vec<(usize, usize, bool)> = Vec::new();
+            for p in calm.windows(2) {
+                for x in p[0].0..p[1].0 {
+                    let part = (x - p[0].0) as f32 / (p[1].0 - p[0].0) as f32;
+                    let at = |q: &(usize, f32, f32)| q.1 + line as f32 * q.2;
+                    let y = (at(&p[0]) * (1.0 - part) + at(&p[1]) * part).round() as usize;
+                    path.push((x, y.min(h - 2).max(1), (y.saturating_sub(1)..=y + 1).any(|y| y < h && ink[y * w + x])));
+                }
+            }
+            // (se repasa entera: a trozos es tan fina que salta de una fila a otra)
+            for (a, b) in strokes(path.len(), &|i| !path[i].2) {
+                if (b - a) as f32 <= 1.5 * sp {
+                    path[a..b].iter_mut().for_each(|p| p.2 = true);
+                }
+            }
+            for &(x, y, _) in path.iter().filter(|p| p.2) {
+                for y in y..=y + (sp > 16.0) as usize {
+                    (ink[y * w + x], out[y * w + x]) = (true, 0);
+                }
+            }
+        }
+    }
+}
+
+/// Repasa las plicas y las barras de compás: sus trozos van algo corridos unos de otros y ninguna columna las recorre enteras.
+fn join_stems(ink: &[bool], out: &mut [u8], w: usize, h: usize, sp: f32, thin: usize) {
+    // tinta de la columna y sus dos vecinas, y si es un trazo fino
+    let near = |x: usize, y: usize| (x - 1..=x + 1).any(|x| ink[y * w + x]);
+    let slim = |x: usize, y: usize| {
+        let Some(x) = [x, x - 1, x + 1].into_iter().find(|&x| ink[y * w + x]) else { return false };
+        let l = (1..=x.min(thin + 1)).take_while(|&k| ink[y * w + x - k]).count();
+        l + 1 + (1..=thin + 1).take_while(|&k| x + k < w && ink[y * w + x + k]).count() <= thin
+    };
+    // (columna, desde, hasta, filas con tinta en la propia columna)
+    let mut found: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for x in 1..w - 1 {
+        let runs: Vec<(usize, usize)> = strokes(h, &|y| near(x, y));
+        let mut i = 0;
+        while i < runs.len() {
+            let mut j = i;
+            while j + 1 < runs.len() && (runs[j + 1].0 - runs[j].1) as f32 <= 0.5 * sp {
+                j += 1;
+            }
+            let mut own = &runs[i..=j];
+            i = j + 1;
+            // (una línea del pentagrama cerca de la punta no es parte de la plica)
+            let line = |r: &(usize, usize)| ((r.1 - r.0) as f32) < 0.25 * sp;
+            while own.len() > 1 && line(&own[0]) { own = &own[1..]; }
+            while own.len() > 1 && line(&own[own.len() - 1]) { own = &own[..own.len() - 1]; }
+            let (a, b) = (own[0].0, own[own.len() - 1].1);
+            let full: usize = own.iter().map(|r| r.1 - r.0).sum();
+            let fine = (a..b).filter(|&y| slim(x, y)).count();
+            if (b - a) as f32 >= 2.0 * sp && full * 10 >= (b - a) * 7 && fine as f32 >= 0.5 * sp && fine * 10 >= (b - a) * 2 {
+                found.push((x, a, b, (a..b).filter(|&y| ink[y * w + x]).count()));
+            }
+        }
+    }
+    // de varias columnas seguidas, la que más tinta tiene
+    for &(x, a, b, own) in &found {
+        let beaten = found.iter().any(|o| o.0 != x && o.0.abs_diff(x) <= 3 && o.1 < b && o.2 > a && (o.3, o.0) > (own, x));
+        if !beaten {
+            for y in a..b {
+                (out[y * w + x], out[y * w + x + 1]) = (0, 0);
+            }
+        }
+    }
+}
+
+/// Música impresa con tipos sueltos (libros antiguos): las líneas, las barras y las plicas están hechas de trozos que no llegan
+/// a tocarse. Une los trozos, o devuelve None si la página no es así.
+pub fn mend(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
+    if w < 100 || h < 100 {
+        return None;
+    }
+    let flat = whiten(gray, w, h);
+    let page: &[u8] = flat.as_deref().unwrap_or(gray);
+    let mut ink: Vec<bool> = page.iter().map(|&v| v < 160).collect();
+    let sp = space_of(&ink, w, h)?;
+    let mut out = page.to_vec();
+    // a lo ancho: cortes entre dos trozos largos de línea o de barra
+    let (gap, long) = ((0.3 * sp).max(2.0) as usize, (0.6 * sp) as usize);
+    let (mut cuts, mut length) = (0usize, 0usize);
+    let mut fill = Vec::new();
+    for y in 0..h {
+        let runs = strokes(w, &|x| ink[y * w + x]);
+        length += runs.iter().map(|r| r.1 - r.0).filter(|&l| l as f32 > 3.0 * sp).sum::<usize>();
+        for p in runs.windows(2) {
+            let (a, b) = (p[0], p[1]);
+            if b.0 - a.1 <= gap && a.1 - a.0 >= long && b.1 - b.0 >= long {
+                cuts += ((a.1 - a.0).min(b.1 - b.0) as f32 > 1.5 * sp) as usize;
+                fill.extend((a.1..b.0).map(|x| y * w + x));
+            }
+        }
+    }
+    if std::env::var("MEND").is_ok() {
+        eprintln!("mend sp {sp} cortes {cuts} por 100 espacios {}", cuts as f32 * 100.0 * sp / length.max(1) as f32);
+    }
+    if cuts < 20 || (cuts as f32) * 100.0 * sp < 3.0 * length as f32 {
+        return None;
+    }
+    for i in fill {
+        (ink[i], out[i]) = (true, 0);
+    }
+    join_lines(&mut ink, &mut out, w, h, sp);
+    // a lo alto: una plica fina y lo que sigue por arriba o por abajo, sea otro trozo, la cabeza o la barra
+    let (gap, thin) = ((0.5 * sp) as usize, (0.28 * sp).max(3.0) as usize);
+    let width = |x: usize, y: usize| {
+        let l = (1..=x.min(thin + 1)).take_while(|&k| ink[y * w + x - k]).count();
+        l + 1 + (1..=thin + 1).take_while(|&k| x + k < w && ink[y * w + x + k]).count()
+    };
+    let mut fill = Vec::new();
+    for x in 0..w {
+        let runs = strokes(h, &|y| ink[y * w + x]);
+        for p in runs.windows(2) {
+            let (a, b) = (p[0], p[1]);
+            if b.0 - a.1 > gap || a.1 - a.0 < 2 || b.1 - b.0 < 2 {
+                continue;
+            }
+            // filas finas seguidas desde el corte
+            let up = (0..a.1 - a.0).take_while(|&k| width(x, a.1 - 1 - k) <= thin).count() as f32;
+            let down = (0..b.1 - b.0).take_while(|&k| width(x, b.0 + k) <= thin).count() as f32;
+            let tall = |r: (usize, usize)| (r.1 - r.0) as f32 >= 0.3 * sp;
+            if up >= 0.3 * sp && tall(b) || down >= 0.3 * sp && tall(a) {
+                fill.extend((a.1..b.0).map(|y| y * w + x));
+            }
+        }
+    }
+    for i in fill {
+        (ink[i], out[i]) = (true, 0);
+    }
+    join_stems(&ink, &mut out, w, h, sp, thin);
+    Some(out)
+}
