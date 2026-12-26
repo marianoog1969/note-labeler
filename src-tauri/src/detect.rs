@@ -2370,7 +2370,10 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
     let rows: Vec<(usize, usize)> = (yc.saturating_sub(m)..=(yc + m).min(h - 1)).map(row).collect();
     // (entre dos barras rectas el centro cae en la propia barra)
     let open = (yc.saturating_sub(m)..=(yc + m).min(h - 1)).any(|y| bin[y * w + mid] == 0);
-    let whole = open && rows.iter().all(|r| r.0 as f32 >= 0.26 * sp && r.1 as f32 >= 1.52 * sp);
+    // (si es bien ancha basta con las filas de los extremos: en las de en medio puede haber una línea del pentagrama)
+    let walls = |r: &(usize, usize), wide: f32| r.0 as f32 >= 0.26 * sp && r.1 as f32 >= wide * sp;
+    let ends = [rows[0], rows[rows.len() - 1]].iter().all(|r| walls(r, 1.58) && r.1 as f32 <= 1.85 * sp);
+    let whole = open && (ends || rows.iter().all(|r| walls(r, 1.52)));
     // (la plica propia de una blanca sale de su borde hacia un solo lado, y al otro lado la de la otra voz sigue hacia el
     // contrario; los palos de un sostenido siguen los dos por arriba y por abajo, y los de un grupo, los dos hacia el mismo)
     let past = (0.8 * sp) as usize;
@@ -3591,7 +3594,7 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
 /// La plica acaba en su barra de fuera. Si más allá hay otra barra y la plica no llena el blanco que las separa, esa barra es
 /// de otro pentagrama que queda casi pegado.
 fn own_tip(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), up: bool, cy: f32, sp: f32) -> (usize, usize) {
-    let d = ((0.4 * sp).round() as usize).max(3);
+    let d = ((0.4 * sp).round() as usize).max(2);
     if col < d || col + d >= w {
         return (s, e);
     }
@@ -3599,9 +3602,14 @@ fn own_tip(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), 
     let thick = (0.35 * sp).round() as usize;
     let len = if up { cy as usize - s.min(cy as usize) } else { e.saturating_sub(cy as usize) };
     let at = |k: usize| if up { (cy as usize).saturating_sub(k) } else { cy as usize + k };
+    // columnas de la plica, medidas lejos de la cabeza y de la punta (al ampliar la letra pequeña sale más ancha)
+    let mid = at((1.2 * sp) as usize);
+    let wide = (0.15 * sp) as usize;
+    let from = (1..=wide).take_while(|&j| col > j && ink(col - j, mid)).last().map_or(col - 1, |j| col - j);
+    let to = (1..=wide).take_while(|&j| ink(col + j, mid)).last().map_or(col + 1, |j| col + j);
     for k in (1.5 * sp) as usize..len {
         // un blanco en la plica y a los dos lados, con una barra justo antes y otra justo después
-        if (col - 2..=col + 2).any(|x| ink(x, at(k))) {
+        if (from..=to).any(|x| ink(x, at(k))) {
             continue;
         }
         let bar = |x: usize| (1..=thick).all(|j| ink(x, at(k - j)));
