@@ -2410,7 +2410,11 @@ fn twin_stems(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
     // (con las barras muy juntas e inclinadas el hueco es un triángulo que no llega a una plica, y las plicas son más cortas)
     let (least, pad) = if gap <= 0.18 && (x1 - x0) as f32 >= 0.75 * sp { (1.0, 0.7) } else { (1.6, 0.25) };
     let pad = (pad * sp).ceil() as usize;
-    [true, false].iter().any(|&down| (x0.saturating_sub(pad)..x0).any(|x| long(x, down, least)) && (x1 + 1..=x1 + pad).any(|x| long(x, down, least)))
+    // (las barras llegan hasta las plicas; entre una blanca y la plica de la nota de al lado hay blanco)
+    let solid = |a: usize, b: usize| (o.y0 + e..=o.y1.saturating_sub(e)).any(|y| (a..=b).filter(|&x| x < x0 || x > x1).all(|x| x < w && clean[y * w + x] == 1));
+    [true, false].iter().any(|&down| {
+        (x0.saturating_sub(pad)..x0).any(|x| long(x, down, least) && solid(x, x0)) && (x1 + 1..=x1 + pad).any(|x| long(x, down, least) && solid(x1, x))
+    })
 }
 
 /// ¿Es un hueco entre dos signos (un corchete y un silencio, una plica y un sostenido)? Desde el centro de una cabeza el
@@ -5772,19 +5776,16 @@ fn detect_rests(
             continue;
         }
         // las alteraciones (♭ ♯ ♮) tienen un trazo vertical largo; el zigzag de un silencio no
+        let longest_in = |xa: usize, xb: usize| {
+            let run = |x: usize| (c.y0..=c.y1).fold((0usize, 0usize), |(run, best), y| if clean[y * w + x] == 1 { (run + 1, best.max(run + 1)) } else { (0, best) }).1;
+            (xa..=xb).map(run).max().unwrap_or(0)
+        };
+        let longest = longest_in(c.x0, c.x1);
+        // (dos notas de adorno unidas por sus barras también hacen zigzag, pero acaban a la derecha en una plica recta)
+        if kind == "quarter" && longest_in(c.x1.saturating_sub((0.2 * sp) as usize), c.x1) as f32 >= 2.0 * sp {
+            continue;
+        }
         if !sure && matches!(kind, "quarter" | "sixteenth" | "eighth") {
-            let mut longest = 0usize;
-            for x in c.x0..=c.x1 {
-                let mut run = 0usize;
-                for y in c.y0..=c.y1 {
-                    if clean[y * w + x] == 1 {
-                        run += 1;
-                        longest = longest.max(run);
-                    } else {
-                        run = 0;
-                    }
-                }
-            }
             // ...pero sólo es alteración si tiene una nota justo a la derecha (algunos silencios de negra tienen un trazo casi vertical)
             let acc_like = notes.iter().any(|n| n.staff == si && n.x > c.x1 as f32 && n.x - (c.x1 as f32) < 2.0 * sp && (n.y - cy).abs() < 2.0 * sp);
             if longest as f32 >= 2.25 * sp || (longest as f32 >= 1.7 * sp && acc_like) {

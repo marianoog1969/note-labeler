@@ -12,7 +12,7 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Dos voces en un pentagrama: cabezas pegadas o en la misma columna, cada una con su plica; puntillo de cada voz; blancas y redondas junto a la nota de la otra voz.
 - Corchetes rectos de Harmony Assistant, puntillos que tocan una ligadura, blancas pegadas a su sostenido o a una línea adicional, y claves de fa a mitad de línea que se leían como silencios.
 - Notas falsas en «D.C.», en el signo de segno y entre un corchete y un silencio.
-- Medido contra la solución, de 3.1.0 a esta versión: Folkoteca Galega (355 partituras, 60.459 notas), duraciones mal 138 → 12, sin notas perdidas ni falsas; dúos 161 → 145; lieder 344 → 315 y notas perdidas 19 → 11; Joplin 21 → 17; letra pequeña, notas falsas 29 → 23. En 565 PDF reales, 10 errores menos y ninguno nuevo.
+- Medido contra la solución, de 3.1.0 a esta versión: Folkoteca Galega (355 partituras, 60.459 notas), duraciones mal 138 → 12, sin notas perdidas ni falsas; dúos 161 → 145; lieder 344 → 315 y notas perdidas 19 → 11; Joplin 21 → 17; letra pequeña, notas falsas 29 → 23. En 565 PDF reales, 10 errores menos y ninguno nuevo. En 1.327 bailes (175.136 notas), duraciones mal 127 → unas 70 y notas falsas 27 → 6.
 - Banco nuevo `bench_silencios.py` (silencios), y `bench_pos.py` admite una foto de móvil simulada (`FOTO=2`) y una mala (`FOTO=3`).
 
 ## 3.1.0
