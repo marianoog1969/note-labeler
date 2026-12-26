@@ -2047,9 +2047,132 @@ fn without_heads(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[No
 fn find_signs(comps: &[Comp], clean: &[u8], w: usize, sp: f32) -> Vec<Sign> {
     let mut out = Vec::new();
     for c in comps {
-        split_signs(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, 0, &mut out);
+        if split_signs(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, 0, &mut out) {
+            continue;
+        }
+        let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
+        if (0.7..=1.7).contains(&cw) && (3.2..=5.6).contains(&ch) {
+            stepped_signs(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, &mut out);
+        } else if cw > 2.5 && ch <= 8.0 {
+            signs_on_slur(clean, w, c, sp, &mut out);
+        }
     }
     out
+}
+
+/// Dos signos de un acorde, uno encima del otro, que se rozan donde sus alturas se solapan (el palo derecho de un ♮ baja
+/// junto al palo de un ♭): el corte hace un escalón.
+fn stepped_signs(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32, out: &mut Vec<Sign>) {
+    let (pw, ph) = (x1 - x0 + 1, y1 - y0 + 1);
+    let near = (1.3 * sp) as usize;
+    let far = (1.3 * sp) as usize;
+    if ph <= near * 2 {
+        return;
+    }
+    let read = |keep: &dyn Fn(usize, usize) -> bool| -> Option<Sign> {
+        let img: Vec<u8> = (0..pw * ph).map(|i| if keep(i % pw, i / pw) { clean[(y0 + i / pw) * w + x0 + i % pw] } else { 0 }).collect();
+        let b = trim(&img, pw, (0, 0, pw - 1, ph - 1))?;
+        let g = read_sign(&img, pw, b, sp)?;
+        Some(Sign { x0: g.x0 + x0, x1: g.x1 + x0, center: g.center + y0 as f32, ..g })
+    };
+    for c in (2..pw.saturating_sub(1)).step_by(2) {
+        for l in (near..ph - near).step_by(2) {
+            for r in (l.saturating_sub(far).max(near)..(l + far).min(ph - near)).step_by(2) {
+                let above = |x: usize, y: usize| y <= if x < c { l } else { r };
+                // (sólo cortes que no parten ningún trazo largo)
+                let cut = (0..pw).filter(|&x| { let y = if x < c { l } else { r }; clean[(y0 + y) * w + x0 + x] == 1 && clean[(y0 + y + 1) * w + x0 + x] == 1 }).count();
+                if cut as f32 > 0.35 * sp {
+                    continue;
+                }
+                let Some(p) = read(&above) else { continue };
+                let Some(q) = read(&|x, y| !above(x, y)) else { continue };
+                if q.center - p.center >= 0.9 * sp {
+                    out.extend([p, q]);
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// Signos que toca o cruza una ligadura de expresión: se sigue su trazo de lado a lado del signo y se borra donde no hay
+/// nada más.
+fn signs_on_slur(clean: &[u8], w: usize, c: &Comp, sp: f32, out: &mut Vec<Sign>) {
+    let runs: Vec<Vec<(usize, usize)>> = (c.x0..=c.x1).map(|x| runs_in(clean, w, x, c.y0, c.y1)).collect();
+    let thin = 0.45 * sp;
+    let slur = |k: usize| runs[k].len() == 1 && ((runs[k][0].1 - runs[k][0].0 + 1) as f32) < thin;
+    let n = runs.len();
+    let mut k = 0;
+    while k < n {
+        if slur(k) {
+            k += 1;
+            continue;
+        }
+        let a = k;
+        while k < n && !slur(k) { k += 1; }
+        let b = k - 1;
+        let wide = (b - a + 1) as f32;
+        // (el arranque de la ligadura puede ensanchar un poco el bulto)
+        if !(0.5 * sp..=1.9 * sp).contains(&wide) {
+            continue;
+        }
+        let (m, pw, ph) = (2, b - a + 5, c.y1 - c.y0 + 1);
+        let mut img = vec![0u8; pw * ph];
+        for q in a..=b {
+            for &(p, r) in &runs[q] {
+                (p..=r).for_each(|y| img[(y - c.y0) * pw + q - a + m] = 1);
+            }
+        }
+        // la ligadura a los dos lados (o a uno solo, si acaba en el signo) y su inclinación
+        let side = |at: Option<usize>, dir: isize| -> Option<(f32, f32, f32)> {
+            let q = at?;
+            let e = q.checked_add_signed(dir * 3).filter(|&e| e < n && slur(e))?;
+            let mid = |q: usize| (runs[q][0].0 + runs[q][0].1) as f32 / 2.0;
+            Some((mid(q), (mid(q) - mid(e)) / 3.0, (runs[q][0].1 - runs[q][0].0 + 1) as f32))
+        };
+        let (l, r) = (side(a.checked_sub(1).filter(|&q| slur(q)), -1), side(Some(b + 1).filter(|&q| q < n && slur(q)), 1));
+        if l.is_none() && r.is_none() {
+            continue;
+        }
+        for q in a..=b {
+            let (dl, dr) = ((q + 1 - a) as f32, (b + 1 - q) as f32);
+            let (y, t) = match (l, r) {
+                (Some(l), Some(r)) => ((l.0 * dr + r.0 * dl) / (dl + dr), l.2.max(r.2)),
+                (Some(l), None) => (l.0 + l.1 * dl, l.2),
+                (None, Some(r)) => (r.0 + r.1 * dr, r.2),
+                _ => continue,
+            };
+            for &(p, e) in &runs[q] {
+                if (e - p + 1) as f32 <= t + 2.0 && ((p + e) as f32 / 2.0 - y).abs() <= 0.3 * sp + 1.0 {
+                    (p..=e).for_each(|y| img[(y - c.y0) * pw + q - a + m] = 0);
+                }
+            }
+        }
+        // (lo que queda suelto no cuenta)
+        let Some(big) = components(&img, pw, ph).into_iter().max_by_key(|c| c.area) else { continue };
+        let mut found = Vec::new();
+        if split_signs(&img, pw, (big.x0, big.y0, big.x1, big.y1), sp, 1, &mut found) {
+            let (dx, dy) = (c.x0 + a, c.y0 as f32);
+            out.extend(found.into_iter().map(|g| Sign { x0: g.x0 + dx - m, x1: g.x1 + dx - m, center: g.center + dy, ..g }));
+        }
+    }
+}
+
+/// El signo de una caja en la que asoman además restos de otra cosa (un trozo de plica, de línea): sólo su mancha mayor.
+fn main_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32) -> Option<Sign> {
+    let (pw, ph) = (x1 - x0 + 1, y1 - y0 + 1);
+    if (pw as f32) < 0.5 * sp || (ph as f32) < 1.8 * sp {
+        return None;
+    }
+    let img: Vec<u8> = (y0..=y1).flat_map(|y| clean[y * w + x0..=y * w + x1].iter().copied()).collect();
+    let all = components(&img, pw, ph);
+    let big = all.iter().max_by_key(|c| c.area)?;
+    // (la caja puede rozar la mancha de al lado: casi toda la tinta tiene que ser suya)
+    if all.len() < 2 || big.area * 10 < all.iter().map(|c| c.area).sum::<usize>() * 7 {
+        return None;
+    }
+    let g = read_sign(&img, pw, (big.x0, big.y0, big.x1, big.y1), sp)?;
+    Some(Sign { x0: g.x0 + x0, x1: g.x1 + x0, center: g.center + y0 as f32, ..g })
 }
 
 /// Signos de una mancha. Dos signos de un acorde que se rozan forman una sola: se busca el corte que deja un signo a cada lado.
@@ -2060,7 +2183,7 @@ fn split_signs(clean: &[u8], w: usize, b: (usize, usize, usize, usize), sp: f32,
             return true;
         }
     }
-    if let Some(g) = read_sign(clean, w, b, sp) {
+    if let Some(g) = read_sign(clean, w, b, sp).or_else(|| if depth > 0 { main_sign(clean, w, b, sp) } else { None }) {
         out.push(g);
         return true;
     }
@@ -2076,7 +2199,9 @@ fn split_signs(clean: &[u8], w: usize, b: (usize, usize, usize, usize), sp: f32,
     for (p, q) in sides.chain(stacked) {
         let (Some(p), Some(q)) = (trim(clean, w, p), trim(clean, w, q)) else { continue };
         let mut both = Vec::new();
-        if split_signs(clean, w, p, sp, 2, &mut both) && split_signs(clean, w, q, sp, depth + 1, &mut both) {
+        // (medio ♯ o medio ♮ se parece a un ♭: el corte no puede atravesar su panza)
+        let sliced = |g: &Sign| g.kind == "b" && g.x1 < x1 && (y0..=y1).filter(|&y| clean[y * w + g.x1] == 1 && clean[y * w + g.x1 + 1] == 1).count() >= 3;
+        if split_signs(clean, w, p, sp, 2, &mut both) && split_signs(clean, w, q, sp, depth + 1, &mut both) && !both.iter().any(sliced) {
             out.append(&mut both);
             return true;
         }
@@ -2198,7 +2323,13 @@ fn read_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usi
     let (kind, center) = match strokes[..] {
         // ♭: un trazo a la izquierda y la panza abajo, a su derecha
         [t] if thin(&t) && cw >= 0.55 && (t.0 - x0) as f32 <= 0.2 * sp && (x1 - t.1) as f32 >= 0.35 * sp => {
-            let top = (y0..=y1).find(|&y| (t.1 + 1 + (0.25 * sp) as usize..=x1).any(|x| clean[y * w + x] == 1))? as f32;
+            // (arriba puede quedar un resto de línea junto al palo: la panza se sigue desde abajo)
+            let right = |y: usize| (t.1 + 1 + (0.25 * sp) as usize..=x1).any(|x| clean[y * w + x] == 1);
+            let low = (y0..=y1).rev().find(|&y| right(y))?;
+            let gap = (0.25 * sp) as usize + 1;
+            let mut top = low;
+            while let Some(k) = (1..=gap).find(|&k| top >= y0 + k && right(top - k)) { top -= k; }
+            let top = top as f32;
             // la panza ocupa la mitad de abajo; un corchete o una cabeza de adorno no
             if !(0.85 * sp..=1.6 * sp).contains(&(bottom - top)) || bottom - (t.3 as f32) > 0.35 * sp || top - top_y < 0.7 * sp {
                 return None;
@@ -3977,7 +4108,12 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             };
             let (mut runs, _, mut bars) = count(wa, wb);
             // (una ligadura entre las dos plicas, casi pegada a la barra: la mitad de gruesa, una segunda barra mide lo mismo)
-            if let (2, &[a, b]) = (runs, &bars[..]) {
+            // (a la derecha pueden ser corchetes, y el segundo es más fino: la barra sigue más allá)
+            let beam = || {
+                let (far, tip) = (col + (1.6 * sp) as usize, if up { s } else { e });
+                far < w && runs_in(dark, w, far, tip.saturating_sub((1.2 * sp) as usize), (tip + (1.2 * sp) as usize).min(h - 1)).iter().any(|r| (r.1 - r.0 + 1) as f32 >= 0.45 * sp)
+            };
+            if let (2, &[a, b], true) = (runs, &bars[..], side == -1 || beam()) {
                 // (la barra inclinada sobresale de la punta de la plica: ese trozo también es suyo)
                 let ink = |y: usize| dark[y * w + x] == 1;
                 let over = if up { (1..=(sp as usize).min(s)).take_while(|&k| ink(s) && ink(s - k)).count() } else { (1..=(sp as usize).min(h - 1 - e)).take_while(|&k| ink(e) && ink(e + k)).count() };
@@ -4077,7 +4213,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         }
     }
     if !hollow {
-        if most >= 1 && tremolo(dark, w, h, col, (s, e), up, cy, sp) {
+        if most >= 1 && tremolo(dark, w, h, col, (s, e), up, cy, sp, most) {
             most = 0;
         } else if most < 2 {
             most = most.max(thin_flags(bin, dark, w, h, col, (s, e), up, cy, sp));
@@ -4191,7 +4327,7 @@ fn runs_in(img: &[u8], w: usize, x: usize, ya: usize, yb: usize) -> Vec<(usize, 
 /// Trémolo o redoble: una, dos o tres rayas cortas que cruzan la plica y sobresalen lo mismo por los dos lados, lejos de la punta.
 /// No son barras: una barra llega a la plica de otra nota y sale de la punta.
 #[allow(clippy::too_many_arguments)]
-fn tremolo(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), up: bool, cy: f32, sp: f32) -> bool {
+fn tremolo(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), up: bool, cy: f32, sp: f32, most: u8) -> bool {
     let near = (0.4 * sp).round() as usize;
     if col < (2.0 * sp) as usize || col + (2.0 * sp) as usize >= w {
         return false;
@@ -4215,7 +4351,8 @@ fn tremolo(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), 
             .collect()
     };
     let (left, right) = (side(false), side(true));
-    if left.is_empty() || left.len() != right.len() {
+    // (una raya sola con más corchetes es otra cosa: se cuentan como están)
+    if left.is_empty() || left.len() != right.len() || left.len() == 1 && most != 1 {
         return false;
     }
     let short = |d: f32| (0.45 * sp..=1.35 * sp).contains(&d);
@@ -5884,6 +6021,10 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
             // todos los trozos juntos o, si encima asoma el pie de un texto, el mayor
             let whole = parts.iter().fold(None, |f: Option<Comp>, c| Some(f.map_or(**c, |f| join(f, c))))?;
             let (c, d) = read(whole).or_else(|| read(**parts.iter().max_by_key(|c| c.area)?))?;
+            // (lejos de la barra, sólo si lleva corchete: allí empieza la letra de la canción)
+            if (if l.2 { edge - c.y0 as f32 } else { c.y1 as f32 - edge }) > 3.0 * sp && tuplet_bracket(bin, w, &c, sp).is_none() {
+                return None;
+            }
             let ch = (c.y1 - c.y0 + 1) as f32;
             // con otra letra o cifra al lado es texto: un tempo («= 120»), un título, la letra de la canción. Si es justo el
             // número de notas de un grupo largo, sólo si va pegada («D.S. al Coda» puede acabar cerca del «7»)
@@ -6006,7 +6147,8 @@ fn implied_tuplets(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
             *votes.entry(key(sum)).or_default() += 1.0;
         } else {
             let (mut less, mut end) = (0.0, 0);
-            for g in gs.iter().filter(|g| starts_after(g, &mut end)) {
+            // (una nota con puntillo suelta no dice nada del compás)
+            for g in gs.iter().filter(|g| g.len() > 1 && starts_after(g, &mut end)) {
                 less += total(&slots[g.clone()]) / 3.0;
             }
             *votes.entry(key(sum)).or_default() += 0.5;
