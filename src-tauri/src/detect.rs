@@ -386,12 +386,22 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         }
     }
 
+    // Signos entre paréntesis, ya sueltos de las cabezas macizas: sus huecos no son cabezas
+    let bracketed: Vec<Sign> = {
+        let loose = without_heads(&clean0, w, h, &staves, &notes, &head_boxes);
+        let marks = components(&loose, w, h);
+        let mut signs = find_signs(&marks, &loose, w, sp);
+        widen_to_brackets(&mut signs, &marks, &loose, w, sp);
+        signs.into_iter().filter(|g| (g.x1 - g.x0) as f32 >= 1.5 * sp).collect()
+    };
+
     // Cabezas huecas (blancas y redondas)
     // el cuadrado central de un sostenido es un hueco cerrado: no es una blanca
     let hollows: Vec<Hollow> = detect_hollow(&bin_h, &faint, &bin_line, w, h, &staves, sp)
         .into_iter()
         .filter(|hh| !sharp_like(&bin, w, h, &Comp { x0: hh.x0, y0: hh.y0, x1: hh.x1, y1: hh.y1, area: 0, sx: 0.0, sy: 0.0, wide_scan: false }, hh.cy, sp))
         .filter(|hh| !flat_like(&bin_line, w, h, hh, sp))
+        .filter(|hh| !bracketed.iter().any(|g| hh.cx > g.x0 as f32 && hh.cx < g.x1 as f32 && (hh.cy - g.center).abs() < sp))
         .filter(|hh| !flag_at_barline(bin, w, h, &staves, hh, sp))
         // el blanco que queda entre una alteración y su nota, a la misma altura y casi encima de ella, tampoco
         .filter(|hh| !notes.iter().any(|n| (n.x - hh.cx).abs() < sp && (n.y - hh.cy).abs() < 0.3 * sp))
@@ -459,7 +469,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     for si in 0..staves.len() {
         let heads: Vec<usize> = (0..notes.len()).filter(|&i| notes[i].staff == si).map(|i| note_boxes[i].0.saturating_sub(if notes[i].hollow { (0.4 * staves[si].sp) as usize } else { 0 })).collect();
         key = staves[si].key.unwrap_or(key);
-        staves[si].keys = key_changes(&bin, &clean, w, h, &staves[si], &heads, key);
+        staves[si].keys = key_changes(&bin, &clean, w, h, &staves[si], &heads, &bracketed, key);
         key = staves[si].keys.last().map_or(key, |k| k.1);
     }
 
@@ -1985,6 +1995,10 @@ fn split_signs(clean: &[u8], w: usize, b: (usize, usize, usize, usize), sp: f32,
         out.push(g);
         return true;
     }
+    if let Some(g) = without_spurs(clean, w, b, sp).and_then(|b| read_sign(clean, w, b, sp)) {
+        out.push(g);
+        return true;
+    }
     let (x0, y0, x1, y1) = b;
     let (cw, ch) = ((x1 - x0 + 1) as f32 / sp, (y1 - y0 + 1) as f32 / sp);
     if depth == 2 || cw > 3.4 || !(1.8..=9.0).contains(&ch) || (cw < 1.5 && ch < 3.6) {
@@ -2003,6 +2017,15 @@ fn split_signs(clean: &[u8], w: usize, b: (usize, usize, usize, usize), sp: f32,
         }
     }
     false
+}
+
+/// La caja sin los restos de una línea del pentagrama que asoman a los lados; `None` si no asoma ninguno.
+fn without_spurs(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32) -> Option<(usize, usize, usize, usize)> {
+    let spur = |x: usize| (y0..=y1).filter(|&y| clean[y * w + x] == 1).count() as f32 <= 0.2 * sp;
+    let reach = (0.45 * sp) as usize;
+    let a = (x0..=x1).take(reach).take_while(|&x| spur(x)).count();
+    let b = (x0..=x1).rev().take(reach).take_while(|&x| spur(x)).count();
+    (a + b > 0 && x0 + a < x1 - b).then(|| trim(clean, w, (x0 + a, y0, x1 - b, y1))).flatten()
 }
 
 /// ¿Es un paréntesis? Un arco alto y estrecho: las puntas quedan a un lado y el centro al otro.
@@ -2028,14 +2051,22 @@ fn bracket_arc(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, u
 /// Signo y sus dos paréntesis fundidos en una mancha por una línea del pentagrama: la caja del signo, sin ellos.
 fn bracketed_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32) -> Option<Sign> {
     let cw = (x1 - x0 + 1) as f32 / sp;
-    if !(1.6..=2.7).contains(&cw) {
+    if !(1.1..=2.7).contains(&cw) {
         return None;
     }
     let widths = || (0.3 * sp) as usize..=(0.6 * sp) as usize;
     let edge = |a: usize, b: usize, open: bool| trim(clean, w, (a, y0, b, y1)).is_some_and(|b| bracket_arc(clean, w, b, sp, open));
-    let a = widths().find(|&k| edge(x0, x0 + k, true))?;
-    let b = widths().find(|&k| edge(x1 - k, x1, false))?;
-    let mut g = (0..=(0.35 * sp) as usize).find_map(|k| read_sign(clean, w, trim(clean, w, (x0 + a + k, y0, x1 - b - k, y1))?, sp))?;
+    let (a, b) = (widths().find(|&k| edge(x0, x0 + k, true)), widths().find(|&k| edge(x1 - k, x1, false)));
+    let (a, b) = match (a, b) {
+        (Some(a), Some(b)) if cw >= 1.6 => (a, b),
+        // (sólo se ha fundido uno de los dos)
+        (Some(a), None) if cw <= 2.1 => (a, 0),
+        (None, Some(b)) if cw <= 2.1 => (0, b),
+        _ => return None,
+    };
+    // (cuanto más se recorta menos queda del paréntesis, que baja más que un bemol)
+    let cut = |c: usize, k: usize| if c > 0 { c + k } else { 0 };
+    let mut g = (0..=(0.35 * sp) as usize).rev().find_map(|k| read_sign(clean, w, trim(clean, w, (x0 + cut(a, k), y0, x1 - cut(b, k), y1))?, sp))?;
     (g.x0, g.x1) = (x0, x1);
     Some(g)
 }
@@ -2048,7 +2079,9 @@ fn widen_to_brackets(signs: &mut [Sign], comps: &[Comp], clean: &[u8], w: usize,
         let close = |a: usize, b: usize| (-0.3 * sp..=0.5 * sp).contains(&(b as f32 - a as f32));
         let open = comps.iter().filter(near).find(|c| close(c.x1, g.x0) && arc(c, true)).map(|c| c.x0);
         let shut = comps.iter().filter(near).find(|c| close(g.x1, c.x0) && arc(c, false)).map(|c| c.x1);
-        if let (Some(a), Some(b)) = (open, shut) {
+        // (más ancho que un signo solo: ya lleva fundido el paréntesis que falta)
+        let fused = (g.x1 - g.x0 + 1) as f32 > 1.4 * sp;
+        if let (Some(a), Some(b)) = (open.or(fused.then_some(g.x0)), shut.or(fused.then_some(g.x1))) {
             (g.x0, g.x1) = (a, b);
         }
     }
@@ -3329,7 +3362,7 @@ fn read_key(bin: &[u8], clean: &[u8], w: usize, st: &Staff, (ya, yb): (usize, us
 
 /// Cambios de armadura a mitad de línea: van justo detrás de una barra de compás y separados de la nota siguiente (los signos
 /// pegados a una nota son alteraciones suyas). `heads`: borde izquierdo de cada cabeza del pentagrama; `key`: la armadura del comienzo.
-fn key_changes(bin: &[u8], clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[usize], key: i32) -> Vec<(f32, i32)> {
+fn key_changes(bin: &[u8], clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[usize], bracketed: &[Sign], key: i32) -> Vec<(f32, i32)> {
     let sp = st.sp;
     let ya = (st.top - 2.0 * sp).max(0.0) as usize;
     let yb = ((st.bottom + 1.5 * sp) as usize).min(h - 1);
@@ -3339,6 +3372,10 @@ fn key_changes(bin: &[u8], clean: &[u8], w: usize, h: usize, st: &Staff, heads: 
     for &b in &st.barlines {
         let Some(next) = heads.iter().copied().filter(|&x| x as f32 > b).min() else { break };
         if b < st.x0 + 3.0 * sp {
+            continue;
+        }
+        // (una armadura no va entre paréntesis)
+        if bracketed.iter().any(|g| g.x0 as f32 > b && g.x1 < next + (0.5 * sp) as usize && g.center > st.top - 2.0 * sp && g.center < st.bottom + 2.0 * sp) {
             continue;
         }
         // (detrás de los signos puede venir otra barra, la que abre una repetición)
