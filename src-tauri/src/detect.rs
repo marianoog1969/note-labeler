@@ -734,19 +734,21 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         notes[i].dir = dir;
         notes[i].beams = if hollow { 0 } else { beams };
         // un punto justo encima o debajo de otra cabeza es su picado, y dentro de ella, su borde: no son puntillos de ésta
+        // (un bajo por debajo del pentagrama, con la plica hacia abajo, tiene las notas de arriba más cerca de su puntillo)
+        let low = dir == -1 && note_boxes[i].1 > staves[notes[i].staff].bottom + 0.8 * sp_i;
         let other_head = |d: &Comp| {
             let (dx, dy) = ((d.x0 + d.x1) as f32 / 2.0, (d.y0 + d.y1) as f32 / 2.0);
             notes.iter().filter(|n| n.x > x1 as f32).any(|n| {
                 let (ax, ay) = ((n.x - dx).abs(), (n.y - dy).abs());
                 // (la cabeza de otra voz, pegada a ésta, sí puede tener encima su puntillo)
-                (n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i || n.x > x1 as f32 + 0.78 * sp_i && ax < 0.13 * sp_i) && (0.7 * sp_i..2.0 * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
+                (n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i || n.x > x1 as f32 + 0.78 * sp_i && ax < 0.13 * sp_i) && (0.7 * sp_i..if low { 1.75 } else { 2.0 } * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
             })
         };
         let (dots, at) = count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1, &staves[notes[i].staff], Some((beams >= 1 && dir == 1, hollow)), &other_head);
         // (a dos voces, el puntillo de la nota de abajo que está en una línea va en el espacio de debajo)
         dot_y[i] = at;
         let voice_above = || (0..notes.len()).any(|j| notes[j].staff == notes[i].staff && (notes[j].x - notes[i].x).abs() < 0.7 * sp_i && notes[j].step > notes[i].step && notes[j].step <= notes[i].step + 4);
-        notes[i].dots = if dots == 0 && (two_voices || hollow && dir == -1 && voice_above()) && notes[i].step.rem_euclid(2) == 0 {
+        notes[i].dots = if dots == 0 && (two_voices || (hollow || low && beams == 0) && dir == -1 && voice_above()) && notes[i].step.rem_euclid(2) == 0 {
             count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1 + 0.55 * sp_i, &staves[notes[i].staff], None, &other_head).0
         } else {
             dots
@@ -805,7 +807,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     }
     // el puntillo de un bajo blanco puede quedar más lejos, detrás de la columna de las notas de arriba (la guitarra). Fuera del
     // pentagrama y a su altura exacta, sin otra cabeza cerca, no puede ser otra cosa.
-    for i in (0..notes.len()).filter(|&i| notes[i].hollow && notes[i].dots == 0).collect::<Vec<_>>() {
+    for i in (0..notes.len()).filter(|&i| (notes[i].hollow || notes[i].dir == -1 && notes[i].beams == 0) && notes[i].dots == 0).collect::<Vec<_>>() {
         let s = &staves[notes[i].staff];
         let (sp, cy) = (s.sp, note_boxes[i].1);
         let above = (0..notes.len()).any(|j| j != i && notes[j].staff == notes[i].staff && (-0.7..2.0).contains(&((notes[j].x - notes[i].x) / sp)) && notes[j].step > notes[i].step);
