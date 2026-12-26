@@ -6586,6 +6586,40 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             // (una «e» o una «a» sueltas de la letra se parecen a un 6, pero son más anchas)
             continue;
         }
+        // digitación (guitarra): la cifra va justo a la izquierda de su nota, a la misma altura, sin ninguna nota encima ni debajo
+        let fingering = |n: &Note| {
+            let reach = if n.acc.is_some() { 3.2 } else { 1.9 };
+            n.staff == si && n.x > cx && n.x - cx < reach * sp && (n.y - cy).abs() < 0.45 * sp
+        };
+        if bracket.is_none() && notes.iter().any(fingering) && !notes.iter().any(|n| n.staff == si && (n.x - cx).abs() < 0.6 * sp) {
+            continue;
+        }
+        // digitación de varias notas seguidas («1 3 2» encima de una barra): cada cifra, del mismo tamaño, sobre su nota
+        let over = |x: f32| notes.iter().any(|n| n.staff == si && (n.x - x).abs() < 0.5 * sp);
+        let mate = |(o, d): &(Comp, Option<u8>)| {
+            let (ox, oy, oh, ow) = ((o.x0 + o.x1) as f32 / 2.0, (o.y0 + o.y1) as f32 / 2.0, (o.y1 - o.y0 + 1) as f32, (o.x1 - o.x0 + 1) as f32);
+            let dx = (ox - cx).abs();
+            *d != Some(3) && (oh / ch - 1.0).abs() < 0.13 && (0.35..1.1).contains(&(ow / sp)) && (1.2 * sp..4.5 * sp).contains(&dx) && (oy - cy).abs() < 0.3 * sp + 0.35 * dx && (cy < staves[si].top) == (oy < staves[si].top) && over(ox)
+        };
+        if bracket.is_none() && *digit == Some(3) && over(cx) && cands.iter().any(mate) {
+            continue;
+        }
+        // el número de cuerda de la guitarra va metido en un círculo
+        let circle = |o: &Comp| {
+            let (ow, oh) = ((o.x1 - o.x0 + 1) as f32, (o.y1 - o.y0 + 1) as f32);
+            o.x0 < c.x0 && o.x1 > c.x1 && o.y0 < c.y0 && o.y1 > c.y1 && ow.max(oh) <= 3.2 * sp && ow.min(oh) >= 0.85 * ow.max(oh)
+        };
+        if comps.iter().any(circle) {
+            continue;
+        }
+        // una «b» de «b_II» (cejilla) o de cualquier palabra parece un 6: lleva letras pegadas a la derecha
+        let letter = |o: &&Comp| {
+            let gap = o.x0 as f32 - c.x1 as f32;
+            gap > 0.0 && gap < 0.45 * sp && (o.y1 as f32 - c.y1 as f32).abs() < 0.45 * sp && (o.x1 - o.x0 + 1) as f32 >= 0.3 * sp
+        };
+        if bracket.is_none() && *digit != Some(3) && comps.iter().any(|o| letter(&o)) {
+            continue;
+        }
         // un punto justo a la derecha indica una numeración («1.», «2.») y no un tresillo
         let dot_right = comps.iter().any(|o| o.x0 > c.x1 && (o.x0 as f32) < c.x1 as f32 + 0.5 * sp && ((o.x1 - o.x0 + 1) as f32) < 0.4 * sp && ((o.y1 - o.y0 + 1) as f32) < 0.4 * sp && o.y0 as f32 > cy && (o.y1 as f32) < c.y1 as f32 + 0.3 * sp);
         if dot_right {
@@ -7163,8 +7197,12 @@ fn bars_like_marked(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mu
     // grupos barrados de cada compás, en orden: (x, notas, valor de cada figura)
     type Group = (f32, Vec<usize>, Vec<i32>);
     let mut groups: std::collections::BTreeMap<(usize, usize), Vec<Group>> = std::collections::BTreeMap::new();
+    let mut loose = std::collections::BTreeSet::new();
     for ((si, bar, _), slots) in bar_slots(bin, w, h, staves, notes, rests) {
         let own = groups.entry((si, bar)).or_default();
+        if slots.iter().any(|s| !s.rests.is_empty() || !s.notes.iter().any(|&i| notes[i].hollow || notes[i].beams > 0)) {
+            loose.insert((si, bar));
+        }
         for (k, s) in slots.iter().enumerate() {
             let beamed: Vec<usize> = s.notes.iter().copied().filter(|&i| notes[i].beams > 0 && !notes[i].hollow).collect();
             let Some(&first) = beamed.first() else { continue };
@@ -7179,6 +7217,8 @@ fn bars_like_marked(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mu
             }
         }
     }
+    // (con otras figuras sueltas o silencios la cuenta es otra: sólo se admiten los bajos blancos)
+    groups.retain(|k, _| !loose.contains(k));
     groups.values_mut().for_each(|g| g.sort_by(|a, b| a.0.total_cmp(&b.0)));
     let shape = |g: &[Group]| g.iter().map(|g| g.2.clone()).collect::<Vec<_>>();
     let whole = |g: &[Group]| g.len() >= 2 && g.iter().all(|g| matches!(g.2.len(), 2 | 3) && g.2.iter().all(|v| *v == g.2[0])) && g.iter().any(|g| g.2.len() == 3);
