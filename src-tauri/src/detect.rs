@@ -2135,8 +2135,17 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                     continue;
                 }
                 let yc = yc + drift.get(x).copied().unwrap_or(0);
-                let ya = yc - off;
-                let yb = yc + off;
+                // (y su grosor cambia de una columna a otra: se borra lo que haya, si no es más gordo que una línea)
+                let run = if s.wavy && !ledger {
+                    let dark = |y: isize| y >= 0 && y < h as isize && bin[y as usize * w + x] == 1;
+                    (yc - tb..=yc + tb).find(|&y| dark(y)).map(|y| {
+                        let (mut a, mut b) = (y, y);
+                        while dark(a - 1) && b - a <= cap { a -= 1; }
+                        while dark(b + 1) && b - a <= cap { b += 1; }
+                        (a, b)
+                    }).filter(|&(a, b)| b - a < cap)
+                } else { None };
+                let (ya, yb) = run.map_or((yc - off, yc + off), |(a, b)| (a - 1, b + 1));
                 if ya < 0 || yb >= h as isize {
                     continue;
                 }
@@ -2146,10 +2155,13 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                         let r = row as usize * w;
                         x >= 5 && x + 5 < w && (x - 4..x).any(|xx| bin[r + xx] == 1) && (x + 1..=x + 4).any(|xx| bin[r + xx] == 1)
                     };
-                    if enclosed(ya) || enclosed(yb) {
+                    // (al lado, la misma línea puede ir un píxel más arriba o más abajo: se mira una fila más allá)
+                    let more = isize::from(run.is_some());
+                    if (ya > more && enclosed(ya - more)) || (yb + more < h as isize && enclosed(yb + more)) {
                         continue;
                     }
-                    for y in (yc - tb)..=(yc + tb) {
+                    let (a, b) = run.unwrap_or((yc - tb, yc + tb));
+                    for y in a..=b {
                         out[y as usize * w + x] = 0;
                     }
                 }
