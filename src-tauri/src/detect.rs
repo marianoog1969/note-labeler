@@ -6240,7 +6240,10 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         if neighbour_text && bracket.is_none() {
             continue;
         }
-        let Some(n) = *digit else { continue };
+        // dosillos y cuatrillos (los de un compás compuesto) sólo con su corchete: sin él, un 2 o un 4 es casi siempre una digitación
+        let bracketed = || bracket.and_then(|_| [bin, clean].iter().find_map(|img| italic_digit(img, w, c).filter(|d| matches!(d, 2 | 4))));
+        let Some(n) = digit.or_else(bracketed) else { continue };
+        let even = digit.is_none();
         let n = n as usize;
         // elementos del pentagrama ordenados por x (acordes agrupados)
         let mut items: Vec<(f32, Vec<usize>, Vec<usize>)> = Vec::new();
@@ -6304,6 +6307,8 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             // con otro número de figuras, tienen que sumar tres iguales
             if inside.len() == n || n == 3 && inside.len() == 2 && adds_three(inside[0]..inside[0] + 2) {
                 (span, found) = (inside[0]..inside[0] + inside.len(), true);
+            } else if even {
+                continue;
             }
         }
         // un seisillo de corchea y cuatro semicorcheas son cinco notas: las que une la barra, y no la de al lado
