@@ -723,6 +723,27 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             notes[i].dots = dots;
         }
     }
+    // Dos voces con las cabezas una al lado de la otra: los puntillos de las dos van en columna a la derecha de la segunda, y el de
+    // la primera queda lejos de ella. Es el que está a su altura (o en el espacio de encima o de debajo, si está en una línea).
+    for i in (0..notes.len()).filter(|&i| notes[i].dots == 0).collect::<Vec<_>>() {
+        let sp = staves[notes[i].staff].sp;
+        let beside = |j: &usize| {
+            let (a, b) = (&notes[i], &notes[*j]);
+            b.staff == a.staff && b.dots > 0 && (0.4..1.6).contains(&((b.x - a.x) / sp)) && a.dir * b.dir != 1 && (1..=5).contains(&a.step.abs_diff(b.step))
+        };
+        let Some(j) = (0..notes.len()).find(beside) else { continue };
+        let right = |k: usize| edges[k].1;
+        let (xa, xb) = (right(j) + (0.35 * sp) as usize, (right(j) as f32 + 1.45 * sp) as usize);
+        let find = |y: f32| find_dot(&clean0, w, h, xa, xb, y.max(0.0) as usize, (y as usize + 1).min(h - 1), sp, &|d| ((d.y0 + d.y1) as f32 / 2.0 - y).abs() > 0.3 * sp);
+        let Some(mate) = find(dot_y[j]) else { continue };
+        let own = |dy: f32| {
+            let y = note_boxes[i].1 + dy;
+            (y - dot_y[j]).abs() > 0.6 * sp && find(y).is_some_and(|d| d.x0.abs_diff(mate.x0) as f32 <= 0.2 * sp)
+        };
+        if if notes[i].step.rem_euclid(2) == 0 { own(-0.5 * sp) || own(0.5 * sp) } else { own(0.0) } {
+            notes[i].dots = 1;
+        }
+    }
     // dos redondas iguales pegadas, una de cada voz: el puntillo, a la derecha de las dos, es de ambas
     for i in 0..notes.len() {
         let twin = |n: &Note| n.staff == notes[i].staff && n.step == notes[i].step && n.hollow && !n.stem && (1.0..2.0).contains(&((n.x - notes[i].x) / staves[n.staff].sp));
