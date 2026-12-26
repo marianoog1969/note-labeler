@@ -574,6 +574,16 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         };
     }
 
+    // dos redondas iguales pegadas, una de cada voz: el puntillo, a la derecha de las dos, es de ambas
+    for i in 0..notes.len() {
+        let twin = |n: &Note| n.staff == notes[i].staff && n.step == notes[i].step && n.hollow && !n.stem && (1.0..2.0).contains(&((n.x - notes[i].x) / staves[n.staff].sp));
+        if notes[i].hollow && !notes[i].stem && notes[i].dots == 0 {
+            if let Some(d) = notes.iter().find(|n| twin(n)).map(|n| n.dots) {
+                notes[i].dots = d;
+            }
+        }
+    }
+
     // Trozo de barra de semicorchea y barra principal casi pegados (abcm2ps: «B1/2 e3/2», «e3/4 B/4»): la apertura los
     // funde en un bulto del tamaño de una cabeza, colgado de la punta de la plica de la nota de verdad.
     {
@@ -1148,7 +1158,7 @@ fn seconds_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) 
     if (1.9..=2.9).contains(&cw) && (0.75..1.25).contains(&ch) {
         return unison_of(c, opened, bin, w, h, sp);
     }
-    if (1.9..=2.6).contains(&cw) && (1.1..1.9).contains(&ch) {
+    if (1.9..=2.6).contains(&cw) && (1.1..1.9).contains(&ch) || (1.3..=2.1).contains(&cw) && (1.7..=2.5).contains(&ch) {
         if let Some(parts) = two_stems(c, opened, bin, w, h, sp) {
             return Some(parts);
         }
@@ -1208,36 +1218,34 @@ fn seconds_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) 
     Some(left.into_iter().chain(right).collect())
 }
 
-/// Dos voces a distancia de segunda: la cabeza de arriba, a la izquierda, lleva su plica hacia abajo por fuera, y la de abajo,
-/// a la derecha, hacia arriba.
+/// Dos voces cruzadas a distancia de segunda o de tercera: la cabeza de arriba, a la izquierda, lleva su plica hacia abajo por
+/// fuera, y la de abajo, a la derecha, hacia arriba.
 fn two_stems(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -> Option<Vec<Comp>> {
-    let mid = (c.x0 + c.x1) / 2;
-    let part = |xa: usize, xb: usize| {
-        let mut p = Comp { x0: xa, y0: usize::MAX, x1: xb, y1: 0, area: 0, sx: 0.0, sy: 0.0, wide_scan: false };
+    // (en una segunda cada cabeza ocupa un lado; en una tercera, la mitad de arriba o la de abajo)
+    let third = (c.y1 - c.y0 + 1) as f32 >= 1.7 * sp;
+    let (mx, my) = ((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2);
+    let part = |first: bool| {
+        let mut p = Comp { x0: usize::MAX, y0: usize::MAX, x1: 0, y1: 0, area: 0, sx: 0.0, sy: 0.0, wide_scan: false };
         for y in c.y0..=c.y1 {
-            for x in (xa..=xb).filter(|&x| opened[y * w + x] == 1) {
-                (p.y0, p.y1, p.area) = (p.y0.min(y), p.y1.max(y), p.area + 1);
+            for x in (c.x0..=c.x1).filter(|&x| opened[y * w + x] == 1 && first == if third { y <= my } else { x <= mx }) {
+                (p.x0, p.x1, p.y0, p.y1, p.area) = (p.x0.min(x), p.x1.max(x), p.y0.min(y), p.y1.max(y), p.area + 1);
                 (p.sx, p.sy) = (p.sx + x as f32, p.sy + y as f32);
             }
         }
         p
     };
-    let (a, b) = (part(c.x0, mid), part(mid + 1, c.x1));
-    let (ya, yb) = (a.sy / a.area.max(1) as f32, b.sy / b.area.max(1) as f32);
-    if !(0.25 * sp..=0.75 * sp).contains(&(yb - ya)) {
+    let (a, b) = (part(true), part(false));
+    let center = |p: &Comp| (p.sx / p.area.max(1) as f32, p.sy / p.area.max(1) as f32);
+    let ((xa, ya), (xb, yb)) = (center(&a), center(&b));
+    let apart = if third { 0.75 * sp..=1.25 * sp } else { 0.25 * sp..=0.75 * sp };
+    if !apart.contains(&(yb - ya)) || xb - xa < 0.25 * sp {
         return None;
     }
-    let stem = |xs: std::ops::RangeInclusive<usize>, cy: f32| {
-        xs.filter(|&x| x < w).filter_map(|x| stem_run(bin, w, h, x, x, cy, sp)).filter(|s| xs_near(s.0, c, sp)).max_by_key(|s| s.2 - s.1)
-    };
-    let (down, up) = (stem(c.x0..=c.x0 + 1, ya)?, stem(c.x1 - 1..=c.x1, yb)?);
-    let ok = down.0 < mid && up.0 > mid && down.1 as f32 > ya - 0.8 * sp && up.2 as f32 <= yb + 0.8 * sp;
+    let stem = |x0: usize, cy: f32| (x0..=x0 + 1).filter(|&x| x < w).filter_map(|x| stem_run(bin, w, h, x, x, cy, sp)).max_by_key(|s| s.2 - s.1);
+    let (down, up) = (stem(c.x0, ya)?, stem(c.x1 - 1, yb)?);
+    let at = |x: usize, edge: usize| x.abs_diff(edge) as f32 <= 0.3 * sp;
+    let ok = at(down.0, c.x0) && at(up.0, c.x1) && down.1 as f32 > ya - 0.8 * sp && up.2 as f32 <= yb + 0.8 * sp;
     ok.then(|| vec![a, b])
-}
-
-/// ¿Está la columna en uno de los bordes del bulto?
-fn xs_near(x: usize, c: &Comp, sp: f32) -> bool {
-    x.abs_diff(c.x0) as f32 <= 0.3 * sp || x.abs_diff(c.x1) as f32 <= 0.3 * sp
 }
 
 /// Dos cabezas a la misma altura, una al lado de la otra: las dos voces dan la misma nota con distinta figura. Se tocan en
@@ -2979,6 +2987,10 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                     if thin <= 0.45 * sp && (1.0 * sp..=1.75 * sp).contains(&thick) && head(middle) && !through && pix.len() == area && oval_shape(&pix, w, by0, by1, sp, 1.35) {
                         (l, r) = (l.min(r), l.min(r));
                     }
+                    // (dos redondas pegadas, una de cada voz: la pared del medio es la de las dos)
+                    if thin > 0.25 * sp && thick > 1.5 * thin && thick <= 2.6 * thin && (l + r) as f32 + bw > 2.0 * sp {
+                        (l, r) = (l.min(r), l.min(r));
+                    }
                     let span = (l + r) as f32 + bw;
                     (span, l as f32 > 0.25 * sp && r as f32 > 0.25 * sp || round && l as f32 > 0.12 * sp && r as f32 > 0.12 * sp)
                 };
@@ -3711,12 +3723,12 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         let above = if rs == wa { (1..=sp as usize).take_while(|&k| k <= rs && ink(rs - k)).count() } else { 0 };
                         let below = if rs + bar == wb + 1 { (1..=sp as usize).take_while(|&k| wb + k < h && ink(wb + k)).count() } else { 0 };
                         let mid = rs as f32 + (bar + below) as f32 / 2.0 - above as f32 / 2.0;
-                        // (la redonda, sin plica, es más ancha, y se funde con la propia cabeza)
-                        let in_whole = |hx: f32, hy: f32| (hx - x as f32).abs() <= 1.2 * sp && (rs as f32 - hy).abs() <= 0.65 * sp && ((rs + bar) as f32 - hy).abs() <= 0.65 * sp;
+                        // (si se funde con la propia cabeza, el trozo cae entero dentro de ella; la redonda es más ancha)
+                        let inside = |hx: f32, hy: f32, reach: f32| (hx - x as f32).abs() <= reach * sp && (rs as f32 - hy).abs() <= 0.65 * sp && ((rs + bar) as f32 - hy).abs() <= 0.65 * sp;
                         let head = heads.iter().any(|&(hx, hy, stem)| if stem == usize::MAX {
-                            in_whole(hx, hy)
+                            inside(hx, hy, 1.2)
                         } else {
-                            stem.abs_diff(col) > 3 && (bar + above + below) as f32 <= 1.2 * sp && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp
+                            stem.abs_diff(col) > 3 && (above.max(below) as f32 > 0.9 * sp && inside(hx, hy, 0.9) || (bar + above + below) as f32 <= 1.2 * sp && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp)
                         });
                         if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
