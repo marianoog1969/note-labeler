@@ -517,6 +517,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     }
 
     // Ritmo: plica, barras/corchetes y puntillos de cada cabeza
+    let mut dot_y = vec![0f32; notes.len()];
     let mut cache: std::collections::HashMap<(usize, usize, i32), (bool, u8, i8)> = std::collections::HashMap::new();
     for i in 0..notes.len() {
         let (x0, x1, cy, hollow) = rhy_src[i];
@@ -567,15 +568,47 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i && (0.7 * sp_i..2.0 * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
             })
         };
-        let dots = count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1, &staves[notes[i].staff], Some((beams >= 1 && dir == 1, hollow)), &other_head);
+        let (dots, at) = count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1, &staves[notes[i].staff], Some((beams >= 1 && dir == 1, hollow)), &other_head);
         // (a dos voces, el puntillo de la nota de abajo que está en una línea va en el espacio de debajo)
-        notes[i].dots = if dots == 0 && two_voices && notes[i].step.rem_euclid(2) == 0 {
-            count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1 + 0.55 * sp_i, &staves[notes[i].staff], None, &other_head)
+        dot_y[i] = at;
+        let voice_above = || (0..notes.len()).any(|j| notes[j].staff == notes[i].staff && (notes[j].x - notes[i].x).abs() < 0.7 * sp_i && notes[j].step > notes[i].step && notes[j].step <= notes[i].step + 4);
+        notes[i].dots = if dots == 0 && (two_voices || hollow && dir == -1 && voice_above()) && notes[i].step.rem_euclid(2) == 0 {
+            count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1 + 0.55 * sp_i, &staves[notes[i].staff], None, &other_head).0
         } else {
             dots
         };
     }
 
+    // un mismo puntillo no es de dos voces a distancia de tercera: es de la nota que lo tiene a su altura (o en el espacio de
+    // encima, si está en una línea)
+    for i in 0..notes.len() {
+        let sp = staves[notes[i].staff].sp;
+        let off = |k: usize| (dot_y[k] - note_boxes[k].1 + if notes[k].step.rem_euclid(2) == 0 { 0.5 * sp } else { 0.0 }).abs();
+        let rival = |j: usize| {
+            notes[j].staff == notes[i].staff
+                && notes[j].step.abs_diff(notes[i].step) == 2
+                && (notes[j].x - notes[i].x).abs() < 0.7 * sp
+                && (notes[j].dir * notes[i].dir == -1 || notes[j].hollow != notes[i].hollow)
+                && notes[j].dots > 0
+                && (dot_y[j] - dot_y[i]).abs() < 0.3 * sp
+                && off(j) + 0.3 * sp < off(i)
+        };
+        // otro puntillo a la altura de la nota `k` o, si está en una línea, en el espacio de encima o en el de debajo
+        let another = |k: usize| {
+            let (xa, xb) = (edges[k].1 + (0.35 * sp) as usize, (edges[k].1 as f32 + 1.45 * sp) as usize);
+            let at = |dy: f32| {
+                let y = note_boxes[k].1 + dy;
+                let far = |d: &Comp| ((d.y0 + d.y1) as f32 / 2.0 - y).abs() > 0.3 * sp || ((d.y0 + d.y1) as f32 / 2.0 - dot_y[k]).abs() < 0.3 * sp;
+                // (al borrar una línea adicional se puede partir)
+                [&clean0, &bin].iter().any(|img| find_dot(img, w, h, xa, xb, y.max(0.0) as usize, (y as usize + 1).min(h - 1), sp, &far).is_some())
+            };
+            if notes[k].step.rem_euclid(2) == 0 { at(-0.5 * sp) || at(0.5 * sp) } else { at(0.0) }
+        };
+        if notes[i].dots > 0 && (0..notes.len()).any(|j| rival(j) && !another(j)) {
+            let dots = another(i) as u8;
+            notes[i].dots = dots;
+        }
+    }
     // dos redondas iguales pegadas, una de cada voz: el puntillo, a la derecha de las dos, es de ambas
     for i in 0..notes.len() {
         let twin = |n: &Note| n.staff == notes[i].staff && n.step == notes[i].step && n.hollow && !n.stem && (1.0..2.0).contains(&((n.x - notes[i].x) / staves[n.staff].sp));
@@ -4176,7 +4209,7 @@ fn raw_beam_sides(bin: &[u8], w: usize, h: usize, b: (usize, usize, f32, bool), 
 /// barra de compás, los dos puntos de una repetición, los restos de una línea del pentagrama ni los que descarta `not_dot`.
 /// Con `glued` se busca también el puntillo pegado a una ligadura o, si es `Some(true)`, al corchete de la nota.
 #[allow(clippy::too_many_arguments)]
-fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, s: &Staff, glued: Option<(bool, bool)>, not_dot: &dyn Fn(&Comp) -> bool) -> u8 {
+fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, s: &Staff, glued: Option<(bool, bool)>, not_dot: &dyn Fn(&Comp) -> bool) -> (u8, f32) {
     let sp = s.sp;
     let ya = (cy - 0.8 * sp).max(0.0) as usize;
     let yb = ((cy + 0.45 * sp) as usize).min(h - 1);
@@ -4186,15 +4219,12 @@ fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, 
     let xb = (x1 as f32 + 1.45 * sp) as usize;
     let first = find_dot(clean, w, h, xa, xb, ya, yb, sp, &bad)
         .or_else(|| find_glued_dot(clean, w, h, x1, xb, cy, s, glued?, &bad));
-    let Some(first) = first else { return 0 };
+    let Some(first) = first else { return (0, 0.0) };
+    let at = (first.y0 + first.y1) as f32 / 2.0;
     // segundo puntillo: a la derecha del primero
     let xa2 = first.x1 + (0.2 * sp) as usize;
     let xb2 = first.x1 + (1.1 * sp) as usize;
-    if find_dot(clean, w, h, xa2, xb2, ya, yb, sp, &bad).is_some() {
-        2
-    } else {
-        1
-    }
+    (if find_dot(clean, w, h, xa2, xb2, ya, yb, sp, &bad).is_some() { 2 } else { 1 }, at)
 }
 
 /// Bola de un silencio de corchea separada de su palo al binarizar: a su derecha empieza un trazo fino que baja inclinado
@@ -4681,7 +4711,7 @@ fn detect_rests(
         if notes.iter().any(|n| n.staff == si && n.x >= c.x0 as f32 - 0.3 * sp && n.x <= c.x1 as f32 + 0.3 * sp && n.y >= c.y0 as f32 - 0.3 * sp && n.y <= c.y1 as f32 + 0.3 * sp) {
             continue;
         }
-        let dots = count_dots(clean, bin, w, h, c.x1, cy - 0.2 * sp, &staves[si], None, &|_| false);
+        let (dots, _) = count_dots(clean, bin, w, h, c.x1, cy - 0.2 * sp, &staves[si], None, &|_| false);
         out.push(Rest { staff: si, x: cx, y: cy, kind: kind.to_string(), dots, tuplet: 0, lane: 0 });
     }
     out.sort_by(|a, b| a.staff.cmp(&b.staff).then(a.x.partial_cmp(&b.x).unwrap()));
