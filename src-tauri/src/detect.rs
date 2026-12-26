@@ -200,6 +200,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize) -> Analysis {
     let Page { bin, bin_line, .. } = &page;
     let clean0 = remove_staff_lines(bin, w, h, &staves);
     let comps0 = components(&clean0, w, h);
+    settle_halves(&clean0, w, h, &staves, &mut notes);
     let mut rests = detect_rests(&comps0, &clean0, &bin, w, h, &staves, &head_boxes, &header_ends, &notes);
     rests.retain(|r| !staves[r.staff].meters.iter().any(|&(a, b)| r.x >= a - 0.2 * staves[r.staff].sp && r.x <= b + 0.2 * staves[r.staff].sp));
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
@@ -212,6 +213,38 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize) -> Analysis {
     needless_fours(&bin_line, w, h, &staves, &mut notes, &mut rests);
     compound_groups(&bin_line, w, h, &staves, &mut notes, &mut rests);
     Analysis { width: w as u32, height: h as u32, staves, notes, rests }
+}
+
+/// Una blanca en una línea adicional tiene el hueco partido en dos; si algo tapa una mitad (el punto de un calderón) se lee por la
+/// otra, medio espacio corrida. La plica lo dice: acaba a la altura del centro de la cabeza, no medio espacio más allá.
+fn settle_halves(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note]) {
+    let ink = |x: isize, y: isize| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && clean[y as usize * w + x as usize] == 1;
+    for i in (0..notes.len()).filter(|&i| notes[i].hollow && notes[i].stem && notes[i].dir != 0).collect::<Vec<_>>() {
+        let n = &notes[i];
+        let (s, d) = (&staves[n.staff], n.dir as isize);
+        let sp = s.sp;
+        let outside = n.y < s.top - 0.2 * sp || n.y > s.bottom + 0.2 * sp;
+        let alone = !notes.iter().enumerate().any(|(j, m)| j != i && (m.x - n.x).abs() < 1.6 * sp && (m.y - n.y).abs() < 4.0 * sp);
+        if !outside || !alone {
+            continue;
+        }
+        // la columna de tinta más larga del lado de la plica que pasa por encima (o por debajo) de la cabeza: hasta dónde llega
+        let from = (n.y - d as f32 * 1.4 * sp) as isize;
+        let end = ((0.3 * sp) as isize..=(sp as isize))
+            .map(|k| n.x as isize + d * k)
+            .filter(|&x| ink(x, from))
+            .map(|x| {
+                let run = |step: isize| (1..(5.0 * sp) as isize).take_while(|&k| ink(x, from + step * k)).count() as isize;
+                (run(d) + run(-d), from + d * run(d))
+            })
+            .max();
+        let Some((long, end)) = end else { continue };
+        let past = (end as f32 - n.y) * d as f32 / sp;
+        if long as f32 >= 2.0 * sp && (0.42..=0.75).contains(&past) {
+            notes[i].y += 0.5 * sp * d as f32;
+            notes[i].step -= d as i32;
+        }
+    }
 }
 
 /// Tamaños de pentagrama de la página: el más corriente primero, cada uno con los pentagramas que lo tienen.
