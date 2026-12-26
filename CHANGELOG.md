@@ -20,6 +20,8 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Detector: alteraciones entre paréntesis; el corchete largo de la nota anterior, que se leía como un bemol; los corchetes de una nota de adorno de gaita, que se leían como un sostenido; claves pequeñas a mitad de línea, que se leían como blancas o redondas; semicorcheas sueltas leídas como fusas.
 - PDF reales de gralla y dulzaina: duraciones mal 805 → 760 y notas perdidas 1.006 → 975. Mozart 161 → 81, Joplin 121 → 92, lieder 558 → 499.
 - Bancos nuevos: `bancos_corpus.py` prepara 776 piezas (dos gaitas, corales a dos voces, dúos, música antigua, cámara, coral y melodías populares), y `bench_pos.py` admite otra fuente (`FUENTE`), otro tamaño (`ESCALA`) y un escaneo simulado (`FOTO=1`).
+- Detector: notas seguidas tan juntas que sus cabezas se tocan (tres o cuatro semicorcheas por grados conjuntos en una línea apretada, o la misma nota repetida). Se leían como una sola mancha y se perdía el grupo entero; ahora se separa cada cabeza. En 1.327 bailes ingleses del siglo XVIII: notas perdidas 135 → 12 de 175.136. Tresillos encontrados en el banco de abcm2ps: 99,5 % → 100 %.
+- Banco nuevo en `bench_abc.py`: `bailes`, los libros de bailes de Gubbledenut/ABC_TuneBooks (CC0). También `gotland`, sin licencia y sólo en local.
 
 ## 3.0.0
 - Detector: tresillos de piano que se quedaban en corcheas o semicorcheas normales: páginas enteras sin ningún «3» (se sobrentienden porque la otra mano o la voz marca lo que dura el compás), seisillos que empiezan por un silencio, un silencio o una nota suelta seguidos de dos barradas, y arpegios que saltan de una mano a la otra bajo la misma barra.

@@ -6,6 +6,9 @@ propio ABC, así que cada error se ve nota a nota. Los adornos entre llaves no c
   tuneworks  github.com/jw35/tunebook-abc (GPL-2 o posterior, LICENCE.txt).
   clc        github.com/kchalipa/tunebook (MIT, fichero LICENSE): violín americano.
   gaita_libre  github.com/snopoke/pipe-music (GPL-3), nidhhoggr/ghb-player (MIT) y eeferg/pipes2ps (GPL-3).
+  bailes     github.com/Gubbledenut/ABC_TuneBooks (CC0, LICENSE.txt): bailes ingleses del siglo XVIII (Johnson, Rutherford,
+             Skillern, Preston...), con apoyaturas, fusas y repeticiones.
+  gotland    SIN licencia, sólo pruebas locales: erikronstrom/gotlandstoner, melodías de violín de la isla de Gotland.
   privada    SIN licencia, sólo pruebas locales: clementgallet/chanter (gaita escocesa), keryell/musique (danzas bretonas),
              ian-hayden/abc-music-files (Australia) y jleeothon/tunebook.
 
@@ -18,7 +21,7 @@ lleve un aviso de derechos o de permiso.
 
 Uso:
   apt install abcm2ps ghostscript; cd coretest && cargo build --release && cd ..
-  python3 bench_abc.py {gaita|folk|tuneworks|clc|gaita_libre|privada} [carpeta_trabajo]
+  python3 bench_abc.py {gaita|folk|tuneworks|clc|gaita_libre|bailes|gotland|privada} [carpeta_trabajo]
   V=1 enseña los errores de cada melodía. tresillo_* cuenta las notas de grupos especiales (tresillos y demás) perdidas y falsas.
   silencio* cuenta los silencios: los que hay, los perdidos, los falsos y los leídos con otra figura (sin mirar los de redonda,
   que también se usan para callar un compás entero). Se casan aparte, sobre la sucesión de notas y silencios.
@@ -34,6 +37,8 @@ FUENTES = {  # banco: [(repositorio, patrón o lista de ficheros)]
     'clc': [('kchalipa/tunebook', 'abcfiles/*/*.abc')],
     'gaita_libre': [('snopoke/pipe-music', '**/*.abc'), ('nidhhoggr/ghb-player', 'src/abc/*.abc'),
                     ('eeferg/pipes2ps', '**/*.abc')],
+    'bailes': [('Gubbledenut/ABC_TuneBooks', '*.abc')],
+    'gotland': [('erikronstrom/gotlandstoner', 'abc/**/*.abc')],
     'privada': [('clementgallet/chanter', 'tunes/**/*.abc'), ('keryell/musique', '**/*.abc'),
                 ('ian-hayden/abc-music-files', '**/*.abc'), ('jleeothon/tunebook', '*.abc')],
 }
