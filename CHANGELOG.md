@@ -4,10 +4,10 @@ Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) par
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
 ## Sin publicar
-- Libros antiguos escaneados, impresos con tipos sueltos: se unen las líneas, plicas y barras que salen cortadas entre pieza y pieza antes de leer. En 44 páginas escaneadas de verdad (6.677 notas), notas perdidas 3.610 → 292 y duraciones mal 655 → 249; a cambio, las notas falsas suben de 17 a 136.
+- Libros antiguos escaneados, impresos con tipos sueltos: se unen las líneas, plicas y barras que salen cortadas entre pieza y pieza antes de leer. En 44 páginas escaneadas de verdad (6.677 notas), notas perdidas 3.610 → 292 y duraciones mal 655 → 248; a cambio, las notas falsas suben de 17 a 136.
 - Guitarra española: digitaciones, números de cuerda en un círculo y letras de cejilla que se tomaban por la cifra de un tresillo; blancas y redondas graves sobre líneas adicionales; bajos que comparten cabeza con la melodía; tresillos que sólo se marcan en los primeros compases. En 90 obras de Tárrega, Sor, Aguado, Giuliani, Carcassi y Carulli (29.704 notas), notas perdidas 75 → 23 y duraciones mal 609 → 164. Las cabezas compartidas que se leen con el valor de la otra voz pasan de 23 a 76.
 - Tresillos con corchete que abarcan más de tres figuras (negra y cuatro corcheas; dos corcheas y dos negras), como en las polskas suecas: en 709 melodías (71.650 notas), duraciones mal 188 → 35.
-- En 565 PDF reales, 16 notas perdidas menos y 8 duraciones mal menos, sin ninguna nota falsa más.
+- En 565 PDF reales, 22 notas perdidas menos y 12 duraciones mal menos, sin ninguna nota falsa más.
 - Bancos nuevos: `bench_escaneos.py` (páginas escaneadas), `bench_guitarra.py` (guitarra, de Mutopia) y, en `bench_abc.py`, `suecas` y `armenia`.
 
 ## 3.3.0

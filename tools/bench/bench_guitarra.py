@@ -3,6 +3,7 @@ solución nota a nota: el propio LilyPond apunta en su SVG dónde pone cada cabe
 
 Uso: apt install lilypond; pip install cairosvg
      python3 bench_guitarra.py PIEZAS TRABAJO [salida.json] [N]     (PIEZAS: carpeta con .ly; V=1 enseña los fallos)
+PIEZAS tiene que ser un clon de Mutopia distinto del de bench_mutopia.py, que quita del suyo todo lo que no usa.
 """
 import collections, glob, hashlib, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
