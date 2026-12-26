@@ -4494,7 +4494,9 @@ fn own_tip(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), 
         }
         let bar = |x: usize| (1..=thick).all(|j| ink(x, at(k - j)));
         let next = |x: usize| (1..=4).any(|g| (0..thick).all(|j| ink(x, at(k + g + j))));
-        if (bar(col - d) || bar(col + d)) && (next(col - d) || next(col + d)) && !ink(col - d, at(k)) && !ink(col + d, at(k)) {
+        // (o un picado en forma de cuña, casi pegado a la barra: más allá del blanco no hay nada a los lados)
+        let wedge = || (k..=len).all(|q| !ink(col - d, at(q)) && !ink(col + d, at(q)));
+        if (bar(col - d) || bar(col + d)) && (next(col - d) || next(col + d) || wedge()) && !ink(col - d, at(k)) && !ink(col + d, at(k)) {
             return if up { (at(k - 1), e) } else { (s, at(k - 1)) };
         }
     }
@@ -4778,7 +4780,9 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         } else {
                             stem.abs_diff(col) > 3 && ((open || above.max(below) as f32 > 0.9 * sp) && inside(hx, hy, 0.9) || (bar + above + below) as f32 <= 1.2 * sp && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp)
                         });
-                        if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || clipped.is_some() || reaches(rs, rs + bar - 1)) {
+                        // (a la izquierda, una barra entera, tan gruesa como la primera, que llega a la plica no es la cabeza de al lado)
+                        let twin = || side == -1 && above + below == 0 && bars.first().is_some_and(|f| bar.abs_diff(*f) <= 1) && (bar as f32) < 0.65 * sp && reaches(rs, rs + bar - 1);
+                        if whole && (!head || twin()) && attached(rs, rs + bar - 1) && (side == 1 || clipped.is_some() || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
                             // (la cabeza tapa parte de la recortada: vale lo que mide la primera)
                             bars.push(if clipped.is_some() { bars[0] } else { bar });
@@ -7000,7 +7004,12 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 // (los dos trazos finos del corchete, a los lados de la cifra, no son texto)
                 o.area as f32 >= 0.22 * ow * oh && gap > 0.0 && gap <= reach * sp && (0.4 * sp..=2.5 * sp).contains(&oh) && ow <= 2.0 * sp && o.y1 as f32 >= c.y0 as f32 + 0.4 * ch && o.y0 as f32 <= c.y1 as f32 - 0.4 * ch
             });
-            if text { None } else { Some(d) }
+            // (el número de cuerda de la guitarra va metido en un círculo)
+            let circle = comps.iter().any(|o| {
+                let (ow, oh) = ((o.x1 - o.x0 + 1) as f32, (o.y1 - o.y0 + 1) as f32);
+                o.x0 < c.x0 && o.x1 > c.x1 && o.y0 < c.y0 && o.y1 > c.y1 && ow.max(oh) <= 3.2 * sp && ow.min(oh) >= 0.85 * ow.max(oh)
+            });
+            if text || circle { None } else { Some(d) }
         };
         let all = |g: &[Slot]| g.iter().flat_map(|s| s.notes.iter().copied()).collect::<Vec<usize>>();
         let mut a = 0;
@@ -7564,7 +7573,8 @@ fn bar_slots(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], r
     }
     // punta de la plica de una figura con barra, y si la plica va hacia arriba
     let tip = |s: &Slot| -> Option<((usize, usize), bool)> {
-        let &i = s.notes.iter().find(|&&i| !notes[i].hollow && notes[i].beams >= 1 && notes[i].dir != 0)?;
+        // (la blanca que es también la primera nota de un grupo tiene la plica en la barra)
+        let &i = s.notes.iter().find(|&&i| !notes[i].hollow && notes[i].beams >= 1 && notes[i].dir != 0).or_else(|| s.notes.iter().find(|&&i| notes[i].hollow && notes[i].stem && notes[i].dir != 0))?;
         stems[i].map(|(c, a, b)| ((c, if notes[i].dir > 0 { a } else { b }), s.notes.iter().any(|&i| notes[i].dir > 0)))
     };
     let beamed = |p: &Slot, q: &Slot, sp: f32| -> bool {
