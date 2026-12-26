@@ -524,9 +524,14 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         // cabezas de otra voz (con su propia plica) pegadas a ésta: junto a la plica no son barras
         let near: Vec<(f32, f32, usize)> = (0..notes.len())
             .filter(|&j| rhy_src[j] != rhy_src[i] && notes[j].staff == notes[i].staff && (notes[j].x - notes[i].x).abs() < sp_i && (note_boxes[j].1 - cy).abs() < 2.2 * sp_i)
-            .filter_map(|j| stem_run(&bin_line, w, h, rhy_src[j].0, rhy_src[j].1, note_boxes[j].1, sp_i).map(|s| (notes[j].x, note_boxes[j].1, s.0)))
+            // (la redonda no tiene plica: cuenta como una muy lejana)
+            .filter_map(|j| {
+                let stem = stem_run(&bin_line, w, h, rhy_src[j].0, rhy_src[j].1, note_boxes[j].1, sp_i).map(|s| s.0);
+                let whole = rhy_src[j].3 && (note_boxes[j].1 - cy).abs() < 1.2 * sp_i;
+                stem.or(whole.then_some(usize::MAX)).map(|s| (notes[j].x, note_boxes[j].1, s))
+            })
             // (dos corchetes que se juntan encierran un hueco que parece una blanca, con su plica saliendo de dentro de esta cabeza)
-            .filter(|&(_, hy, stem)| hollow || (hy - cy).abs() < 1.8 * sp_i || stem <= x0 + 1 || stem + 1 >= x1)
+            .filter(|&(_, hy, stem)| hollow || (hy - cy).abs() < 1.8 * sp_i || stem <= x0 + 1 || stem >= x1 - 1)
             .collect();
         let mut r = *cache
             .entry((x0, x1, cy as i32))
@@ -3546,6 +3551,8 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     // grosor de las barras de cada columna mirada: (lado, posición en `per`, grosores)
     let mut seen_bars: Vec<(usize, usize, Vec<usize>)> = Vec::new();
     let mut pers: Vec<Vec<u8>> = Vec::new();
+    // trazos finos y sueltos que cruzan lejos de la punta de la plica: (lado, altura)
+    let across: std::cell::RefCell<Vec<(isize, usize)>> = Default::default();
     for side in [-1isize, 1] {
         let mut per: Vec<u8> = Vec::new();
         for dxf in [0.4f32, 0.55, 0.7] {
@@ -3667,7 +3674,13 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         let above = if rs == wa { (1..=sp as usize).take_while(|&k| k <= rs && ink(rs - k)).count() } else { 0 };
                         let below = if rs + bar == wb + 1 { (1..=sp as usize).take_while(|&k| wb + k < h && ink(wb + k)).count() } else { 0 };
                         let mid = rs as f32 + (bar + below) as f32 / 2.0 - above as f32 / 2.0;
-                        let head = (bar + above + below) as f32 <= 1.2 * sp && heads.iter().any(|&(hx, hy, stem)| stem.abs_diff(col) > 3 && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp);
+                        // (la redonda, sin plica, es más ancha, y se funde con la propia cabeza)
+                        let in_whole = |hx: f32, hy: f32| (hx - x as f32).abs() <= 1.2 * sp && (rs as f32 - hy).abs() <= 0.65 * sp && ((rs + bar) as f32 - hy).abs() <= 0.65 * sp;
+                        let head = heads.iter().any(|&(hx, hy, stem)| if stem == usize::MAX {
+                            in_whole(hx, hy)
+                        } else {
+                            stem.abs_diff(col) > 3 && (bar + above + below) as f32 <= 1.2 * sp && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp
+                        });
                         if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
                             bars.push(bar);
@@ -3699,6 +3712,9 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                 }
             }
             // (la primera barra está en la punta de la plica: un trazo fino más adentro es la ligadura que llega a la cabeza)
+            if bars.len() == 1 && first as f32 > 1.1 * sp && (longest as f32) < 0.45 * sp {
+                across.borrow_mut().push((side, first));
+            }
             if side == -1 && first != usize::MAX && first as f32 > 1.1 * sp && (longest as f32) < 0.42 * sp {
                 return (0, 0, Vec::new());
             }
@@ -3764,6 +3780,14 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             per.push(runs.min(3));
         }
         pers.push(per);
+    }
+    // Una ligadura larga que cruza la plica se ve a los dos lados casi a la misma altura; una barra está en la punta, y un
+    // corchete, sólo a la derecha.
+    let across = across.into_inner();
+    let side_of = |side: isize| across.iter().filter(move |c| c.0 == side).map(|c| c.1);
+    let level = side_of(-1).all(|a| side_of(1).all(|b| a.abs_diff(b) as f32 <= 0.45 * sp));
+    if side_of(-1).count() >= 2 && side_of(1).count() >= 2 && level && pers.iter().flatten().all(|&n| n <= 1) {
+        pers.clear();
     }
     // Dos barras pueden verse separadas en unas columnas y fundidas en otras (una línea del pentagrama llena el hueco entre
     // ellas): donde están fundidas se cuentan por el grosor que tienen sueltas.
