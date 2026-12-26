@@ -664,6 +664,10 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                             return false;
                         }
                         let side = if notes[f].dir == 1 { rhy_src[f].1 } else { rhy_src[f].0 } as f32;
+                        // (con su propia plica al otro lado y hacia el otro lado, es la blanca de la otra voz)
+                        if notes[g].stem && notes[g].dir == -notes[f].dir && stem_run(&bin_line, w, h, rhy_src[g].0, rhy_src[g].1, gy, sp).is_some_and(|s| (s.0 as f32 - side).abs() > 0.8 * sp) {
+                            return false;
+                        }
                         stem_run(&bin_line, w, h, rhy_src[f].0, rhy_src[f].1, cy, sp).map_or(false, |(x, a, b)| {
                             (x as f32 - side).abs() <= 0.25 * sp
                                 && (notes[g].x - x as f32).abs() < 0.8 * sp
@@ -2752,7 +2756,7 @@ fn whole_ring(img: &[u8], w: usize, pix: &[usize], (y0, y1): (usize, usize), s: 
     let full = mid.iter().all(|r| r.2 >= 0.28 * sp && (1.5 * sp..=2.0 * sp).contains(&wide(r))) && mid.iter().any(|r| wide(r) >= 1.6 * sp);
     // hacia arriba y hacia abajo se estrecha por los dos lados
     let (m, a, b) = (mid[0], rows[0], rows[n - 1]);
-    let round = |e: (f32, f32, f32)| e.0 - m.0 >= 0.08 * sp && m.1 - e.1 >= 0.08 * sp;
+    let round = |e: (f32, f32, f32)| e.0 - m.0 >= 0.06 * sp && m.1 - e.1 >= 0.06 * sp;
     // (el 2 de un compás es más estrecho y no es simétrico de arriba abajo)
     let (u, d) = (rows[n / 5], rows[n - 1 - n / 5]);
     let even = (u.0 - d.0).abs() <= 0.14 * sp && (u.1 - d.1).abs() <= 0.14 * sp;
