@@ -891,7 +891,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                                 up.max(down) >= 2.0 * sp && up.min(down) <= 0.6 * sp && thick * 4 <= rows.len()
                             })
                         };
-                        let outside = gy < staves[notes[g].staff].top - 0.3 * sp || gy > staves[notes[g].staff].bottom + 0.3 * sp;
+                        let outside = gy < staves[notes[g].staff].top - 0.8 * sp || gy > staves[notes[g].staff].bottom + 0.8 * sp;
                         if outside && (own_stick(rhy_src[g].0) || own_stick(rhy_src[g].1)) {
                             return false;
                         }
@@ -2466,7 +2466,13 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
     }
     let clefs: Vec<&Comp> = marks.iter().filter(|c| staff_of(staves, (c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0).is_some_and(|i| clef_like(&clean, w, &marks, c, &staves[i]))).collect();
     out.retain(|o| !clefs.iter().any(|c| o.cx > c.x0 as f32 && o.cx < c.x1 as f32 && o.cy > c.y0 as f32 && o.cy < c.y1 as f32));
-    out.retain(|o| (!ragged(&clean, w, h, o, sp) || outside(o.cy) && (!ragged(&shut, w, h, o, sp) || !ragged(bin, w, h, o, sp))) && !twin_stems(&clean, w, h, o, sp));
+    // (sólo importa donde se ha borrado una línea adicional: el hueco entre dos corchetes también queda fuera del pentagrama)
+    let on_ledger = |o: &Hollow| {
+        (o.y0.saturating_sub((0.3 * sp) as usize)..(o.y1 + (0.3 * sp) as usize).min(h))
+            .filter(|&y| outside(y as f32))
+            .any(|y| (o.x0..=o.x1).filter(|&x| bin[y * w + x] == 1 && clean[y * w + x] == 0).count() as f32 >= 0.3 * sp)
+    };
+    out.retain(|o| (!ragged(&clean, w, h, o, sp) || outside(o.cy) && on_ledger(o) && (!ragged(&shut, w, h, o, sp) || !ragged(bin, w, h, o, sp))) && !twin_stems(&clean, w, h, o, sp));
     // (con una blanca o una redonda justo al lado, a la misma altura, el resto de línea que llega hasta ella no cuenta)
     let bars: Vec<bool> = out
         .iter()
@@ -3906,7 +3912,8 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                     let span = (l + r) as f32 + bw;
                     (span, l as f32 > 0.25 * sp && r as f32 > 0.25 * sp || round && l as f32 > 0.12 * sp && r as f32 > 0.12 * sp)
                 };
-                let fits = |span: f32| span >= 1.0 * sp && span <= 2.05 * sp;
+                // (la panza de una clave de sol pequeña mide lo mismo que una redonda ancha, pero no es un óvalo; ni el hueco entre dos corchetes)
+                let fits = |span: f32| span >= 1.0 * sp && (span <= 2.0 * sp || span <= 2.05 * sp && (cy < s.top - 0.8 * sp || cy > s.bottom + 0.8 * sp || pix.len() == area && oval_shape(&pix, w, by0, by1, sp, 1.35)));
                 let mut whole = body(cy.round() as usize);
                 if !fits(whole.0) {
                     // el centro cae en una línea del pentagrama que no se ha podido borrar entre la cabeza y el signo de al
@@ -6612,13 +6619,14 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             continue;
         }
         // digitación de varias notas seguidas («1 3 2» encima de una barra): cada cifra, del mismo tamaño, sobre su nota
+        // (un 3 en cursiva es de tresillo aunque lleve una digitación al lado)
         let over = |x: f32| notes.iter().any(|n| n.staff == si && (n.x - x).abs() < 0.5 * sp);
         let mate = |(o, d): &(Comp, Option<u8>)| {
             let (ox, oy, oh, ow) = ((o.x0 + o.x1) as f32 / 2.0, (o.y0 + o.y1) as f32 / 2.0, (o.y1 - o.y0 + 1) as f32, (o.x1 - o.x0 + 1) as f32);
             let dx = (ox - cx).abs();
             *d != Some(3) && (oh / ch - 1.0).abs() < 0.13 && (0.35..1.1).contains(&(ow / sp)) && (1.2 * sp..4.5 * sp).contains(&dx) && (oy - cy).abs() < 0.3 * sp + 0.35 * dx && (cy < staves[si].top) == (oy < staves[si].top) && over(ox)
         };
-        if bracket.is_none() && *digit == Some(3) && over(cx) && cands.iter().any(mate) {
+        if bracket.is_none() && *digit == Some(3) && ![clean, bin].iter().any(|img| clear_three(img, w, c)) && over(cx) && cands.iter().any(mate) {
             continue;
         }
         // el número de cuerda de la guitarra va metido en un círculo
