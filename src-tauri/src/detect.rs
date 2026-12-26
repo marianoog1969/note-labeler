@@ -5837,8 +5837,8 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 return None;
             }
             let (mid, edge) = ((l.0 + r.0) / 2.0, (l.1 + r.1) / 2.0);
-            // la cifra, que puede salir en trozos, entre la barra y 3 espacios más allá
-            let (ya, yb) = if l.2 { (edge - 3.0 * sp, edge) } else { (edge, edge + 3.0 * sp) };
+            // la cifra, que puede salir en trozos, entre la barra y 4 espacios más allá
+            let (ya, yb) = if l.2 { (edge - 4.0 * sp, edge) } else { (edge, edge + 4.0 * sp) };
             let parts: Vec<&Comp> = comps
                 .iter()
                 .filter(|c| {
