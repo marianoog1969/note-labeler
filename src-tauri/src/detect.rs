@@ -522,16 +522,18 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let (x0, x1, cy, hollow) = rhy_src[i];
         let sp_i = staves[notes[i].staff].sp;
         // cabezas de otra voz (con su propia plica) pegadas a ésta: junto a la plica no son barras
-        let near: Vec<(f32, f32, usize)> = (0..notes.len())
-            .filter(|&j| rhy_src[j] != rhy_src[i] && notes[j].staff == notes[i].staff && (notes[j].x - notes[i].x).abs() < sp_i && (note_boxes[j].1 - cy).abs() < 2.2 * sp_i)
+        let near: Vec<(f32, f32, usize, bool)> = (0..notes.len())
+            .filter(|&j| rhy_src[j] != rhy_src[i] && notes[j].staff == notes[i].staff && (notes[j].x - notes[i].x).abs() < sp_i && (note_boxes[j].1 - cy).abs() < 4.2 * sp_i)
+            // (de lejos, un trozo de barra pegado a la punta de la plica también parece una cabeza)
+            .filter(|&j| (note_boxes[j].1 - cy).abs() < 2.2 * sp_i || raw_beam_sides(&bin_line, w, h, rhy_src[j], sp_i, 0) == (false, false))
             // (la redonda no tiene plica: cuenta como una muy lejana)
             .filter_map(|j| {
                 let stem = stem_run(&bin_line, w, h, rhy_src[j].0, rhy_src[j].1, note_boxes[j].1, sp_i).map(|s| s.0);
                 let whole = rhy_src[j].3 && (note_boxes[j].1 - cy).abs() < 1.2 * sp_i;
-                stem.or(whole.then_some(usize::MAX)).map(|s| (notes[j].x, note_boxes[j].1, s))
+                stem.or(whole.then_some(usize::MAX)).map(|s| (notes[j].x, note_boxes[j].1, s, rhy_src[j].3))
             })
             // (dos corchetes que se juntan encierran un hueco que parece una blanca, con su plica saliendo de dentro de esta cabeza)
-            .filter(|&(_, hy, stem)| hollow || (hy - cy).abs() < 1.8 * sp_i || stem <= x0 + 1 || stem >= x1 - 1)
+            .filter(|&(_, hy, stem, _)| hollow || (hy - cy).abs() < 1.8 * sp_i || stem <= x0 + 1 || stem >= x1 - 1)
             .collect();
         let mut r = *cache
             .entry((x0, x1, cy as i32))
@@ -3495,6 +3497,31 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
     Some(end)
 }
 
+/// La plica acaba en su barra de fuera. Si más allá hay otra barra y la plica no llena el blanco que las separa, esa barra es
+/// de otro pentagrama que queda casi pegado.
+fn own_tip(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), up: bool, cy: f32, sp: f32) -> (usize, usize) {
+    let d = (0.4 * sp).round() as usize;
+    if col < d || col + d >= w {
+        return (s, e);
+    }
+    let ink = |x: usize, y: usize| y < h && dark[y * w + x] == 1;
+    let thick = (0.35 * sp).round() as usize;
+    let len = if up { cy as usize - s.min(cy as usize) } else { e.saturating_sub(cy as usize) };
+    let at = |k: usize| if up { (cy as usize).saturating_sub(k) } else { cy as usize + k };
+    for k in (1.5 * sp) as usize..len {
+        // un blanco en la plica y a los dos lados, con una barra justo antes y otra justo después
+        if (col - 1..=col + 1).any(|x| ink(x, at(k))) {
+            continue;
+        }
+        let bar = |x: usize| (1..=thick).all(|j| ink(x, at(k - j)));
+        let next = |x: usize| (1..=2).any(|g| (0..thick).all(|j| ink(x, at(k + g + j))));
+        if (bar(col - d) || bar(col + d)) && (next(col - d) || next(col + d)) && !ink(col - d, at(k)) && !ink(col + d, at(k)) {
+            return if up { (at(k - 1), e) } else { (s, at(k - 1)) };
+        }
+    }
+    (s, e)
+}
+
 
 // ---------------------------------------------------------------- ritmo
 
@@ -3504,7 +3531,7 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
 /// `hollow`: la cabeza es hueca y su caja, la del hueco.
 /// `thin`: grabado de cabezas pequeñas, que también lleva las barras más finas.
 /// 2 / -2 = la plica va hacia arriba / abajo aunque por el otro lado sea más larga (cruza las demás cabezas del acorde).
-fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32, want: i8, hollow: bool, thin: bool, heads: &[(f32, f32, usize)]) -> (bool, u8, i8) {
+fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32, want: i8, hollow: bool, thin: bool, heads: &[(f32, f32, usize, bool)]) -> (bool, u8, i8) {
     let need = (2.4 * sp) as usize;
     let reach = (8.0 * sp) as isize;
     let ya = (cy as isize - reach).max(0) as usize;
@@ -3586,6 +3613,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     }
     let Some((col, s, e)) = proper.or(best) else { return (false, 0, 0) };
     let up = if want.abs() == 2 { want > 0 } else { (cy - s as f32) > (e as f32 - cy) };
+    let (s, e) = own_tip(dark, w, h, col, (s, e), up, cy, sp);
     let win = (1.6 * sp) as usize;
     // Ventana de búsqueda desde la punta de la plica. Los corchetes sueltos de una semicorchea con plica corta
     // (gaita, LilyPond) y la 2.ª/3.ª barra de un grupo pueden quedar a más de 1,6 espacios de la punta: se mira
@@ -3725,10 +3753,10 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         let mid = rs as f32 + (bar + below) as f32 / 2.0 - above as f32 / 2.0;
                         // (si se funde con la propia cabeza, el trozo cae entero dentro de ella; la redonda es más ancha)
                         let inside = |hx: f32, hy: f32, reach: f32| (hx - x as f32).abs() <= reach * sp && (rs as f32 - hy).abs() <= 0.65 * sp && ((rs + bar) as f32 - hy).abs() <= 0.65 * sp;
-                        let head = heads.iter().any(|&(hx, hy, stem)| if stem == usize::MAX {
+                        let head = heads.iter().any(|&(hx, hy, stem, open)| if stem == usize::MAX {
                             inside(hx, hy, 1.2)
                         } else {
-                            stem.abs_diff(col) > 3 && (above.max(below) as f32 > 0.9 * sp && inside(hx, hy, 0.9) || (bar + above + below) as f32 <= 1.2 * sp && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp)
+                            stem.abs_diff(col) > 3 && ((open || above.max(below) as f32 > 0.9 * sp) && inside(hx, hy, 0.9) || (bar + above + below) as f32 <= 1.2 * sp && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp)
                         });
                         if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
