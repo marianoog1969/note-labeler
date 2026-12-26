@@ -4,5 +4,9 @@ https://creativecommons.org/licenses/by/3.0/
 Instrumentos descargables (release instruments-v1 en GitHub; cada zip lleva su LICENSE.txt):
 - Flauta, whistle, flauta dulce, oboe, trompeta, trombón, violín, violonchelo, guitarra, acordeón, coro y voz:
   FluidR3_GM (CC BY 3.0), via midi-js-soundfonts (gleitz).
+- Chirimía (shanai), flautín, ocarina, flauta de pan, corno inglés, fagot, saxos soprano, tenor y barítono, trompa, tuba,
+  violín folk, viola, contrabajo, orquesta de cuerda, guitarra de cuerdas metálicas, banjo, arpa, bandoneón, armónica, órgano,
+  clavecín, marimba, vibráfono y carillón: FluidR3_GM (CC BY 3.0), via midi-js-soundfonts (gleitz). Se han quitado las notas
+  mudas y se han afinado ocho notas del violín folk.
 - Gaita escocesa: Musyng Kite (CC BY-SA 3.0), via midi-js-soundfonts. https://creativecommons.org/licenses/by-sa/3.0/
 - Gaita gallega: FatBoy (CC BY-SA 3.0), via midi-js-soundfonts. https://creativecommons.org/licenses/by-sa/3.0/

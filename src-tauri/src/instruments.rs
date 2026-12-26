@@ -154,14 +154,22 @@ mod net_tests {
     #[ignore]
     fn downloads_every_instrument_from_release() {
         let root = std::env::temp_dir().join(format!("nl-inst-net-{}", std::process::id()));
-        for id in [
+        // los de la primera tanda llevan 55 notas; en los demás sólo van las del registro del instrumento
+        let v1 = [
             "bagpipe_highland", "gaita_gallega", "flute", "whistle", "recorder", "oboe", "trumpet", "trombone",
             "violin", "cello", "acoustic_guitar_nylon", "accordion", "choir_aahs", "voice_oohs",
-        ] {
+        ];
+        let v2 = [
+            "shanai", "piccolo", "ocarina", "pan_flute", "english_horn", "bassoon", "soprano_sax", "tenor_sax",
+            "baritone_sax", "french_horn", "tuba", "fiddle", "viola", "contrabass", "string_ensemble_1",
+            "acoustic_guitar_steel", "banjo", "orchestral_harp", "tango_accordion", "harmonica", "church_organ",
+            "harpsichord", "marimba", "vibraphone", "glockenspiel",
+        ];
+        for id in v1.iter().chain(&v2) {
             let n = super::load(root.clone(), id).unwrap_or_else(|e| panic!("{id}: {e}"));
-            assert_eq!(n.len(), 55, "{id}");
+            assert!(if v1.contains(id) { n.len() == 55 } else { n.len() >= 34 }, "{id}: {}", n.len());
         }
-        assert_eq!(super::cached(root.clone()).len(), 14);
+        assert_eq!(super::cached(root.clone()).len(), v1.len() + v2.len());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

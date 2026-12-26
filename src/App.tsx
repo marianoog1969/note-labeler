@@ -10,7 +10,7 @@ import { checkUpdate, RELEASES_URL } from "./update";
 import { Player, buildSlots, endOf } from "./player";
 import { renderAudio, encodeWav, encodeMp3, bytesToB64 } from "./audio";
 import { sysTable, maxVoices, mergedBars, meterZones, type SysInfo } from "./systems";
-import { BUILTIN_IDS, DEFAULT_INSTRUMENT, REMOTE_IDS, Instrument, cachedInstruments, isInstrument, isRemote, loadInstrument } from "./sampler";
+import { BUILTIN_IDS, DEFAULT_INSTRUMENT, REMOTE_GROUPS, Instrument, InstrumentGroup, cachedInstruments, isInstrument, isRemote, loadInstrument } from "./sampler";
 import Folkoteca, { FOLKOTECA_URL, isFolkPath, openWeb } from "./Folkoteca";
 import { DONATE_URL, DONATE_CONFIGURED, DONATE_QR } from "./donate";
 import { ACC_SYMBOL, buildLabels, effectiveStaffSetup, resolveNames, tiltAt, type Clef, type Notation } from "./names";
@@ -462,9 +462,11 @@ export default function App() {
       <optgroup label={L.instBuiltin}>
         {BUILTIN_IDS.map((id) => <option key={id} value={id}>{L.instNames[id]}</option>)}
       </optgroup>
-      <optgroup label={L.instRemote}>
-        {REMOTE_IDS.map((id) => <option key={id} value={id}>{L.instNames[id] + (cachedInst.has(id) ? "" : " ↓")}</option>)}
-      </optgroup>
+      {(Object.keys(REMOTE_GROUPS) as InstrumentGroup[]).map((g) => (
+        <optgroup key={g} label={L.instGroups[g]}>
+          {REMOTE_GROUPS[g].map((id) => <option key={id} value={id}>{L.instNames[id] + (cachedInst.has(id) ? "" : " ↓")}</option>)}
+        </optgroup>
+      ))}
     </>
   );
   const sysT = useMemo(() => (data ? sysTable(data.analysis.staves) : {}), [data]);
@@ -1223,7 +1225,7 @@ export default function App() {
                   <div className="mixrow">
                   <span className="mixname">{L.voiceN(v + 1)}</span>
                   {nVoices > 1 && <button className={"chip" + (solo === v ? " on" : "")} onClick={() => patchCfg({ solo: solo === v ? -1 : v })} title={L.soloTip}>S</button>}
-                  <select value={vinst[v] ?? ""} onChange={(e) => patchCfg({ vinst: vinst.map((x, i) => (i === v ? (e.target.value as Instrument | "") : x)) })} title={L.instrument}>
+                  <select value={vinst[v] ?? ""} onChange={(e) => patchCfg({ vinst: vinst.map((x, i) => (i === v ? (e.target.value as Instrument | "") : x)) })} title={L.instTip}>
                     <option value="">{L.sameInst}</option>
                     {instOptions}
                   </select>
@@ -1644,7 +1646,7 @@ export default function App() {
             <span><b>{tempo}</b> {L.bpm}</span>
             <input type="range" min={40} max={240} step={5} value={tempo} onChange={(e) => patchCfg({ tempo: Number(e.target.value) })} />
           </label>
-          <select className="inst" value={instrument} onChange={(e) => patchCfg({ instrument: e.target.value as Instrument })} title={L.instrument}>
+          <select className="inst" value={instrument} onChange={(e) => patchCfg({ instrument: e.target.value as Instrument })} title={L.instTip}>
             {instOptions}
           </select>
           {instLoading && <Icon name="spinner" size={16} />}
