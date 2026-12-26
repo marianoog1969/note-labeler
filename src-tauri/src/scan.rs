@@ -21,16 +21,19 @@ pub struct Scan {
     pub slope: f32,
     /// lo que se curvan las líneas (papel combado, perspectiva), si se nota: lo que mide cada pasada sobre lo que dejó la anterior
     pub bend: Vec<Bend>,
+    /// lo que se tumban las plicas (en una foto, además, no van paralelas): en el centro, y lo que cambia por píxel hacia la derecha
+    lean: (f32, f32),
 }
 
 impl Scan {
     /// Punto de la página original que corresponde a (x, y) en la corregida.
     pub fn original(&self, x: f32, y: f32, w: usize, h: usize) -> (f32, f32) {
+        let x = x + (y - h as f32 / 2.0) * (self.lean.0 + self.lean.1 * (x - w as f32 / 2.0));
         original(x, self.bend.iter().rev().fold(y, |y, b| y + b.at(x, y)), self.slope, w, h)
     }
 
     pub fn straight(&self) -> bool {
-        self.slope == 0.0 && self.bend.is_empty()
+        self.slope == 0.0 && self.bend.is_empty() && self.lean == (0.0, 0.0)
     }
 }
 
@@ -50,7 +53,7 @@ pub fn prepare(gray: &[u8], w: usize, h: usize, staves: &dyn Fn(&[u8]) -> Vec<Li
     let flat = whiten(gray, w, h);
     let page: &[u8] = flat.as_deref().unwrap_or(gray);
     let slope = find_slope(page, w, h);
-    let mut scan = Scan { gray: vec![], open: vec![], slope, bend: vec![] };
+    let mut scan = Scan { gray: vec![], open: vec![], slope, bend: vec![], lean: (0.0, 0.0) };
     let mut level = (slope != 0.0).then(|| straighten(page, w, h, &|x, y| original(x, y, slope, w, h)));
     // (la segunda pasada afina lo que la primera, que sigue líneas muy torcidas, dejó a medias)
     for _ in 0..2 {
@@ -65,6 +68,10 @@ pub fn prepare(gray: &[u8], w: usize, h: usize, staves: &dyn Fn(&[u8]) -> Vec<Li
     let found = staves(&sharpen(level.as_deref().unwrap_or(page), w, h, INK));
     if let Some(bend) = Bend::along(level.as_deref().unwrap_or(page), w, h, &found) {
         scan.bend.push(bend);
+        level = Some(straighten(page, w, h, &|x, y| scan.original(x, y, w, h)));
+    }
+    if let Some(lean) = find_lean(level.as_deref().unwrap_or(page), w, h, &found) {
+        scan.lean = lean;
         level = Some(straighten(page, w, h, &|x, y| scan.original(x, y, w, h)));
     }
     let page: &[u8] = level.as_deref().unwrap_or(page);
@@ -221,6 +228,66 @@ fn find_slope(gray: &[u8], w: usize, h: usize) -> f32 {
     } else {
         fine
     }
+}
+
+/// Cuánto se tumban las plicas y las barras de compás: (en el centro de la página, lo que cambia por píxel hacia la derecha).
+/// None si no se nota. Se sigue cada trazo fino que cruza al menos tres espacios de un pentagrama.
+fn find_lean(gray: &[u8], w: usize, h: usize, staves: &[Lines]) -> Option<(f32, f32)> {
+    let mut found: Vec<(f32, f32)> = Vec::new(); // (x desde el centro, inclinación)
+    for s in staves {
+        let sp = s.sp;
+        let wide = (0.45 * sp).max(3.0) as usize;
+        // filas entre líneas, donde un trazo vertical va suelto
+        let rows: Vec<usize> = (0..4)
+            .flat_map(|k| [0.35f32, 0.5, 0.65].map(|f| (s.top + (k as f32 + f) * sp) as usize))
+            .filter(|&y| y < h)
+            .collect();
+        // centro del trazo fino que pasa a un píxel de x, con los grises
+        let stroke = |x: f32, y: usize| -> Option<f32> {
+            let ink = |x: usize| 255.0 - gray[y * w + x] as f32;
+            let at = x.round() as usize;
+            if at < wide + 1 || at + wide + 2 >= w { return None; }
+            let peak = (at - 1..=at + 1).max_by(|&a, &b| ink(a).total_cmp(&ink(b)))?;
+            if ink(peak) < 90.0 { return None; }
+            let half = 0.4 * ink(peak);
+            let a = (1..=wide).find(|&k| ink(peak - k) < half)?;
+            let b = (1..=wide).find(|&k| ink(peak + k) < half)?;
+            if a + b > wide + 1 { return None; }
+            let (sum, m) = (peak - a..=peak + b).fold((0.0, 0.0), |(t, m), x| (t + ink(x), m + ink(x) * x as f32));
+            Some(m / sum)
+        };
+        for part in [&rows[..rows.len().min(9)], &rows[rows.len().min(3)..]] {
+            let Some(&first) = part.first().filter(|_| part.len() == 9) else { continue };
+            let mut last = 0f32;
+            for x in s.x0.max(0.0) as usize..(s.x1 as usize).min(w) {
+                let Some(x0) = stroke(x as f32, first).filter(|&c| c > last + 1.5 && (c - x as f32).abs() <= 0.5) else { continue };
+                let mut at = x0;
+                let points: Vec<(f32, f32)> = part.iter().map_while(|&y| { at = stroke(at, y)?; Some((y as f32, at)) }).collect();
+                if points.len() < part.len() { continue; }
+                last = x0;
+                let n = points.len() as f32;
+                let (my, mx) = (points.iter().map(|p| p.0).sum::<f32>() / n, points.iter().map(|p| p.1).sum::<f32>() / n);
+                let lean = points.iter().map(|p| (p.0 - my) * (p.1 - mx)).sum::<f32>() / points.iter().map(|p| (p.0 - my).powi(2)).sum::<f32>();
+                // (el borde de una cabeza o de una clave se curva)
+                if points.iter().all(|p| (p.1 - mx - lean * (p.0 - my)).abs() < 0.6) && lean.abs() < 0.15 {
+                    found.push((mx - w as f32 / 2.0, lean));
+                }
+            }
+        }
+    }
+    if found.len() < 12 {
+        return None;
+    }
+    let median = |mut v: Vec<f32>| { v.sort_by(f32::total_cmp); v[v.len() / 2] };
+    let step = (found.len() / 200).max(1);
+    let some: Vec<(f32, f32)> = found.iter().copied().step_by(step).collect();
+    let turns: Vec<f32> = some.iter().enumerate().flat_map(|(i, a)| some[i + 1..].iter().filter(move |b| (b.0 - a.0).abs() > 0.2 * w as f32).map(move |b| (b.1 - a.1) / (b.0 - a.0))).collect();
+    let turn = if turns.len() < 20 { 0.0 } else { median(turns) };
+    let lean = median(found.iter().map(|f| f.1 - turn * f.0).collect());
+    let sp = staves.iter().map(|s| s.sp).sum::<f32>() / staves.len() as f32;
+    // (medio píxel a lo largo de una plica no se nota, y enderezarlo sólo emborrona)
+    let most = (lean.abs() + turn.abs() * w as f32 / 2.0) * 3.5 * sp;
+    (most > 0.5).then_some((lean, turn))
 }
 
 /// Columnas en que se mide la curva de las líneas.
