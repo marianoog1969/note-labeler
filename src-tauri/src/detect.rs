@@ -335,11 +335,6 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                     continue;
                 }
             }
-            // (más cerca basta con que se vea algo de la primera: una letra de «D.C.» o un segno no la tienen)
-            let first = if cy < s.top { 10 } else { -2 };
-            if (cy < s.top - 1.4 * s.sp || cy > s.bottom + 1.4 * s.sp) && !ledger_at(&bin_line, w, h, s, first, cx, 0.7) {
-                continue;
-            }
             let d = (cy - (s.top + s.bottom) / 2.0).abs();
             if best.map_or(true, |(_, bd)| d < bd) {
                 best = Some((i, d));
@@ -347,6 +342,13 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         }
         let Some((si, _)) = best else { continue };
         let si = by_ledgers(&bin, &bin_line, w, h, &staves, si, cx, cy);
+        // (cerca del pentagrama basta con que se vea algo de la primera línea adicional: una letra de «D.C.» o un segno no la tienen)
+        // (entre dos pentagramas puede ser la del otro)
+        let s = &staves[si];
+        let held = |s: &Staff| cy >= s.top - 8.0 * s.sp && cy <= s.bottom + 8.0 * s.sp && ledger_at(&bin_line, w, h, s, if cy < s.top { 10 } else { -2 }, cx, 0.7);
+        if (cy < s.top - 1.4 * s.sp || cy > s.bottom + 1.4 * s.sp) && !staves.iter().any(held) {
+            continue;
+        }
         if !own.contains(&si) {
             continue; // sus cabezas, de otro tamaño, falsearían la típica
         }
@@ -646,6 +648,26 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 r = if below >= above { up } else { dn };
             }
         }
+        // Una redonda pegada a la blanca de la otra voz, una segunda más allá, toca su plica por el lado que no es. Se la conoce por
+        // la pared del otro lado, a la altura del centro: el doble de gruesa que la de una blanca.
+        if hollow && r.0 {
+            let up = r.2 == 1;
+            let at = stem_run(&bin_line, w, h, x0, x1, cy, sp_i).map_or(notes[i].x, |s| s.0 as f32);
+            let mate = (0..notes.len()).any(|j| {
+                let (dx, dy) = ((notes[j].x - notes[i].x) / sp_i, (note_boxes[j].1 - cy).abs() / sp_i);
+                (0.75..1.7).contains(&if up { -dx } else { dx }) && dy < 0.75
+            });
+            if mate && (at > notes[i].x) != up {
+                let row = (cy + if notes[i].step.rem_euclid(2) == 0 { 0.12 * sp_i } else { 0.0 }).round() as usize;
+                let out = |k: usize| (notes[i].x as usize).checked_add_signed(if up { k as isize } else { -(k as isize) }).filter(|&x| x < w && row < h);
+                let ink = |k: usize| out(k).is_some_and(|x| bin[row * w + x] == 1);
+                let from = (0..(1.2 * sp_i) as usize).find(|&k| ink(k)).unwrap_or(0);
+                let wall = (from..from + (2.0 * sp_i) as usize).take_while(|&k| ink(k)).count() as f32 / sp_i;
+                if (0.42..0.8).contains(&wall) {
+                    r = (false, 0, 0);
+                }
+            }
+        }
         let two_voices = !hollow && r.2 == -1 && mates.len() >= 2 && mates.iter().any(|&j| notes[j].step > notes[i].step);
         let (stem, beams, dir) = r;
         notes[i].stem = stem;
@@ -680,7 +702,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             notes[j].staff == notes[i].staff
                 && notes[j].step.abs_diff(notes[i].step) == 2
                 && (notes[j].x - notes[i].x).abs() < 0.7 * sp
-                && (notes[j].dir * notes[i].dir == -1 || notes[j].hollow != notes[i].hollow)
+                && (notes[j].dir * notes[i].dir == -1 || notes[j].hollow != notes[i].hollow || notes[j].hollow && notes[j].stem != notes[i].stem)
                 && notes[j].dots > 0
                 && (dot_y[j] - dot_y[i]).abs() < 0.3 * sp
                 && off(j) + 0.3 * sp < off(i)
