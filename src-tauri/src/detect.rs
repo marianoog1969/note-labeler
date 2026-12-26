@@ -2331,7 +2331,26 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
     let clefs: Vec<&Comp> = marks.iter().filter(|c| staff_of(staves, (c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0).is_some_and(|i| clef_like(&clean, w, &marks, c, &staves[i]))).collect();
     out.retain(|o| !clefs.iter().any(|c| o.cx > c.x0 as f32 && o.cx < c.x1 as f32 && o.cy > c.y0 as f32 && o.cy < c.y1 as f32));
     out.retain(|o| !ragged(&clean, w, h, o, sp) && !twin_stems(&clean, w, h, o, sp));
+    if staves.iter().any(|s| s.wavy) {
+        out.retain(|o| !beside_bar(&clean, w, h, o, sp));
+    }
     out
+}
+
+/// ¿Es el blanco entre dos líneas del pentagrama, junto a una barra de compás o una plica? (En una foto las líneas borrosas lo
+/// cierran.) Sin las líneas queda abierto por arriba y por abajo, y a un lado tiene un trazo recto que sigue hacia los dos.
+fn beside_bar(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
+    let ink = |x: usize, y: usize| x < w && y < h && clean[y * w + x] == 1;
+    let (cx, cy) = (o.cx.round() as usize, o.cy.round() as usize);
+    let (tall, side) = ((0.8 * sp) as usize, (0.2 * sp) as usize);
+    let open = [cx.saturating_sub(side), cx, cx + side].iter().all(|&x| !(cy.saturating_sub(tall)..=cy + tall).any(|y| ink(x, y)));
+    let reach = (1.1 * sp) as usize;
+    let straight = |x: usize| {
+        let run = (cy.saturating_sub(reach)..=cy + reach).filter(|&y| (x.saturating_sub(1)..=x + 1).any(|x| ink(x, y))).count();
+        run + 1 >= 2 * reach
+    };
+    let wall = |right: bool| (1..(1.2 * sp) as usize).map(|k| if right { cx + k } else { cx.saturating_sub(k) }).find(|&x| ink(x, cy));
+    open && [false, true].into_iter().any(|right| wall(right).is_some_and(straight))
 }
 
 /// ¿Es el hueco entre las plicas de dos notas de adorno, bajo sus barras? Lo cierran dos plicas que siguen hacia el mismo lado;

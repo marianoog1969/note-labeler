@@ -521,12 +521,22 @@ impl Bend {
     }
 }
 
-/// Endereza la página: `from` dice de qué punto sale cada uno.
+/// Endereza la página: `from` dice de qué punto sale cada uno. (Cambia poco a poco: se calcula cada pocos píxeles y se reparte.)
 fn straighten(gray: &[u8], w: usize, h: usize, from: &dyn Fn(f32, f32) -> (f32, f32)) -> Vec<u8> {
+    const CELL: usize = 8;
+    let cols = w / CELL + 2;
+    let line = |r: usize| -> Vec<(f32, f32)> { (0..cols).map(|c| from((c * CELL) as f32, (r * CELL) as f32)).collect() };
     let mut out = vec![255u8; w * h];
+    let (mut above, mut below) = (line(0), line(1));
     for y in 0..h {
+        if y > 0 && y % CELL == 0 {
+            above = std::mem::replace(&mut below, line(y / CELL + 1));
+        }
+        let t = (y % CELL) as f32 / CELL as f32;
+        let mix = |a: (f32, f32), b: (f32, f32), t: f32| (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
         for x in 0..w {
-            let (px, py) = from(x as f32, y as f32);
+            let (c, s) = (x / CELL, (x % CELL) as f32 / CELL as f32);
+            let (px, py) = mix(mix(above[c], above[c + 1], s), mix(below[c], below[c + 1], s), t);
             if px < 0.0 || py < 0.0 || px + 1.0 >= w as f32 || py + 1.0 >= h as f32 {
                 continue;
             }
