@@ -605,7 +605,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             notes.iter().filter(|n| n.x > x1 as f32).any(|n| {
                 let (ax, ay) = ((n.x - dx).abs(), (n.y - dy).abs());
                 // (la cabeza de otra voz, pegada a ésta, sí puede tener encima su puntillo)
-                n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i && (0.7 * sp_i..2.0 * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
+                (n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i || n.x > x1 as f32 + 0.78 * sp_i && ax < 0.13 * sp_i) && (0.7 * sp_i..2.0 * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
             })
         };
         let (dots, at) = count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1, &staves[notes[i].staff], Some((beams >= 1 && dir == 1, hollow)), &other_head);
@@ -676,7 +676,8 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 !notes[g].hollow
                     // (las de una escalera ya se han mirado: son cabezas)
                     && !runs.contains(&(rhy_src[g].0, rhy_src[g].1, rhy_src[g].2))
-                    && (!packed(g) && raw_beam_sides(&bin_line, w, h, rhy_src[g], staves[notes[g].staff].sp, 0) == (true, true)
+                    && ([&clean0, &bin_line].iter().any(|img| stem_to_stem(img, w, h, notes[g].x, rhy_src[g].2, staves[notes[g].staff].sp))
+                        || !packed(g) && raw_beam_sides(&bin_line, w, h, rhy_src[g], staves[notes[g].staff].sp, 0) == (true, true)
                         || notes[g].dir != 0 && (0..notes.len()).any(|r| {
                         notes[r].staff == notes[g].staff
                             && !notes[r].hollow
@@ -4691,6 +4692,43 @@ fn beam_blob(bin: &[u8], clean: &[u8], w: usize, h: usize, head: (usize, usize, 
         (blob.0.max(o.0).saturating_sub(3)..=(blob.1.min(o.1) + 3).min(w - 1))
             .any(|x| x.abs_diff(c) as f32 >= 1.0 * sp && solid(x, oa, ob) && beyond(x, o.2 as usize, dir > 0) <= 1.2 * sp)
     })
+}
+
+/// ¿Lo que hay en (cx, cy) es un trozo de barra que va de una plica a otra? Desde ahí la tinta llega a las dos con el grueso de
+/// una barra; una cabeza se afina hacia el lado que no tiene plica.
+fn stem_to_stem(clean: &[u8], w: usize, h: usize, cx: f32, cy: f32, sp: f32) -> bool {
+    let (x0, y0) = (cx.round() as usize, cy.round() as usize);
+    let around = (0.4 * sp) as usize;
+    if x0 >= w || y0 + around >= h || y0 < around {
+        return false;
+    }
+    let long = |r: &(usize, usize)| r.1 + 1 - r.0;
+    let whole = |x: usize, (mut a, mut b): (usize, usize)| {
+        while a > 0 && clean[(a - 1) * w + x] == 1 { a -= 1; }
+        while b + 1 < h && clean[(b + 1) * w + x] == 1 { b += 1; }
+        (a, b)
+    };
+    let Some(start) = runs_in(clean, w, x0, y0 - around, y0 + around).into_iter().max_by_key(long).map(|r| whole(x0, r)) else { return false };
+    // columnas hasta la plica
+    let side = |right: bool| -> Option<usize> {
+        let mut at = start;
+        for k in 1..=(4.0 * sp) as usize {
+            let x = if right { x0 + k } else { x0.checked_sub(k)? };
+            if x >= w {
+                return None;
+            }
+            at = whole(x, runs_in(clean, w, x, at.0.saturating_sub(1), (at.1 + 1).min(h - 1)).into_iter().max_by_key(long)?);
+            let thick = long(&at) as f32;
+            if thick >= 1.4 * sp {
+                return Some(k);
+            }
+            if thick < 0.3 * sp || thick > 0.95 * sp {
+                return None;
+            }
+        }
+        None
+    };
+    long(&start) as f32 <= 0.95 * sp && side(true).zip(side(false)).is_some_and(|(r, l)| (r + l) as f32 >= 1.7 * sp)
 }
 
 /// ¿Sale una barra de la cabeza (o bulto) `b` hacia la izquierda o la derecha? Se sigue la tinta columna a columna
