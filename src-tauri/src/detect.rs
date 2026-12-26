@@ -40,6 +40,9 @@ pub struct Staff {
     /// en una foto con las líneas curvadas, lo que hay que sumar a `top` y `bottom` en puntos repartidos de `x0` a `x1`
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bend: Vec<f32>,
+    /// en un escaneo o una foto, sus líneas no caen siempre en la misma fila
+    #[serde(skip)]
+    pub wavy: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -117,8 +120,8 @@ struct Heads {
 
 /// Lee una página. Un escaneo torcido o gris se corrige antes, y lo leído se devuelve en su sitio de la página original.
 pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
-    let Some(scan) = scan::prepare(gray, w, h) else { return read_sized(gray, gray, w, h) };
-    let mut a = read_sized(&scan.gray, &scan.open, w, h);
+    let Some(scan) = scan::prepare(gray, w, h) else { return read_sized(gray, gray, w, h, false) };
+    let mut a = read_sized(&scan.gray, &scan.open, w, h, true);
     if scan.straight() {
         return a;
     }
@@ -155,12 +158,12 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
 const SMALL: f32 = 11.5;
 
 /// Una página de letra pequeña se lee al doble de tamaño.
-fn read_sized(gray: &[u8], open: &[u8], w: usize, h: usize) -> Analysis {
+fn read_sized(gray: &[u8], open: &[u8], w: usize, h: usize, wavy: bool) -> Analysis {
     let line: Vec<u8> = gray.iter().map(|&v| (v < DARK_LINE) as u8).collect();
     if !staff_sizes(&find_staves(&line, w, h)).first().is_some_and(|s| s.0 < SMALL) {
-        return read_page(gray, open, w, h);
+        return read_page(gray, open, w, h, wavy);
     }
-    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h, 0.7), w, h), &scan::double(&scan::crisp(open, w, h, 2.5), w, h), 2 * w, 2 * h);
+    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h, 0.7), w, h), &scan::double(&scan::crisp(open, w, h, 2.5), w, h), 2 * w, 2 * h, wavy);
     (a.width, a.height) = (w as u32, h as u32);
     // (el centro de un píxel cae entre los dos en que se convierte)
     let half = |v: &mut f32| *v = (*v - 0.5) / 2.0;
@@ -178,10 +181,11 @@ fn read_sized(gray: &[u8], open: &[u8], w: usize, h: usize) -> Analysis {
 }
 
 /// `sharp` es la misma página, quizá más afilada: en ella se buscan los huecos de las blancas.
-fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize) -> Analysis {
+fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool) -> Analysis {
     let under = |gray: &[u8], t: u8| -> Vec<u8> { gray.iter().map(|&v| (v < t) as u8).collect() };
     let page = Page { w, h, bin: under(gray, DARK), bin_line: under(gray, DARK_LINE), bin_h: under(sharp, 180), faint: under(sharp, 235) };
-    let staves = find_staves(&page.bin_line, w, h);
+    let mut staves = find_staves(&page.bin_line, w, h);
+    staves.iter_mut().for_each(|s| s.wavy = wavy);
     if staves.is_empty() {
         return Analysis { width: w as u32, height: h as u32, staves, notes: vec![], rests: vec![] };
     }
@@ -1165,7 +1169,7 @@ fn staves_from_rows(rows: &[(usize, usize, usize)]) -> Vec<Staff> {
                 repeats: vec![],
                 voltas: vec![],
                 meters: vec![],
-                keys: vec![], slope: 0.0, bend: vec![],
+                keys: vec![], slope: 0.0, bend: vec![], wavy: false,
             });
             i = next;
         } else {
@@ -2037,7 +2041,7 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                 }
             }
             // en una foto la línea no queda recta del todo: en cada tramo puede ir un píxel o dos más arriba o más abajo
-            let drift: Vec<isize> = if ledger { vec![] } else { line_drift(bin, w, h, s, yc, tb) };
+            let drift: Vec<isize> = if ledger || !s.wavy { vec![] } else { line_drift(bin, w, h, s, yc, tb) };
             // LilyPond dibuja las líneas adicionales más gruesas que las del pentagrama (grosor de línea + 0.1 sp):
             // con el margen fijo no se borran y parten en dos el hueco de la blanca atravesada (Do4, La3, La5...).
             // Para las adicionales se busca el tramo oscuro vertical real que cruza la línea y se borra si es fino.
