@@ -122,7 +122,9 @@ struct Heads {
 pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     let lines = |page: &[u8]| -> Vec<scan::Lines> {
         let ink: Vec<u8> = page.iter().map(|&v| (v < DARK_LINE) as u8).collect();
-        find_staves(&ink, w, h, true).iter().map(|s| scan::Lines { top: s.top, sp: s.sp, x0: s.x0, x1: s.x1 }).collect()
+        let mut staves = find_staves(&ink, w, h, true);
+        staves.iter_mut().for_each(|s| reach_ends(&ink, w, h, s));
+        staves.iter().map(|s| scan::Lines { top: s.top, sp: s.sp, x0: s.x0, x1: s.x1 }).collect()
     };
     let Some(scan) = scan::prepare(gray, w, h, &lines) else { return read_sized(gray, gray, w, h, false) };
     let mut a = read_sized(&scan.gray, &scan.open, w, h, true);
@@ -189,6 +191,9 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool) -> Analy
     let under = |gray: &[u8], t: u8| -> Vec<u8> { gray.iter().map(|&v| (v < t) as u8).collect() };
     let page = Page { w, h, bin: under(gray, DARK), bin_line: under(gray, DARK_LINE), bin_h: under(sharp, 180), faint: under(sharp, 235) };
     let mut staves = find_staves(&page.bin_line, w, h, wavy);
+    if wavy {
+        staves.iter_mut().for_each(|s| reach_ends(&page.bin_line, w, h, s));
+    }
     staves.iter_mut().for_each(|s| s.wavy = wavy);
     if staves.is_empty() {
         return Analysis { width: w as u32, height: h as u32, staves, notes: vec![], rests: vec![] };
@@ -1084,6 +1089,39 @@ fn find_staves(bin: &[u8], w: usize, h: usize, wavy: bool) -> Vec<Staff> {
     staves
 }
 
+/// En una foto las puntas del pentagrama se tuercen y se quedan fuera de las filas en que se ha visto: se siguen sus líneas
+/// hasta donde acaban, mientras haya al menos tres y suban o bajen poco a poco.
+fn reach_ends(bin: &[u8], w: usize, h: usize, s: &mut Staff) {
+    let far = (4.0 * s.sp) as usize;
+    for right in [false, true] {
+        let from = if right { s.x1 } else { s.x0 };
+        let mut at: Vec<isize> = (0..5).map(|k| (s.top + k as f32 * s.sp).round() as isize).collect();
+        let (mut last, mut gap) = (from, 0);
+        for k in 1..=far {
+            let x = if right { from + k as f32 } else { from - k as f32 };
+            if x < 0.0 || x >= w as f32 || gap > 3 {
+                break;
+            }
+            let ink = |y: isize| y >= 0 && y < h as isize && bin[y as usize * w + x as usize] == 1;
+            let seen: Vec<Option<isize>> = at.iter().map(|&y| [0, -1, 1].into_iter().map(|d| y + d).find(|&y| ink(y))).collect();
+            // (un trazo vertical también las cruza todas: entre línea y línea tiene que haber blanco)
+            let open = at.windows(2).filter(|p| !ink((p[0] + p[1]) / 2)).count();
+            if seen.iter().flatten().count() >= 3 {
+                let moves: isize = seen.iter().zip(&at).filter_map(|(s, a)| s.map(|s| s - a)).sum();
+                let step = if moves >= 3 { 1 } else if moves <= -3 { -1 } else { 0 };
+                at.iter_mut().for_each(|y| *y += step);
+                gap = 0;
+                if open >= 3 || last == if right { x - 1.0 } else { x + 1.0 } {
+                    last = x;
+                }
+            } else {
+                gap += 1;
+            }
+        }
+        if right { s.x1 = last } else { s.x0 = last }
+    }
+}
+
 /// La última línea de una melodía suele quedarse corta (uno o dos compases) y no llega al largo mínimo. Se acepta si es
 /// igual que los demás pentagramas de la página: mismo espacio, mismo margen izquierdo y sus 5 líneas igual de largas.
 /// En una foto (`wavy`) el margen se va torciendo, el espacio cambia un poco y cada línea puede ocupar varias filas.
@@ -1723,7 +1761,12 @@ fn find_barlines(bin: &[u8], line: &[u8], w: usize, h: usize, s: &Staff, heads: 
     let mut cols: Vec<usize> = Vec::new();
     for x in (s.x0 as usize)..=(s.x1 as usize).min(w - 1) {
         // barra fina que cae entre dos columnas de píxeles (gris en ambas): se mira la columna y su vecina
-        let full = (ya..=yb).all(|y| bin[y * w + x] == 1 || (x + 1 < w && bin[y * w + x + 1] == 1 && line[y * w + x] == 1));
+        let full = (ya..=yb).all(|y| bin[y * w + x] == 1 || (x + 1 < w && bin[y * w + x + 1] == 1 && line[y * w + x] == 1))
+            // (en una foto tiembla: en alguna fila puede pasar a la columna de al lado)
+            || s.wavy && x > 0 && x + 1 < w && {
+                let solid = (ya..=yb).filter(|&y| bin[y * w + x] == 1).count();
+                solid as f32 >= 0.7 * (yb + 1 - ya) as f32 && (ya..=yb).filter(|&y| (x - 1..=x + 1).all(|x| line[y * w + x] == 0)).count() <= 1
+            };
         if !full {
             continue;
         }

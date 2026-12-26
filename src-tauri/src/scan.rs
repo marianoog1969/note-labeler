@@ -65,10 +65,13 @@ pub fn prepare(gray: &[u8], w: usize, h: usize, staves: &dyn Fn(&[u8]) -> Vec<Li
         return None;
     }
     // ya con los pentagramas a la vista, se sigue cada uno de punta a punta
-    let found = staves(&sharpen(level.as_deref().unwrap_or(page), w, h, INK));
-    if let Some(bend) = Bend::along(level.as_deref().unwrap_or(page), w, h, &found) {
+    // (y otra vez: con las puntas ya más rectas se ven enteros)
+    let mut found = staves(&sharpen(level.as_deref().unwrap_or(page), w, h, INK));
+    for _ in 0..2 {
+        let Some(bend) = Bend::along(level.as_deref().unwrap_or(page), w, h, &found) else { break };
         scan.bend.push(bend);
         level = Some(straighten(page, w, h, &|x, y| scan.original(x, y, w, h)));
+        found = staves(&sharpen(level.as_deref().unwrap_or(page), w, h, INK));
     }
     if let Some(lean) = find_lean(level.as_deref().unwrap_or(page), w, h, &found) {
         scan.lean = lean;
@@ -285,9 +288,9 @@ fn find_lean(gray: &[u8], w: usize, h: usize, staves: &[Lines]) -> Option<(f32, 
     let turn = if turns.len() < 20 { 0.0 } else { median(turns) };
     let lean = median(found.iter().map(|f| f.1 - turn * f.0).collect());
     let sp = staves.iter().map(|s| s.sp).sum::<f32>() / staves.len() as f32;
-    // (medio píxel a lo largo de una plica no se nota, y enderezarlo sólo emborrona)
+    // (un cuarto de píxel a lo largo de una plica no se nota, y enderezarlo sólo emborrona)
     let most = (lean.abs() + turn.abs() * w as f32 / 2.0) * 3.5 * sp;
-    (most > 0.5).then_some((lean, turn))
+    (most > 0.25).then_some((lean, turn))
 }
 
 /// Columnas en que se mide la curva de las líneas.
@@ -407,7 +410,7 @@ impl Bend {
             }
         }
         for row in even.chunks_mut(COLS) {
-            for _ in 0..2 {
+            for _ in 0..6 {
                 let old = row.to_vec();
                 for c in 1..COLS - 1 {
                     row[c] = (old[c - 1] + 2.0 * old[c] + old[c + 1]) / 4.0;
@@ -442,10 +445,10 @@ impl Bend {
             let (i, f) = (y as usize, y.fract());
             255.0 - gray[i * w + x] as f32 * (1.0 - f) - gray[(i + 1) * w + x] as f32 * f
         };
-        // cuánto más oscuras son las líneas que el centro de los espacios, si van `off` más abajo
-        let comb = |s: &Lines, c: usize, off: f32| -> f32 {
+        // cuánto más oscuras son las líneas que el centro de los espacios, si van `off` más abajo y bajan `tilt` de lado a lado
+        let comb = |s: &Lines, c: usize, off: f32, tilt: f32| -> f32 {
             let (a, b) = ((c as f32 * side) as usize, (((c + 1) as f32 * side) as usize).min(w));
-            let row = |y: f32| (a..b).map(|x| ink(x, y)).sum::<f32>() / (b - a).max(1) as f32;
+            let row = |y: f32| (a..b).map(|x| ink(x, y + tilt * ((x as f32 + 0.5) / side - c as f32 - 0.5))).sum::<f32>() / (b - a).max(1) as f32;
             // (la mediana: una barra o unas cabezas pueden tapar dos de las cinco)
             let gaps: Vec<f32> = (0..6).map(|k| row(s.top + (k as f32 - 0.5) * s.sp + off)).collect();
             let mut v: Vec<f32> = (0..5).map(|k| row(s.top + k as f32 * s.sp + off) - (gaps[k] + gaps[k + 1]) / 2.0).collect();
@@ -457,7 +460,7 @@ impl Bend {
             let mut d = vec![0f32; FINE];
             let mid = (((s.x0 + s.x1) / 2.0 / side) as usize).min(FINE - 1);
             let usual = {
-                let mut v: Vec<f32> = ((s.x0 / side) as usize + 1..(s.x1 / side) as usize).map(|c| comb(s, c, 0.0)).collect();
+                let mut v: Vec<f32> = ((s.x0 / side) as usize + 1..(s.x1 / side) as usize).map(|c| comb(s, c, 0.0, 0.0)).collect();
                 v.sort_by(f32::total_cmp);
                 v.get(v.len() * 3 / 4).copied().unwrap_or(0.0)
             };
@@ -472,7 +475,7 @@ impl Bend {
                     let known = (c as f32 + 0.5) * side > s.x0 && (c as f32 + 0.5) * side < s.x1;
                     let guess = last + speed;
                     let rest = if known { 0.0 } else { guess };
-                    let (off, best) = (-8..=8).map(|k| guess + k as f32 * 0.25).map(|o| (o, comb(s, c as usize, o) - usual * (0.15 * (o - guess).abs() + 0.04 * (o - rest).abs()))).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((guess, 0.0));
+                    let (off, best) = (-8..=8).map(|k| guess + k as f32 * 0.25).map(|o| (o, comb(s, c as usize, o, dir as f32 * (o - last)) - usual * (0.1 * (o - guess).abs() + 0.04 * (o - rest).abs()))).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((guess, 0.0));
                     if lost < 4 && best >= 0.35 * usual {
                         speed = 0.6 * speed + 0.4 * (off - last);
                         last = off;
