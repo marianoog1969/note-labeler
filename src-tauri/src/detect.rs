@@ -4351,11 +4351,18 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             }
         }
     }
+    // Una barra o un corchete sale de la plica: lo que no se ve en la columna más cercana es la cabeza o el signo de al lado
+    for per in pers.iter_mut().filter(|p| p.len() == 3 && p[0] == 0) {
+        per.clear();
+    }
     for mut per in pers {
         per.sort();
         if !per.is_empty() {
             most = most.max(per[per.len() / 2]);
         }
+    }
+    if most == 1 && !hollow && !thin && blot_at_tip(dark, w, h, col, if up { s } else { e }, up, sp) {
+        most = 0;
     }
     if !hollow {
         if most >= 1 && tremolo(dark, w, h, col, (s, e), up, cy, sp, most) {
@@ -4374,6 +4381,57 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         }
     }
     (true, most, if up { 1 } else { -1 })
+}
+
+/// ¿Lo que hay junto a la punta de la plica es el arranque de una ligadura o un punto (de repetición, de picado) que la roza?
+/// Un corchete baja enseguida hacia la cabeza y una barra es gruesa y llega a otra plica; esto es fino y no baja.
+fn blot_at_tip(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, sp: f32) -> bool {
+    let (near, far) = ((0.4 * sp).round() as usize, (1.6 * sp) as usize);
+    if col < far || col + far >= w {
+        return false;
+    }
+    let (ya, yb) = if up { (tip.saturating_sub((0.6 * sp) as usize), tip + (1.8 * sp) as usize) } else { (tip.saturating_sub((1.8 * sp) as usize), tip + (0.6 * sp) as usize) };
+    let yb = yb.min(h - 1);
+    let long = |r: &(usize, usize)| r.1 + 1 - r.0;
+    // (a la izquierda de la plica no puede haber nada)
+    if runs_in(dark, w, col - near, ya, yb).iter().any(|r| long(r) as f32 >= 0.3 * sp) {
+        return false;
+    }
+    let first: Vec<(usize, usize)> = runs_in(dark, w, col + near, ya, yb).into_iter().filter(|r| long(r) as f32 >= 0.2 * sp).collect();
+    let toward = |r: (usize, usize)| if up { (r.0 + r.1) as f32 / 2.0 } else { -((r.0 + r.1) as f32) / 2.0 };
+    // (los dos puntos de una repetición son dos)
+    !first.is_empty() && first.into_iter().all(|start| {
+        let (mut at, mut most) = (start, long(&start));
+        for k in near + 1..=far {
+            let Some(r) = runs_in(dark, w, col + k, at.0.saturating_sub(1), (at.1 + 1).min(h - 1)).into_iter().max_by_key(long) else { break };
+            // (entera, no sólo el trozo que toca a la columna anterior)
+            let (mut a, mut b) = r;
+            while a > 0 && dark[(a - 1) * w + col + k] == 1 && b - a < sp as usize { a -= 1; }
+            while b + 1 < h && dark[(b + 1) * w + col + k] == 1 && b - a < sp as usize { b += 1; }
+            at = (a, b);
+            most = most.max(long(&at));
+            if toward(at) > toward(start) + 0.15 * sp {
+                return false;
+            }
+        }
+        if most as f32 >= 0.52 * sp {
+            return false;
+        }
+        // si sigue, la ligadura engorda, y una barra fina es siempre igual de gruesa y acaba en la plica de otra nota
+        if long(&start) as f32 > 0.36 * sp || most <= long(&start) {
+            return runs_in(dark, w, col + far, at.0.saturating_sub(1), (at.1 + 1).min(h - 1)).is_empty();
+        }
+        for x in col + far + 1..(col + (20.0 * sp) as usize).min(w) {
+            let Some((mut a, mut b)) = runs_in(dark, w, x, at.0.saturating_sub(1), (at.1 + 1).min(h - 1)).into_iter().max_by_key(long) else { return true };
+            while a > 0 && dark[(a - 1) * w + x] == 1 && b - a < (2.0 * sp) as usize { a -= 1; }
+            while b + 1 < h && dark[(b + 1) * w + x] == 1 && b - a < (2.0 * sp) as usize { b += 1; }
+            if b - a >= (1.6 * sp) as usize {
+                return false;
+            }
+            at = (a, b);
+        }
+        false
+    })
 }
 
 /// Corchete de una sola corchea que nace grueso en la punta de la plica y enseguida se afina y se vuelve hacia la cabeza (la
