@@ -761,7 +761,9 @@ pub fn mend(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
         for p in runs.windows(2) {
             let (a, b) = (p[0], p[1]);
             if b.0 - a.1 <= gap && a.1 - a.0 >= long && b.1 - b.0 >= long {
-                cuts += ((a.1 - a.0).min(b.1 - b.0) as f32 > 1.5 * sp) as usize;
+                // (sólo cuenta si el corte es blanco de verdad: una línea pálida o que cambia de fila no está cortada)
+                let white = (a.1..b.0).any(|x| (y.saturating_sub(1)..=(y + 1).min(h - 1)).all(|r| page[r * w + x] > 200));
+                cuts += (white && (a.1 - a.0).min(b.1 - b.0) as f32 > 1.5 * sp) as usize;
                 fill.extend((a.1..b.0).map(|x| y * w + x));
             }
         }
@@ -769,7 +771,7 @@ pub fn mend(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
     if std::env::var("MEND").is_ok() {
         eprintln!("mend sp {sp} cortes {cuts} por 100 espacios {}", cuts as f32 * 100.0 * sp / length.max(1) as f32);
     }
-    if cuts < 20 || (cuts as f32) * 100.0 * sp < 3.0 * length as f32 {
+    if cuts < 20 || (cuts as f32) * 100.0 * sp < 2.6 * length as f32 {
         return None;
     }
     for i in fill {

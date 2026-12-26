@@ -115,7 +115,10 @@ def measure(png):
         off = lambda n: min(abs(value(n) - v) for v in lengths) > .02
         n = min(near, key=lambda n: (off(n), abs(n['x'] - x - .6 * sp)))
         left.remove(n)
-        if off(n):
+        if off(n) and min(lengths) >= 1 and n['beams'] and not n['dots']:
+            # una cabeza con dos plicas: la solución apunta el bajo y se ha leído el arpegio (se cuenta aparte)
+            c['otra_voz'] += 1
+        elif off(n):
             c['dur_mal'] += 1
             bad.append([png, f'{name}>{value(n):.3g}', x, y])
     c['sobrantes'] += len(left)
