@@ -44,7 +44,7 @@ import subprocess, json, sys, os, glob, difflib, collections, random, shutil, re
 S = os.path.dirname(os.path.abspath(__file__))
 BIN = S + '/coretest/target/release/coretest'
 MODE = sys.argv[1] if len(sys.argv) > 1 else 'escocesa'
-TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 53: 3/5, 76: 6/7}
+TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 53: 3/5, 56: 6/5, 76: 6/7}
 REST = {'whole': 16, 'half': 8, 'quarter': 4, 'eighth': 2, 'sixteenth': 1}
 def df(d): return 1.75 if d >= 2 else 1.5 if d == 1 else 1
 def ndur(n):

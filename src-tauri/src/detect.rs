@@ -58,7 +58,7 @@ pub struct Note {
     pub dots: u8,
     /// ligada con la siguiente nota de la misma altura
     pub tied: bool,
-    /// número del grupo especial al que pertenece (2, 3, 4, 5, 6, 7 o 9; 53 = 5:3 y 76 = 7:6), o 0
+    /// número del grupo especial al que pertenece (2, 3, 4, 5, 6, 7 o 9; 53 = 5:3, 56 = 5:6 y 76 = 7:6), o 0
     pub tuplet: u8,
     /// plica hacia arriba (1), hacia abajo (-1) o sin plica (0)
     pub dir: i8,
@@ -6426,8 +6426,8 @@ fn plain_length(bars: &[Bar], plain: &[usize]) -> Option<i32> {
     votes.into_iter().max_by_key(|v| v.1).filter(|v| v.1 >= 3).map(|v| v.0)
 }
 
-/// En compases de tres (6/8, 9/8...) un grupo de 5 ocupa el tiempo de 3 figuras y uno de 7 el de 6. Se apuntan como 53 y 76
-/// cuando con 5:4 o 7:4 no sale lo que dura el compás y así sale justo.
+/// En compases de tres (6/8, 9/8...) un grupo de 5 ocupa el tiempo de 3 figuras o el de 6 y uno de 7 el de 6. Se apuntan como 53, 56
+/// y 76 cuando con 5:4 o 7:4 no sale lo que dura el compás y así sale justo.
 fn compound_groups(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &mut [Rest]) {
     let odd = |s: &Slot| s.tuplet == 5 || s.tuplet == 7;
     if !notes.iter().any(|n| n.tuplet == 5 || n.tuplet == 7) {
@@ -6436,15 +6436,16 @@ fn compound_groups(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
     let bars = bar_slots(bin, w, h, staves, notes, rests);
     let plain: Vec<usize> = (0..bars.len()).filter(|&i| !bars[i].1.iter().any(odd) && bars[i].1.iter().any(|s| !s.notes.is_empty())).collect();
     let Some(usual) = plain_length(&bars, &plain) else { return };
-    let sum = |slots: &[Slot], other: bool| {
-        length_key(slots.iter().map(|s| s.value * match s.tuplet { 5 if other => 0.75, 7 if other => 1.5, _ => 1.0 }).sum::<f32>())
+    let sum = |slots: &[Slot], five: f32, seven: f32| {
+        length_key(slots.iter().map(|s| s.value * match s.tuplet { 5 => five, 7 => seven, _ => 1.0 }).sum::<f32>())
     };
     for (_, slots) in bars.iter().filter(|b| b.1.iter().any(odd)) {
-        if sum(slots, false) == usual || sum(slots, true) != usual {
+        if sum(slots, 1.0, 1.0) == usual {
             continue;
         }
+        let Some(&(five, _)) = [(53, 0.75), (56, 1.5)].iter().find(|f| sum(slots, f.1, 1.5) == usual) else { continue };
         for s in slots.iter().filter(|s| odd(s)) {
-            let code = if s.tuplet == 5 { 53 } else { 76 };
+            let code = if s.tuplet == 5 { five } else { 76 };
             s.notes.iter().for_each(|&i| notes[i].tuplet = code);
             s.rests.iter().for_each(|&i| rests[i].tuplet = code);
         }
@@ -6621,7 +6622,7 @@ fn bar_slots(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], r
     let mut order: Vec<(f32, bool, usize)> = notes.iter().enumerate().map(|(i, n)| (n.x, true, i)).collect();
     order.extend(rests.iter().enumerate().map(|(i, r)| (r.x, false, i)));
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let part = |t: u8| match t { 2 => 1.5, 3 | 6 => 2.0 / 3.0, 4 => 0.75, 5 => 0.8, 7 => 4.0 / 7.0, 9 => 8.0 / 9.0, 53 => 0.6, 76 => 6.0 / 7.0, _ => 1.0 };
+    let part = |t: u8| match t { 2 => 1.5, 3 | 6 => 2.0 / 3.0, 4 => 0.75, 5 => 0.8, 7 => 4.0 / 7.0, 9 => 8.0 / 9.0, 53 => 0.6, 56 => 1.2, 76 => 6.0 / 7.0, _ => 1.0 };
     for (x, is_note, i) in order {
         let (si, lane, tuplet) = if is_note { (notes[i].staff, notes[i].lane, notes[i].tuplet) } else { (rests[i].staff, rests[i].lane, rests[i].tuplet) };
         let value = part(tuplet) * if is_note { note_value(&notes[i]) } else { rest_value(&rests[i]) };

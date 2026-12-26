@@ -45,7 +45,7 @@ FUENTES = {  # banco: [(repositorio, patrón o lista de ficheros)]
 VETADAS = re.compile(r'the ?session|copyright|\(c\)|©|permission|all rights', re.I)
 # duraciones que se escriben con una sola figura (negra = 1), hasta la fusa y con hasta dos puntillos
 FIGURAS = {F(b) * p for b in (4, 2, 1, F(1, 2), F(1, 4), F(1, 8)) for p in (1, F(3, 2), F(7, 4))}
-TF = {2: 3/2, 4: 3/4, 3: F(2, 3), 5: F(4, 5), 6: F(4, 6), 7: F(4, 7), 9: F(8, 9), 53: F(3, 5), 76: F(6, 7)}
+TF = {2: 3/2, 4: 3/4, 3: F(2, 3), 5: F(4, 5), 6: F(4, 6), 7: F(4, 7), 9: F(8, 9), 53: F(3, 5), 56: F(6, 5), 76: F(6, 7)}
 
 def limpiar(txt):
     """Una melodía suelta, sin órdenes de formato ni los «!» sueltos de fin de línea del ABC antiguo."""
