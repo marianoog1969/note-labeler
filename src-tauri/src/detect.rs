@@ -468,7 +468,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     // el cuadrado central de un sostenido es un hueco cerrado: no es una blanca
     let hollows: Vec<Hollow> = detect_hollow(&bin_h, &faint, &bin_line, w, h, &staves, sp)
         .into_iter()
-        .filter(|hh| !sharp_like(&bin, w, h, &Comp { x0: hh.x0, y0: hh.y0, x1: hh.x1, y1: hh.y1, area: 0, sx: 0.0, sy: 0.0, wide_scan: false }, hh.cy, sp))
+        .filter(|hh| !sharp_like(&bin, w, h, &Comp { x0: hh.x0, y0: hh.y0, x1: hh.x1, y1: hh.y1, area: 0, sx: 0.0, sy: 0.0, wide_scan: false }, hh.cy, sp, staves.iter().any(|s| s.wavy)))
         .filter(|hh| !flat_like(&bin_line, w, h, hh, sp))
         .filter(|hh| !bracketed.iter().any(|g| hh.cx > g.x0 as f32 && hh.cx < g.x1 as f32 && (hh.cy - g.center).abs() < sp))
         .filter(|hh| !flag_at_barline(bin, w, h, &staves, hh, sp))
@@ -2879,7 +2879,7 @@ fn flat_like(bin: &[u8], w: usize, h: usize, hh: &Hollow, sp: f32) -> bool {
 
 /// Un sostenido abierto morfológicamente parece una cabeza con plica, pero tiene dos trazos verticales,
 /// uno a cada lado, que sobresalen por arriba y por abajo del bloque central.
-fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool {
+fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32, wavy: bool) -> bool {
     let yc = (cy.round() as usize).min(h - 1);
     // la racha vertical (tolera huecos de 1 px) que pasa por (x, yc) es larga
     let both = |x: usize| -> bool {
@@ -2901,8 +2901,17 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
         let ok = |y: usize| bin[y * w + x] == 1;
         let Some(m) = (0..(0.5 * sp) as usize).flat_map(|d| [yc + d, yc - d.min(yc)]).find(|&y| y + 2 < h && ok(y)) else { return (0, 0) };
         let (mut a, mut b) = (m, m);
-        while a > 1 && (ok(a - 1) || ok(a - 2)) { a -= 1; }
-        while b + 2 < h && (ok(b + 1) || ok(b + 2)) { b += 1; }
+        if wavy {
+            // en una foto la plica tiembla: se sigue aunque pase a la columna de al lado
+            let near = |at: usize, y: usize| [at, at.wrapping_sub(1), at + 1].into_iter().find(|&k| k < w && k.abs_diff(x) <= 2 && bin[y * w + k] == 1);
+            let mut at = x;
+            while let Some(k) = (a > 1).then(|| near(at, a - 1).or_else(|| near(at, a - 2))).flatten() { at = k; a -= 1; }
+            at = x;
+            while let Some(k) = (b + 2 < h).then(|| near(at, b + 1).or_else(|| near(at, b + 2))).flatten() { at = k; b += 1; }
+        } else {
+            while a > 1 && (ok(a - 1) || ok(a - 2)) { a -= 1; }
+            while b + 2 < h && (ok(b + 1) || ok(b + 2)) { b += 1; }
+        }
         (yc.saturating_sub(a), b.saturating_sub(yc))
     };
     let far = |it: std::ops::Range<usize>| it.filter(|&x| x < w).map(reach).fold((0, 0), |m, r| (m.0.max(r.0), m.1.max(r.1)));
@@ -2938,8 +2947,9 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
         xs.filter(|&x| ink(x)).any(|x| ((0..w).take_while(|&k| ink(x + k)).count() + (1..=x).take_while(|&k| ink(x - k)).count()) as f32 <= 0.35 * sp)
     };
     let tip = (1.7 * sp) as usize;
-    let own = r.0 >= long && r.1 as f32 <= 0.6 * sp && l.1 >= past && thin(c.x1 + 1 - third..c.x1 + 3, yc.saturating_sub(tip))
-        || l.1 >= long && l.0 as f32 <= 0.6 * sp && r.0 >= past && thin(c.x0.saturating_sub(2)..c.x0 + third, yc + tip);
+    let end = if wavy { 0.8 } else { 0.6 } * sp;
+    let own = r.0 >= long && r.1 as f32 <= end && l.1 >= past && thin(c.x1 + 1 - third..c.x1 + 3, yc.saturating_sub(tip))
+        || l.1 >= long && l.0 as f32 <= end && r.0 >= past && thin(c.x0.saturating_sub(2)..c.x0 + third, yc + tip);
     left && right && !unison && !whole && !own
 }
 
