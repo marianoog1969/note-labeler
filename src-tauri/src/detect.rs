@@ -5802,6 +5802,8 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             let sum: f32 = items[r]
                 .iter()
                 .map(|it| match (it.1.first(), it.2.first()) {
+                    // (a la vez que un silencio puede sonar una nota más larga de la otra voz)
+                    (Some(&i), Some(&r)) => note_value(&notes[i]).min(rest_value(&rests[r])),
                     (Some(&i), _) => note_value(&notes[i]),
                     (_, Some(&i)) => rest_value(&rests[i]),
                     _ => 0.0,
@@ -5841,8 +5843,11 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             continue;
         }
         for it in &items[span] {
+            let rest = it.2.iter().map(|&i| rest_value(&rests[i])).fold(f32::MAX, f32::min);
             for &i in &it.1 {
-                notes[i].tuplet = n as u8;
+                if n != 3 || note_value(&notes[i]) < 1.9 * rest {
+                    notes[i].tuplet = n as u8;
+                }
             }
             for &i in &it.2 {
                 rests[i].tuplet = n as u8;
@@ -6158,10 +6163,19 @@ fn implied_tuplets(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
     let Some(usual) = votes.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(&k, _)| k) else { return };
     let mut hits: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
     for (bi, ((_, slots), gs)) in bars.iter().zip(&groups).enumerate() {
-        if key(total(slots)) <= usual {
-            continue;
-        }
-        if let Some(chosen) = fit_triplets(slots, gs, usual, &key) {
+        // un compás partido por una repetición no dura lo de siempre: vale lo que dura en otro pentagrama del sistema, si
+        // así son tresillos todas sus figuras
+        let (si, bar, _) = bars[bi].0;
+        let short = || {
+            let covered = gs.iter().map(|g| g.len()).sum::<usize>() == slots.len();
+            let other = |b: &&Bar| system[b.0 .0] == system[si] && b.0 .0 != si && b.0 .1 == bar;
+            let want = bars.iter().filter(other).map(|b| key(total(&b.1))).collect::<Vec<_>>();
+            let (&first, own) = (want.first()?, key(total(slots)));
+            (covered && first % 48 == 0 && first * 3 == own * 2 && want.iter().all(|&k| k == first)).then_some(first)
+        };
+        let sum = key(total(slots));
+        let want = if sum > usual { usual } else if let (true, Some(k)) = (sum < usual, short()) { k } else { continue };
+        if let Some(chosen) = fit_triplets(slots, gs, want, &key) {
             hits.extend(chosen.into_iter().map(|g| (bi, g)));
         }
     }
@@ -6214,6 +6228,17 @@ fn triplet_groups(slots: &[Slot], seen: &dyn Fn(f32, f32) -> bool) -> Vec<std::o
         let least = slots[a..b].iter().map(|s| s.value).fold(f32::MAX, f32::min);
         if b - a >= 3 && slots[a..b].iter().all(|s| s.tuplet == 0) && is_triple(sum) && seen(least, slots[a].x) {
             out.push(a..b);
+        }
+        // tres figuras iguales al principio o al final de una barra que une también otras más largas (tres semicorcheas y corchea)
+        if b - a >= 4 && slots[a..b].iter().all(|s| s.tuplet == 0) && !is_triple(sum) {
+            for g in [a..a + 3, b - 3..b] {
+                let more = sum - 3.0 * least;
+                let own = slots[g.clone()].iter().all(|s| (s.value - least).abs() < 1e-3);
+                let others = slots[a..b].iter().enumerate().all(|(k, s)| g.contains(&(a + k)) || s.value > 1.5 * least);
+                if own && others && (more / (2.0 * least)).fract() < 1e-3 && seen(least, slots[g.start].x) {
+                    out.push(g);
+                }
+            }
         }
         if matches!(b - a, 2 | 5) && a > 0 && !slots[a - 1].joined && equal_with_lone(&slots[a - 1], &slots[a..b]) && seen(slots[a].value, slots[a - 1].x) {
             out.push(a - 1..b);
