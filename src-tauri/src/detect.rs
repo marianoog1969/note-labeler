@@ -655,6 +655,22 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 r = if below >= above { up } else { dn };
             }
         }
+        // En la segunda de un acorde la nota de arriba va a la derecha. Si está a la izquierda son dos voces: la suya sube y la otra
+        // baja, aunque las dos plicas caigan en la misma columna y parezcan una sola.
+        if !hollow {
+            let column = |k: usize| stem_run(&bin_line, w, h, rhy_src[k].0, rhy_src[k].1, note_boxes[k].1, sp_i).map(|s| s.0);
+            let beside = |sign: f32| (0..notes.len()).any(|j| {
+                let (dx, dy) = ((notes[j].x - notes[i].x) * sign / sp_i, (note_boxes[j].1 - cy) * sign / sp_i);
+                notes[j].staff == notes[i].staff && !notes[j].hollow && (0.7..1.3).contains(&dx) && (0.3..0.75).contains(&dy) && column(j).zip(column(i)).is_some_and(|(a, b)| a.abs_diff(b) <= 2)
+            });
+            let own = if beside(1.0) { 1 } else if beside(-1.0) { -1 } else { 0 };
+            if own != 0 && r.0 && r.2 != own {
+                let q = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 2 * own, false, small_font, &near);
+                if q.0 {
+                    r = q;
+                }
+            }
+        }
         // Una redonda pegada a la blanca de la otra voz, una segunda más allá, toca su plica por el lado que no es. Se la conoce por
         // la pared del otro lado, a la altura del centro: el doble de gruesa que la de una blanca.
         if hollow && r.0 {
@@ -897,7 +913,9 @@ fn share_chord_rhythm(
     let staff_of_note: Vec<usize> = notes.iter().map(|n| n.staff).collect();
     let second = |a: usize, b: usize| {
         let sp = staves[staff_of_note[a]].sp;
-        staff_of_note[a] == staff_of_note[b] && is_second((src[a].0, note_boxes[a].1), (src[b].0, note_boxes[b].1), sp)
+        // (en un acorde la de la derecha es la de arriba; al revés son dos voces)
+        let chord = (src[a].0 > src[b].0) == (note_boxes[a].1 < note_boxes[b].1);
+        chord && staff_of_note[a] == staff_of_note[b] && is_second((src[a].0, note_boxes[a].1), (src[b].0, note_boxes[b].1), sp)
     };
     let mut done = vec![false; notes.len()];
     for i in 0..notes.len() {
@@ -929,7 +947,12 @@ fn share_chord_rhythm(
             continue;
         }
         let (tip, dir) = if over > under { (top, 1) } else { (low, -1) };
-        let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir, src[tip].3, thin, &[]);
+        // (las redondas de la otra voz pegadas a la plica no son barras)
+        let wholes: Vec<(f32, f32, usize, bool)> = (0..notes.len())
+            .filter(|&j| notes[j].staff == notes[i].staff && notes[j].hollow && !notes[j].stem && (notes[j].x - col as f32).abs() <= 1.6 * sp && y(j) > s as f32 && y(j) < e as f32)
+            .map(|j| (notes[j].x, y(j), usize::MAX, true))
+            .collect();
+        let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir, src[tip].3, thin, &wholes);
         if stem {
             for j in group {
                 notes[j].stem = true;
@@ -6521,6 +6544,10 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 }
                 // (si es justo el número de notas del grupo, y las de un tresillo son iguales, basta con que se parezca algo menos)
                 let d = italic_digit(img, w, &c).or_else(|| italic_digit_within(img, w, &c, 46).filter(|&d| d as usize == group.len() && (d >= 4 || group.iter().all(|s| s.value == first.value))))?;
+                // (un 2 suelto es raro, y a la «P» de «Ped.» se le parece)
+                if d == 2 && italic_digit_within(img, w, &c, 26) != Some(2) {
+                    return None;
+                }
                 Some((c, d))
             };
             // todos los trozos juntos o, si encima asoma el pie de un texto, el mayor
