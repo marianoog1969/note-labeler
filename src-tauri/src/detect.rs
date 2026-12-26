@@ -1938,8 +1938,31 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
     }
     let clefs: Vec<&Comp> = marks.iter().filter(|c| staff_of(staves, (c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0).is_some_and(|i| clef_like(&clean, w, &marks, c, &staves[i]))).collect();
     out.retain(|o| !clefs.iter().any(|c| o.cx > c.x0 as f32 && o.cx < c.x1 as f32 && o.cy > c.y0 as f32 && o.cy < c.y1 as f32));
-    out.retain(|o| !ragged(&clean, w, h, o, sp));
+    out.retain(|o| !ragged(&clean, w, h, o, sp) && !twin_stems(&clean, w, h, o, sp));
     out
+}
+
+/// ¿Es el hueco entre las plicas de dos notas de adorno, bajo sus barras? Lo cierran dos plicas que siguen hacia el mismo lado;
+/// una cabeza tiene una sola, o dos (una por voz) hacia lados contrarios.
+fn twin_stems(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
+    let e = 3usize;
+    let (x0, x1) = (o.x0 + e, o.x1.saturating_sub(e));
+    let pad = (0.25 * sp).ceil() as usize;
+    // cuánto baja (o sube) sin cortes una columna desde el borde del hueco
+    let long = |x: usize, down: bool| {
+        let from = if down { o.y1.saturating_sub(e) } else { o.y0 + e };
+        (0..(1.6 * sp) as usize).all(|d| {
+            let y = if down { from + d } else { from.wrapping_sub(d) };
+            x < w && y < h && clean[y * w + x] == 1
+        })
+    };
+    // el blanco entre dos barras de adorno es mucho más bajo que el de una cabeza
+    let mut high: Vec<usize> = (x0..=x1).map(|x| (o.y0 + e..=o.y1.saturating_sub(e)).filter(|&y| clean[y * w + x] == 0).count()).collect();
+    high.sort_unstable();
+    if high[high.len() / 2] as f32 > 0.26 * sp {
+        return false;
+    }
+    [true, false].iter().any(|&down| (x0.saturating_sub(pad)..x0).any(|x| long(x, down)) && (x1 + 1..=x1 + pad).any(|x| long(x, down)))
 }
 
 /// ¿Es un hueco entre dos signos (un corchete y un silencio, una plica y un sostenido)? Desde el centro de una cabeza el
