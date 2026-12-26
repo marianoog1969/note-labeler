@@ -753,19 +753,6 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         };
     }
 
-    // una sola cabeza para dos voces (la guitarra: un bajo con puntillo y el arpegio que sale de él): lleva una plica barrada y otra,
-    // hacia el otro lado, sin nada. El puntillo es de la larga, salvo que la barrada sea la primera de un ritmo con puntillo.
-    for i in (0..notes.len()).filter(|&i| notes[i].dots > 0 && notes[i].beams > 0 && notes[i].dir != 0).collect::<Vec<_>>() {
-        let sp = staves[notes[i].staff].sp;
-        let n = &notes[i];
-        let after = notes.iter().filter(|m| m.staff == n.staff && m.dir == n.dir && m.beams > 0 && m.x > n.x + 0.8 * sp).min_by(|a, b| a.x.total_cmp(&b.x));
-        let uneven = after.is_some_and(|m| m.x < n.x + 9.0 * sp && m.beams > n.beams);
-        let edge = if n.dir == 1 { rhy_src[i].0 } else { rhy_src[i].1 };
-        if !uneven && plain_stem(&bin_line, w, h, edge, rhy_src[i].2, -n.dir, sp) {
-            notes[i].dots = 0;
-        }
-    }
-
     // un mismo puntillo no es de dos voces a distancia de tercera: es de la nota que lo tiene a su altura (o en el espacio de
     // encima, si está en una línea). En un acorde de una sola voz cada nota tiene el suyo.
     for i in 0..notes.len() {
@@ -861,6 +848,18 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         rhy_src.retain(|_| !*k.next().unwrap());
     }
     share_chord_rhythm(&bin_line, &clean0, w, h, &staves, &rhy_src, &note_boxes, &mut notes, small_font);
+    // una sola cabeza para dos voces (la guitarra: un bajo con puntillo y el arpegio que sale de él): lleva una plica barrada y otra,
+    // hacia el otro lado, sin nada. El puntillo es de la larga, salvo que la barrada sea la primera de un ritmo con puntillo.
+    for i in (0..notes.len()).filter(|&i| notes[i].dots > 0 && notes[i].beams > 0 && notes[i].dir != 0).collect::<Vec<_>>() {
+        let sp = staves[notes[i].staff].sp;
+        let n = &notes[i];
+        let after = notes.iter().filter(|m| m.staff == n.staff && m.dir == n.dir && m.beams > 0 && m.x > n.x + 0.8 * sp).min_by(|a, b| a.x.total_cmp(&b.x));
+        let uneven = after.is_some_and(|m| m.x < n.x + 9.0 * sp && m.beams > n.beams);
+        let edge = if n.dir == 1 { rhy_src[i].0 } else { rhy_src[i].1 };
+        if !uneven && plain_stem(&bin_line, w, h, edge, rhy_src[i].2, -n.dir, sp) {
+            notes[i].dots = 0;
+        }
+    }
     // Hueco entre los corchetes o las barras y la plica de una nota: parece una blanca, pero está pegado a la plica, entre
     // la cabeza y la punta. (El centro de una blanca de otra voz queda a más de 0,8 espacios de una plica que no es suya.)
     {
@@ -885,10 +884,15 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                                 let ink = |y: usize| bin_line[y * w + x] == 1;
                                 let up = (1..=near.min((4.0 * sp) as usize)).take_while(|&k| ink(near - k)).count() as f32;
                                 let down = (1..=(4.0 * sp) as usize).take_while(|&k| near + k < h && ink(near + k)).count() as f32;
-                                up.max(down) >= 2.0 * sp && up.min(down) <= 0.6 * sp
+                                // (los corchetes encadenados también, pero son más gruesos que una plica)
+                                let wide = |y: usize| (x.saturating_sub(m)..=(x + m).min(w - 1)).filter(|&q| bin_line[y * w + q] == 1 && bin_line[(y + 1).min(h - 1) * w + q] == 1 && bin_line[(y + 2).min(h - 1) * w + q] == 1).count() as f32 > 0.3 * sp;
+                                let rows = if up > down { near - up as usize..near } else { near..near + down as usize };
+                                let thick = rows.clone().filter(|&y| wide(y)).count();
+                                up.max(down) >= 2.0 * sp && up.min(down) <= 0.6 * sp && thick * 4 <= rows.len()
                             })
                         };
-                        if own_stick(rhy_src[g].0) || own_stick(rhy_src[g].1) {
+                        let outside = gy < staves[notes[g].staff].top - 0.3 * sp || gy > staves[notes[g].staff].bottom + 0.3 * sp;
+                        if outside && (own_stick(rhy_src[g].0) || own_stick(rhy_src[g].1)) {
                             return false;
                         }
                         stem_run(&bin_line, w, h, rhy_src[f].0, rhy_src[f].1, cy, sp).map_or(false, |(x, a, b)| {
@@ -2404,20 +2408,32 @@ enum Pass {
 }
 
 fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staff], sp: f32) -> Vec<Hollow> {
-    let mut clean = remove_staff_lines(bin, w, h, staves);
-    // al borrar una línea adicional se abre el contorno justo donde toca la plica: esos huecos de uno o dos píxeles se cierran
+    let clean = remove_staff_lines(bin, w, h, staves);
+    let mut out: Vec<Hollow> = hollow_pass(&clean, stem_bin, w, h, staves, sp, Pass::Clean).into_iter().filter(|hd| !between_beams(&clean, w, h, hd, sp) && !beam_wedge(&clean, w, h, hd, sp)).collect();
+    // al borrar una línea adicional se abre el contorno justo donde toca la plica: esos cortes de uno o dos píxeles se cierran
     let crack = (0.15 * sp).round().max(2.0) as usize;
-    for y in (0..h).filter(|&y| !staves.iter().any(|s| (s.top - 0.3 * sp..=s.bottom + 0.3 * sp).contains(&(y as f32)))) {
+    let outside = |y: f32| !staves.iter().any(|s| (s.top - 0.3 * sp..=s.bottom + 0.3 * sp).contains(&y));
+    let mut shut = clean.clone();
+    let mut any = false;
+    for y in (0..h).filter(|&y| outside(y as f32)) {
         let mut x = 1;
         while x < w {
             let len = (x..w).take_while(|&q| bin[y * w + q] == 1 && clean[y * w + q] == 0).count();
             if (1..=crack).contains(&len) && x + len < w && clean[y * w + x - 1] == 1 && clean[y * w + x + len] == 1 {
-                clean[y * w + x..y * w + x + len].fill(1);
+                shut[y * w + x..y * w + x + len].fill(1);
+                any = true;
             }
             x += len + 1;
         }
     }
-    let mut out: Vec<Hollow> = hollow_pass(&clean, stem_bin, w, h, staves, sp, Pass::Clean).into_iter().filter(|hd| !between_beams(&clean, w, h, hd, sp) && !beam_wedge(&clean, w, h, hd, sp)).collect();
+    if any {
+        for hd in hollow_pass(&shut, stem_bin, w, h, staves, sp, Pass::Clean) {
+            let known = out.iter().any(|o| (o.cx - hd.cx).abs() < 0.8 * sp && (o.cy - hd.cy).abs() < 0.8 * sp);
+            if outside(hd.cy) && !known && !between_beams(&shut, w, h, &hd, sp) && !beam_wedge(&shut, w, h, &hd, sp) {
+                out.push(hd);
+            }
+        }
+    }
     let whole = out.len();
     // 2.ª pasada con las líneas del pentagrama intactas: recupera las blancas en un espacio pegadas a las dos líneas,
     // cuyo contorno se abre al borrar las líneas. Aquí la línea cierra también huecos que no son cabezas
@@ -3687,9 +3703,10 @@ fn other_half(clean: &[u8], w: usize, h: usize, pix: &[usize], (bx0, by0, bx1, b
             let (tall, wide) = ((by1.max(b.3) - by0.min(b.1) + 1) as f32, (bx1.max(b.2) - bx0.min(b.0) + 1) as f32);
             // (el hueco va inclinado: la mitad de abajo queda más a la izquierda)
             let shared = bx1.min(b.2) as f32 - bx0.max(b.0) as f32;
-            // (muy inclinado, sólo comparten una columna: la de arriba queda entera a la derecha)
+            // (en una línea adicional puede quedar tan inclinado que sólo comparten una columna: la de arriba está entera a la derecha)
             let (up, low) = if down { ((bx0, bx1), (b.0, b.2)) } else { ((b.0, b.2), (bx0, bx1)) };
-            let leaning = shared >= 0.0 && up.0 as f32 >= low.0 as f32 + 0.35 * sp && up.1 as f32 >= low.1 as f32 + 0.35 * sp && wide >= 0.8 * sp;
+            let ledger = y_line < s.top - 0.5 * sp || y_line > s.bottom + 0.5 * sp;
+            let leaning = ledger && shared >= 0.0 && up.0 as f32 >= low.0 as f32 + 0.35 * sp && up.1 as f32 >= low.1 as f32 + 0.35 * sp && wide >= 0.8 * sp;
             if n <= limit && n as f32 >= 0.04 * sp * sp && tall <= tallest * sp && wide <= 1.4 * sp && (shared >= 0.12 * sp || leaning) {
                 return Some((cells, sx, sy, b));
             }
