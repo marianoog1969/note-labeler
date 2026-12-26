@@ -76,7 +76,10 @@ export function guessMeter(barSums: number[]): MeterId {
 
 export const MIDI_PROGRAM: Record<string, number> = { acoustic_grand_piano: 0, alto_sax: 65, clarinet: 71, bagpipe: 109,
   bagpipe_highland: 109, gaita_gallega: 109, flute: 73, whistle: 78, recorder: 74, oboe: 68, trumpet: 56, trombone: 57,
-  violin: 40, cello: 42, acoustic_guitar_nylon: 24, accordion: 21, choir_aahs: 52, voice_oohs: 53 };
+  violin: 40, cello: 42, acoustic_guitar_nylon: 24, accordion: 21, choir_aahs: 52, voice_oohs: 53,
+  shanai: 111, piccolo: 72, ocarina: 79, pan_flute: 75, english_horn: 69, bassoon: 70, soprano_sax: 64, tenor_sax: 66, baritone_sax: 67,
+  french_horn: 60, tuba: 58, fiddle: 110, viola: 41, contrabass: 43, string_ensemble_1: 48, acoustic_guitar_steel: 25, banjo: 105,
+  orchestral_harp: 46, tango_accordion: 23, harmonica: 22, church_organ: 19, harpsichord: 6, marimba: 12, vibraphone: 11, glockenspiel: 9 };
 
 function vlq(v: number): number[] {
   const out = [v & 0x7f];

@@ -3,6 +3,11 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Nuevo: **25 instrumentos más para reproducir** (43 en total), que se descargan la primera vez que se eligen: chirimía (shanai), flautín, ocarina, flauta de pan, corno inglés, fagot, saxos soprano, tenor y barítono, trompa, tuba, violín folk, viola, contrabajo, orquesta de cuerda, guitarra de cuerdas metálicas, banjo, arpa, bandoneón, armónica, órgano de iglesia, clavecín, marimba, vibráfono y carillón.
+- El selector agrupa los instrumentos por familias.
+- Corregido: notas agudas que no sonaban porque la muestra venía muda (saxo desde el do sostenido 6; oboe, trombón, coro, voz, flauta dulce y violín en alguna nota muy aguda). Ahora suena la muestra más cercana, transportada.
+
 ## 3.1.0
 - Detector: cambios de armadura a mitad de línea, detrás de una barra de compás, también cuando sólo hay becuadros que la quitan. Cuentan en los nombres, la reproducción, el MIDI y el MusicXML. En 40 piezas de gaita gallega que cambian de armadura, las 583 notas que van detrás de un cambio tenían mal la armadura y ahora ninguna; en gralla y dulzaina, 529 → 0. En los PDF de la Folkoteca a una voz se leen bien las 16 piezas con cambio.
 - La alteración de la primera nota de la línea ya no se confunde con la armadura.
