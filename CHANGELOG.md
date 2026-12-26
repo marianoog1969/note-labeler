@@ -3,6 +3,29 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Detector: cambios de armadura a mitad de línea, detrás de una barra de compás, también cuando sólo hay becuadros que la quitan. Cuentan en los nombres, la reproducción, el MIDI y el MusicXML. En 40 piezas de gaita gallega que cambian de armadura, las 583 notas que van detrás de un cambio tenían mal la armadura y ahora ninguna; en gralla y dulzaina, 529 → 0. En los PDF de la Folkoteca a una voz se leen bien las 16 piezas con cambio.
+- La alteración de la primera nota de la línea ya no se confunde con la armadura.
+- Grupos de 5 notas en el tiempo de 3 y de 7 en el de 6, en compases como el 6/8. El detector los distingue por lo que dura el compás y también se ponen a mano (botón de grupo: 5:3 y 7:6).
+- Detector: blancas de trazo fino que se perdían; blanca falsa al repetirse la clave a mitad de línea, y blanca falsa entre un sostenido y su nota, que además se quedaba sin la alteración.
+- Detector: barras fundidas en una sola mancha o apoyadas en una línea del pentagrama, que se contaban de más o de menos; nota pegada a la barra gruesa de una repetición, y barra que sobresale de la punta de la plica.
+- Detector: el «3» en cursiva de los tresillos de semicorcheas; puntos de repetición y silencios de corchea leídos como puntillo, y puntillo pegado a una ligadura.
+- Duraciones mal: gaita gallega 30 → 9 de 70.610 notas, PDF reales de gralla y dulzaina 829 → 805 de 162.567, lieder 589 → 558, Mozart 177 → 161, cuartetos 35 → 28. Notas falsas: Mozart 58 → 36, Joplin 20 → 8, cuartetos 18 → 6. Alteraciones mal: Mozart 92 → 70, cuartetos 14 → 2.
+- Piezas gallegas grabadas con Harmony Assistant (16 obras, 4.232 notas): perdidas 17 → 5, duraciones mal 23 → 5.
+- Banco nuevo `bench_keys.py`: armadura con la que se lee cada nota en las obras que la cambian.
+- Dos voces en un pentagrama (dos gaitas, corales, dúos): blancas y redondas al unísono o a distancia de tercera, blanca junto a la cabeza negra de la otra voz, puntillo de la voz de abajo, y cabezas o ligaduras de una voz que se contaban como barras de la otra. Duraciones mal: a dos gaitas 2.192 → 75 de 31.750 notas, corales 460 → 52 de 18.466, dúos antiguos 506 → 264 de 16.056. Notas perdidas en los dúos: 492 → 113.
+- Escaneos: la página se endereza (hasta unos 4 grados), se aclara y se afila antes de leerla, y los nombres, los avisos y las notas añadidas a mano siguen su inclinación. En 150 páginas que imitan un escaneo, antes 70 no se leían; ahora se leen todas, con un 0,9 % de notas perdidas (0,8 % en las limpias).
+- Letra pequeña: las páginas con el pentagrama pequeño se leen al doble de tamaño. Notas perdidas 1.936 → 476 de 67.510 y alteraciones mal 2.153 → 176.
+- Silencios: los de la segunda voz, en cualquier altura, y los que siguen a la clave o la armadura. Perdidos 285 → 34 de 1.962; con el dibujo de la fuente Bravura, 767 → 27.
+- Detector: alteraciones entre paréntesis; el corchete largo de la nota anterior, que se leía como un bemol; los corchetes de una nota de adorno de gaita, que se leían como un sostenido; claves pequeñas a mitad de línea, que se leían como blancas o redondas; semicorcheas sueltas leídas como fusas.
+- PDF reales de gralla y dulzaina: duraciones mal 805 → 760 y notas perdidas 1.006 → 975. Mozart 161 → 81, Joplin 121 → 92, lieder 558 → 499.
+- Bancos nuevos: `bancos_corpus.py` prepara 776 piezas (dos gaitas, corales a dos voces, dúos, música antigua, cámara, coral y melodías populares), y `bench_pos.py` admite otra fuente (`FUENTE`), otro tamaño (`ESCALA`) y un escaneo simulado (`FOTO=1`).
+- Detector (50 rondas más): blancas y redondas que se perdían en PDF reales, sobre todo las que están sobre una línea o tapadas por una adicional, y notas que se perdían con dos voces.
+- Detector: tresillos sin cifra con una nota de puntillo, con un silencio que suena a la vez que la otra voz o en un compás partido por una repetición; dosillos; y el «3» escrito entre los dos pentagramas del piano, que se da a la mano que toca.
+- Detector: trémolos de una sola raya, plicas que van de una mano a la otra y ligaduras pegadas a la barra, que se contaban como otra barra.
+- Detector: alteraciones que se tocan entre sí o que cruza una ligadura, corcheas junto al corchete de la otra voz y claves en mitad de línea.
+- Con estas 50 rondas, duraciones mal: PDF reales de gralla y dulzaina 760 → 639 de 162.567 notas, lieder 499 → 344, Joplin 92 → 21, Mozart 81 → 51, dúos antiguos 264 → 162, corales a dos voces 52 → 2, dos gaitas 75 → 46, música de cámara 118 → 74, melodías 216 → 139. Notas perdidas: PDF reales 975 → 813, dúos antiguos 113 → 27, corales a dos voces 50 → 13. Alteraciones mal: Mozart 61 → 6, Joplin 46 → 9. Compases que cuadran en Mutopia: 83,7 % → 84,5 %. La gaita gallega se queda en 9 duraciones mal de 70.610 notas.
+
 ## 3.0.0
 - Detector: tresillos de piano que se quedaban en corcheas o semicorcheas normales: páginas enteras sin ningún «3» (se sobrentienden porque la otra mano o la voz marca lo que dura el compás), seisillos que empiezan por un silencio, un silencio o una nota suelta seguidos de dos barradas, y arpegios que saltan de una mano a la otra bajo la misma barra.
 - Detector: dos voces que nunca coinciden en la vertical (una blanca abajo; arriba, silencio y corcheas) se separan si así cada una llena el compás.

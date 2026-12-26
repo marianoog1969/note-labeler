@@ -10,7 +10,7 @@ import verovio, cairosvg, subprocess, json, sys, os, difflib
 from music21 import corpus, converter, stream, note, chord
 S=os.path.dirname(os.path.abspath(__file__)); os.makedirs(S+'/bench',exist_ok=True)  # S/bench = imágenes generadas
 CORP=os.environ.get('CORPUS','essen')  # essen | bach | all | dir:CARPETA
-FONT=os.environ.get('FONT','Leipzig')  # Leipzig | Bravura | Gootville | Leland | Petaluma
+FONT=os.environ.get('FONT','Leipzig')  # Leipzig | Bravura
 if CORP.startswith('dir:'):  # carpeta con .krn/.mxl/.musicxml (ver bancos_libres.sh)
     import glob
     ps=sorted(f for e in ('krn','mxl','musicxml','xml') for f in glob.glob(CORP[4:]+'/**/*.'+e,recursive=True))
