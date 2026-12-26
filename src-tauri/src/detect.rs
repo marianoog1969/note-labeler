@@ -491,6 +491,27 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     let found: Vec<Option<(String, f32)>> = (0..notes.len())
         .map(|i| detect_accidental(&bin, &clean0, w, h, edges[i].0, note_boxes[i].1, &staves[notes[i].staff], &head_boxes))
         .collect();
+    // (ni una clave en mitad del pentagrama ni los corchetes de un adorno son una alteración)
+    let not_sign: Vec<&Comp> = comps0
+        .iter()
+        .filter(|c| (c.x1 - c.x0 + 1) as f32 >= 1.4 * sp && (c.y1 - c.y0 + 1) as f32 >= 1.8 * sp && ((c.x1 - c.x0 + 1) as f32) < 3.6 * sp)
+        .filter(|c| {
+            let clef = staff_of(&staves, (c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0).is_some_and(|i| clef_like(&clean0, w, &comps0, c, &staves[i]));
+            // la plica del adorno, con su cabeza a la izquierda, al pie
+            let grace = |x: usize, foot: usize| {
+                let (xa, xb) = (x.saturating_sub((0.65 * sp) as usize), x.saturating_sub((0.2 * sp) as usize));
+                let rows = foot.saturating_sub((0.25 * sp) as usize)..=foot;
+                let ink: usize = rows.clone().map(|y| clean0[y * w + xa..=y * w + xb].iter().filter(|&&p| p == 1).count()).sum();
+                ink * 2 > rows.count() * (xb - xa + 1)
+            };
+            clef || (c.x1 - c.x0 + 1) as f32 <= 2.1 * sp && (c.x0..=c.x0 + (0.9 * sp) as usize).any(|x| runs_in(&clean0, w, x, c.y0, c.y1).iter().any(|&(a, b)| (b - a + 1) as f32 >= 2.6 * sp && grace(x, b)))
+        })
+        .collect();
+    let found: Vec<Option<(String, f32)>> = found
+        .into_iter()
+        .enumerate()
+        .map(|(i, f)| f.filter(|&(_, y)| !not_sign.iter().any(|c| c.x1 < edges[i].0 && (edges[i].0 - c.x1) as f32 <= 1.6 * sp && y >= c.y0 as f32 && y <= c.y1 as f32)))
+        .collect();
     // Signos enteros: cada uno es de la nota de su misma altura, aunque en un acorde vayan escalonados en varias columnas
     let loose = without_heads(&clean0, w, h, &staves, &notes, &head_boxes);
     let loose_comps = components(&loose, w, h);
@@ -2264,7 +2285,7 @@ fn clef_like(clean: &[u8], w: usize, comps: &[Comp], c: &Comp, s: &Staff) -> boo
     if (1.5..=3.4).contains(&cw) && (2.2..=3.4).contains(&(ch / cw)) && ch >= 4.2 {
         return (-2.2..=0.6).contains(&up) && (4.4..=6.2).contains(&down) && !stem(2.4);
     }
-    if !(1.4..=3.2).contains(&cw) || !(2.0..=3.8).contains(&ch) || !(-0.3..=0.5).contains(&up) || stem(1.6) {
+    if !(1.4..=3.2).contains(&cw) || !(2.0..=3.8).contains(&ch) || !(-0.3..=0.5).contains(&up) || stem(2.1) {
         return false;
     }
     // la de fa acaba en punta a la izquierda y lleva dos puntos, uno a cada lado de su línea
@@ -3400,6 +3421,10 @@ fn key_changes(bin: &[u8], clean: &[u8], w: usize, h: usize, st: &Staff, heads: 
         let (k, naturals, end) = read_key(bin, clean, w, st, (ya, yb), bass, &groups, from, next, Some(now));
         // (sólo con becuadros se quita la armadura entera: uno suelto es la alteración de una nota)
         if k == 0 && (naturals == 0 || naturals < now.abs()) {
+            continue;
+        }
+        // (pegado a la nota que sigue, también es suyo: detrás de una armadura hay más sitio)
+        if next < usize::MAX && (next as f32 - end as f32) < 0.6 * sp {
             continue;
         }
         // (pegado a una nota de adorno, el signo es suyo)
