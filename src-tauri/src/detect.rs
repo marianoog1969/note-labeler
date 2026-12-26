@@ -623,12 +623,19 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             .filter(|&j| (note_boxes[j].1 - cy).abs() < 2.2 * sp_i || raw_beam_sides(&bin_line, w, h, rhy_src[j], sp_i, 0) == (false, false))
             // (la redonda no tiene plica: cuenta como una muy lejana)
             .filter_map(|j| {
-                let stem = stem_run(&bin_line, w, h, rhy_src[j].0, rhy_src[j].1, note_boxes[j].1, sp_i).map(|s| s.0);
+                let run = stem_run(&bin_line, w, h, rhy_src[j].0, rhy_src[j].1, note_boxes[j].1, sp_i);
+                let stem = run.map(|s| s.0);
+                // plica que se aleja de esta cabeza
+                let away = run.is_some_and(|(_, a, b)| {
+                    let hy = note_boxes[j].1;
+                    if hy > cy { a as f32 > cy + 0.7 * sp_i && b as f32 > hy + 1.8 * sp_i } else { (b as f32) < cy - 0.7 * sp_i && (a as f32) < hy - 1.8 * sp_i }
+                });
                 let whole = rhy_src[j].3 && (note_boxes[j].1 - cy).abs() < 1.2 * sp_i;
-                stem.or(whole.then_some(usize::MAX)).map(|s| (notes[j].x, note_boxes[j].1, s, rhy_src[j].3))
+                stem.or(whole.then_some(usize::MAX)).map(|s| (notes[j].x, note_boxes[j].1, s, rhy_src[j].3, away))
             })
             // (dos corchetes que se juntan encierran un hueco que parece una blanca, con su plica saliendo de dentro de esta cabeza)
-            .filter(|&(_, hy, stem, _)| hollow || (hy - cy).abs() < 1.8 * sp_i || stem <= x0 + 1 || stem >= x1 - 1)
+            .filter(|&(_, hy, stem, _, away)| hollow || away || (hy - cy).abs() < 1.8 * sp_i || stem <= x0 + 1 || stem >= x1 - 1)
+            .map(|(x, y, stem, open, _)| (x, y, stem, open))
             .collect();
         let mut r = *cache
             .entry((x0, x1, cy as i32))
@@ -2659,11 +2666,18 @@ fn sign_owners(
 fn flag_at_barline(bin: &[u8], w: usize, h: usize, staves: &[Staff], hh: &Hollow, sp: f32) -> bool {
     let Some(s) = staff_of(staves, hh.cx, hh.cy).map(|i| &staves[i]) else { return false };
     let near = (0.35 * sp) as usize;
+    // (la barra empieza y acaba en un pentagrama; la plica de un acorde, en cualquier sitio)
+    let bar = |x: usize| {
+        let (mut a, mut b) = (s.top as usize, s.top as usize);
+        while a > 0 && bin[(a - 1) * w + x] == 1 { a -= 1; }
+        while b + 1 < h && bin[(b + 1) * w + x] == 1 { b += 1; }
+        [a, b].iter().all(|&y| staves.iter().any(|t| (y as f32 - t.top).abs().min((y as f32 - t.bottom).abs()) <= 0.25 * sp))
+    };
     let full = |x: usize, y0: f32, y1: f32| x < w && (y0.max(0.0) as usize..=(y1 as usize).min(h - 1)).all(|y| bin[y * w + x] == 1);
     hh.cy > s.top
         && hh.cy < s.bottom
         // (el contorno de una blanca de verdad la separa más de la barra)
-        && (hh.x1.saturating_sub(3)..hh.x1).any(|x| full(x, s.top, s.bottom))
+        && (hh.x1.saturating_sub(3)..hh.x1).any(|x| full(x, s.top, s.bottom) && bar(x))
         && (hh.x0.saturating_sub(near)..=hh.x0).any(|x| full(x, hh.cy, hh.cy + 1.5 * sp) || full(x, hh.cy - 1.5 * sp, hh.cy))
 }
 
@@ -3085,7 +3099,26 @@ fn between_beams(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool
     let thick = |x: usize| runs_in(clean, w, x, ya.saturating_sub(sp as usize), (yb + sp as usize).min(h - 1)).iter().any(|&(a, b)| a <= ya && b >= yb && (0.7 * sp..=1.3 * sp).contains(&((b - a + 1) as f32)));
     let head = |at: &dyn Fn(usize) -> usize| ((0.6 * sp) as usize..=(0.9 * sp) as usize).all(|d| solid(at(d))) && thick(at((0.75 * sp) as usize));
     // (la línea del pentagrama que no se pudo borrar entre una blanca y su sostenido también es una franja larga)
-    above && below && !head(&|d| x1 + d) && !head(&|d| x0.saturating_sub(d)) && !tied_half(clean, w, h, hd, sp, 1.8)
+    above && below && !head(&|d| x1 + d) && !head(&|d| x0.saturating_sub(d)) && !tied_half(clean, w, h, hd, sp, 1.8) && !beside_sign(clean, w, h, hd, sp)
+}
+
+/// Blanca pegada a su ♯ o su ♮, a la izquierda: sus travesaños parecen barras, pero los cruzan dos palos casi juntos (las plicas
+/// de dos notas están más separadas) y a la derecha de la cabeza no sigue nada.
+fn beside_sign(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool {
+    let e = 3usize;
+    let (x0, x1, y0, y1) = (hd.x0 + e, hd.x1.saturating_sub(e), hd.y0 + e, hd.y1.saturating_sub(e));
+    let far = (1.7 * sp) as usize;
+    if x0 <= far || x1 + far >= w {
+        return false;
+    }
+    let row = |y: usize| (x1..=x1 + far).filter(|&x| y < h && clean[y * w + x] == 1).fold((0usize, usize::MAX), |(n, last), x| if last == usize::MAX || x == last + 1 { (n + 1, x) } else { (n, last) }).0;
+    if (y0.saturating_sub(4)..=y1 + 4).any(|y| row(y) as f32 > 0.8 * sp) {
+        return false;
+    }
+    let (ya, yb) = (y0.saturating_sub((1.5 * sp) as usize), (y1 + (1.5 * sp) as usize).min(h - 1));
+    let pole = |x: usize| runs_in(clean, w, x, ya, yb).iter().any(|&(a, b)| (b - a + 1) as f32 >= 1.8 * sp && a <= y1 && b >= y0);
+    let cols: Vec<usize> = (x0 - far..=x0 - (0.3 * sp) as usize).filter(|&x| pole(x)).collect();
+    cols.windows(2).any(|c| (0.2 * sp..=0.7 * sp).contains(&((c[1] - c[0]) as f32)))
 }
 
 /// Blanca a la que llega una ligadura: por el lado de la ligadura parece que sigue una barra, pero por el otro el contorno acaba
