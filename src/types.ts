@@ -19,6 +19,8 @@ export interface Staff {
   keys?: [number, number][];
   /** escaneo torcido: lo que bajan las líneas por píxel hacia la derecha (top y bottom son los del centro) */
   slope?: number;
+  /** foto con las líneas curvadas: lo que hay que sumar a top y bottom en puntos repartidos de x0 a x1 */
+  bend?: number[];
   /** indicaciones de compás (cifras apiladas) [x0, x1], también a mitad de línea */
   meters?: [number, number][];
 }

@@ -11,7 +11,9 @@ Uso:
            investigación científica).
   gralla   gralla y dulzaina, los .mxl de github.com/josepsanzcamp/gralla: sin licencia, sólo en local (ver bench_pdf.py).
   FUENTE=Bravura (o Leipzig) cambia los dibujos, ESCALA=25 el tamaño (38: 14 píxeles entre líneas)
-  y FOTO=1 imita un escaneo: medio grado de giro, desenfoque, grano y luz desigual. Usar una carpeta de trabajo por variante.
+  y FOTO=1 imita un escaneo: medio grado de giro, desenfoque, grano y luz desigual.
+  FOTO=2 imita una foto hecha con el móvil: perspectiva, papel algo curvado, una sombra y más desenfoque.
+  FOTO=3, una foto peor: torcida, con el papel más curvado y la mesa oscura alrededor. Usar una carpeta de trabajo por variante.
   DESDE=5 empieza por la 6.ª obra: otra muestra, para comprobar un cambio con partituras que no se miraron al hacerlo.
 Mide sobre las notas que no son adorno: perdidas, sobrantes (una cabeza de adorno no cuenta), duración mal y
 alteración impresa mal leída. Dos voces al unísono que comparten cabeza cuentan como una nota, con cualquiera de sus figuras.
@@ -68,7 +70,7 @@ def grabar(p, base):
         for h in e: baja(h, ox, oy, k, dueño)
     baja(raiz, 0.0, 0.0, 1.0, None)
     cairosvg.svg2png(bytestring=svg.encode(), write_to=base + '.png', output_width=PAG[0], output_height=PAG[1], background_color='white')
-    if os.environ.get('FOTO'): foto(base + '.png', g)
+    if os.environ.get('FOTO'): (movil if os.environ['FOTO'] in '23' else foto)(base + '.png', g)
     json.dump(g, open(base + '.json', 'w'))
     return g
 
@@ -87,6 +89,36 @@ def foto(png, g):
     for n in g:
         x, y = n[1] - w / 2, n[2] - h / 2
         n[1], n[2] = x * c + y * s + w / 2, -x * s + y * c + h / 2
+
+def movil(png, g):
+    """Deforma la página como una foto de móvil y mueve igual las posiciones de la solución."""
+    import math, random, numpy as np
+    from PIL import Image, ImageFilter
+    from scipy.ndimage import map_coordinates
+    azar = random.Random('m' + os.path.basename(png)); mala = os.environ['FOTO'] == '3'; k = 2.5 if mala else 1
+    kx, ky = k * azar.uniform(-0.03, 0.03), k * azar.uniform(-0.02, 0.02)
+    comba, onda, fase = k * azar.uniform(2, 9), azar.uniform(0.7, 1.4), azar.uniform(0, 2 * math.pi)
+    im = Image.open(png).convert('L'); w, h = im.size
+    giro, lejos = (azar.uniform(-0.035, 0.035), azar.uniform(0.03, 0.09)) if mala else (0, 0)
+    def va(u, v):  # de la foto al original
+        a, b = (u - w / 2) / w, (v - h / 2) / h
+        return kx * a * b * w + (lejos * a - giro * b * h / w) * w, ky * a * b * h + (lejos * b + giro * a * w / h) * h + comba * np.sin(math.pi * onda * u / w + fase)
+    v, u = np.mgrid[0:h, 0:w].astype(np.float32)
+    dx, dy = va(u, v)
+    a = map_coordinates(np.asarray(im, np.float32), [v + dy, u + dx], order=1, cval=60 if mala else 255)
+    im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(azar.uniform(0.8, 1.2)))
+    # la sombra de la mano o del móvil: una franja en diagonal, de borde suave
+    borde = (u / w * math.cos(fase) + v / h * math.sin(fase) - azar.uniform(0.1, 0.6)) / 0.08
+    luz = 1 - azar.uniform(0.2, 0.45) / (1 + np.exp(-np.clip(borde, -30, 30)))
+    ruido = np.random.default_rng(azar.randrange(1 << 30)).normal(0, 6, (h, w))
+    a = (35 + np.asarray(im, np.float32) * (200 / 255)) * luz + ruido
+    Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(png)
+    for n in g:
+        x, y = n[1], n[2]
+        for _ in range(12):
+            ex, ey = va(x, y)
+            x, y = n[1] - ex, n[2] - ey
+        n[1], n[2] = float(x), float(y)
 
 def dur(n):
     b = (2 if n['stem'] else 4) if n['hollow'] else [1, 0.5, 0.25, 0.125][min(max(n['beams'], 0), 3)]

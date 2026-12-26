@@ -37,6 +37,9 @@ pub struct Staff {
     pub keys: Vec<(f32, i32)>,
     /// inclinación en un escaneo torcido: lo que bajan las líneas por píxel. `top` y `bottom` son los del centro
     pub slope: f32,
+    /// en una foto con las líneas curvadas, lo que hay que sumar a `top` y `bottom` en puntos repartidos de `x0` a `x1`
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bend: Vec<f32>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -116,10 +119,10 @@ struct Heads {
 pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     let Some(scan) = scan::prepare(gray, w, h) else { return read_sized(gray, w, h) };
     let mut a = read_sized(&scan.gray, w, h);
-    if scan.slope == 0.0 {
+    if scan.straight() {
         return a;
     }
-    let at = |x: f32, y: f32| scan::original(x, y, scan.slope, w, h);
+    let at = |x: f32, y: f32| scan.original(x, y, w, h);
     for n in &mut a.notes {
         (n.x, n.y) = at(n.x, n.y);
     }
@@ -129,6 +132,10 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     for s in &mut a.staves {
         let y = (s.top + s.bottom) / 2.0;
         let mid = at((s.x0 + s.x1) / 2.0, y).1;
+        if scan.bend.is_some() {
+            const POINTS: usize = 25;
+            s.bend = (0..POINTS).map(|k| at(s.x0 + (s.x1 - s.x0) * k as f32 / (POINTS - 1) as f32, y).1 - mid).collect();
+        }
         let shift = |x: &mut f32| *x = at(*x, y).0;
         s.barlines.iter_mut().for_each(shift);
         s.repeats.iter_mut().for_each(|r| shift(&mut r.0));
@@ -1158,7 +1165,7 @@ fn staves_from_rows(rows: &[(usize, usize, usize)]) -> Vec<Staff> {
                 repeats: vec![],
                 voltas: vec![],
                 meters: vec![],
-                keys: vec![], slope: 0.0,
+                keys: vec![], slope: 0.0, bend: vec![],
             });
             i = next;
         } else {

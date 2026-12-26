@@ -1,4 +1,4 @@
-//! Prepara las páginas escaneadas para el detector: aclara el papel y endereza el giro.
+//! Prepara las páginas escaneadas para el detector: aclara el papel, endereza el giro y aplana las líneas curvadas de una foto.
 //!
 //! Una página exportada por un programa de partituras tiene el papel blanco y las líneas horizontales: pasa tal cual.
 
@@ -15,6 +15,19 @@ const INK: f32 = 20.0;
 pub struct Scan {
     pub gray: Vec<u8>,
     pub slope: f32,
+    /// lo que se curvan las líneas (papel combado, perspectiva), si se nota
+    pub bend: Option<Bend>,
+}
+
+impl Scan {
+    /// Punto de la página original que corresponde a (x, y) en la corregida.
+    pub fn original(&self, x: f32, y: f32, w: usize, h: usize) -> (f32, f32) {
+        original(x, y + self.bend.as_ref().map_or(0.0, |b| b.at(x, y)), self.slope, w, h)
+    }
+
+    pub fn straight(&self) -> bool {
+        self.slope == 0.0 && self.bend.is_none()
+    }
 }
 
 /// Devuelve la página corregida, o None si no hace falta tocar nada.
@@ -25,10 +38,19 @@ pub fn prepare(gray: &[u8], w: usize, h: usize) -> Option<Scan> {
     let flat = whiten(gray, w, h);
     let page: &[u8] = flat.as_deref().unwrap_or(gray);
     let slope = find_slope(page, w, h);
-    if slope == 0.0 {
-        return flat.map(|gray| Scan { gray: sharpen(&gray, w, h), slope });
+    let level = (slope != 0.0).then(|| straighten(page, w, h, &|x, y| original(x, y, slope, w, h)));
+    let bend = Bend::find(level.as_deref().unwrap_or(page), w, h);
+    if slope == 0.0 && bend.is_none() {
+        return flat.map(|gray| Scan { gray: sharpen(&gray, w, h), slope, bend });
     }
-    Some(Scan { gray: sharpen(&straighten(page, w, h, slope), w, h), slope })
+    let mut scan = Scan { gray: vec![], slope, bend };
+    // (la página se interpola una sola vez)
+    let page = match level {
+        Some(level) if scan.bend.is_none() => level,
+        _ => straighten(page, w, h, &|x, y| scan.original(x, y, w, h)),
+    };
+    scan.gray = sharpen(&page, w, h);
+    Some(scan)
 }
 
 /// Afila los trazos finos (plicas, palos de los sostenidos), que en un escaneo quedan en gris claro.
@@ -182,12 +204,136 @@ fn find_slope(gray: &[u8], w: usize, h: usize) -> f32 {
     }
 }
 
-/// Gira la página para dejar horizontales las líneas.
-fn straighten(gray: &[u8], w: usize, h: usize, slope: f32) -> Vec<u8> {
+/// Columnas en que se mide la curva de las líneas.
+const COLS: usize = 48;
+/// Alturas en que se mide.
+const ROWS: usize = 40;
+
+/// Cuánto sube o baja cada zona de la página respecto a la columna central, en píxeles.
+pub struct Bend {
+    /// por filas: ROWS × COLS
+    d: Vec<f32>,
+    w: f32,
+    h: f32,
+}
+
+impl Bend {
+    fn at(&self, x: f32, y: f32) -> f32 {
+        let part = |v: f32, len: f32, n: usize| {
+            let t = (v / len * n as f32 - 0.5).clamp(0.0, (n - 1) as f32);
+            (t as usize, (t as usize + 1).min(n - 1), t.fract())
+        };
+        let ((c0, c1, fx), (r0, r1, fy)) = (part(x, self.w, COLS), part(y, self.h, ROWS));
+        let row = |r: usize| self.d[r * COLS + c0] * (1.0 - fx) + self.d[r * COLS + c1] * fx;
+        row(r0) * (1.0 - fy) + row(r1) * fy
+    }
+
+    /// Sigue las líneas desde el centro hacia los lados: en cada columna, el perfil de tinta por filas tiene que encajar con el
+    /// de las anteriores, un poco más arriba o más abajo. None si la página ya está plana.
+    fn find(gray: &[u8], w: usize, h: usize) -> Option<Bend> {
+        // tinta de cada fila en cada columna de medida; una línea del pentagrama la llena
+        let mut ink = vec![0f32; COLS * h];
+        for y in 0..h {
+            for (x, &v) in gray[y * w..(y + 1) * w].iter().enumerate() {
+                if v < 205 {
+                    ink[x * COLS / w * h + y] += COLS as f32 / w as f32;
+                }
+            }
+        }
+        ink.iter_mut().for_each(|v| *v = (*v - 0.45).max(0.0));
+        let half = h / 18;
+        let reach = MAX_SLOPE * w as f32 / COLS as f32;
+        let mut d = vec![0f32; ROWS * COLS];
+        let mut trust = vec![0f32; ROWS * COLS];
+        let sample = |c: usize, y: f32| -> f32 {
+            if y < 0.0 || y + 1.0 >= h as f32 {
+                return 0.0;
+            }
+            let (i, f) = (y as usize, y.fract());
+            ink[c * h + i] * (1.0 - f) + ink[c * h + i + 1] * f
+        };
+        for r in 0..ROWS {
+            let mid = (r as f32 + 0.5) / ROWS as f32 * h as f32;
+            let (ya, len) = (mid as isize - half as isize, 2 * half + 1);
+            let cut = |c: usize, off: f32| -> Vec<f32> { (0..len).map(|k| sample(c, (ya + k as isize) as f32 + off)).collect() };
+            let power = |v: &[f32]| v.iter().map(|a| a * a).sum::<f32>();
+            let Some(start) = (0..COLS / 2).flat_map(|k| [COLS / 2 + k, COLS / 2 - k]).filter(|&c| c < COLS && c.abs_diff(COLS / 2) <= COLS / 4).find(|&c| power(&cut(c, 0.0)) >= 1.0) else { continue };
+            let first = cut(start, 0.0);
+            trust[r * COLS + start] = 1.0;
+            for dir in [1isize, -1] {
+                let (mut model, mut last, mut speed) = (first.clone(), 0f32, 0f32);
+                let mut c = start as isize + dir;
+                while c >= 0 && (c as usize) < COLS {
+                    let at = c as usize;
+                    let fit = |off: f32| -> f32 {
+                        let v = cut(at, off);
+                        let cross: f32 = v.iter().zip(&model).map(|(a, b)| a * b).sum();
+                        cross / (power(&v) * power(&model)).sqrt().max(1e-3)
+                    };
+                    let steps = (reach * 4.0).ceil() as i32;
+                    let guess = last + speed;
+                    let (off, best) = (-steps..=steps).map(|k| guess + k as f32 * 0.25).map(|o| (o, fit(o) - 0.02 * (o - guess).abs() / reach)).max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((guess, 0.0));
+                    if best >= 0.45 {
+                        speed = 0.6 * speed + 0.4 * (off - last);
+                        last = off;
+                        trust[r * COLS + at] = best;
+                        for (m, v) in model.iter_mut().zip(cut(at, off)) {
+                            *m = 0.75 * *m + 0.25 * v;
+                        }
+                    } else {
+                        speed *= 0.7;
+                    }
+                    d[r * COLS + at] = last;
+                    c += dir;
+                }
+            }
+        }
+        // cada altura toma la curva de las de alrededor que se han podido seguir, y luego se alisa a lo ancho
+        let mut even = vec![0f32; ROWS * COLS];
+        for c in 0..COLS {
+            for r in 0..ROWS {
+                let (mut sum, mut weight) = (0f32, 1e-6f32);
+                for q in 0..ROWS {
+                    let far = r.abs_diff(q) as f32;
+                    let k = trust[q * COLS + c].powi(2) * ((-far * far / 4.5).exp() + 0.001 / (1.0 + far * far));
+                    sum += k * d[q * COLS + c];
+                    weight += k;
+                }
+                even[r * COLS + c] = sum / weight;
+            }
+        }
+        for row in even.chunks_mut(COLS) {
+            for _ in 0..2 {
+                let old = row.to_vec();
+                for c in 1..COLS - 1 {
+                    row[c] = (old[c - 1] + 2.0 * old[c] + old[c + 1]) / 4.0;
+                }
+            }
+            let mid = row[COLS / 2];
+            row.iter_mut().for_each(|v| *v -= mid);
+        }
+        let bend = Bend { d: even, w: w as f32, h: h as f32 };
+        // ¿junta la tinta en menos filas?
+        let score = |curved: bool| -> f64 {
+            let mut rows = vec![0f32; h];
+            for c in 0..COLS {
+                let x = (c as f32 + 0.5) / COLS as f32 * w as f32;
+                for (y, row) in rows.iter_mut().enumerate() {
+                    *row += sample(c, y as f32 + if curved { bend.at(x, y as f32) } else { 0.0 });
+                }
+            }
+            rows.iter().map(|&v| (v as f64) * (v as f64)).sum()
+        };
+        (score(true) > 1.05 * score(false)).then_some(bend)
+    }
+}
+
+/// Endereza la página: `from` dice de qué punto sale cada uno.
+fn straighten(gray: &[u8], w: usize, h: usize, from: &dyn Fn(f32, f32) -> (f32, f32)) -> Vec<u8> {
     let mut out = vec![255u8; w * h];
     for y in 0..h {
         for x in 0..w {
-            let (px, py) = original(x as f32, y as f32, slope, w, h);
+            let (px, py) = from(x as f32, y as f32);
             if px < 0.0 || py < 0.0 || px + 1.0 >= w as f32 || py + 1.0 >= h as f32 {
                 continue;
             }
