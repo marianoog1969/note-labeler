@@ -239,7 +239,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     let mut staves = staves.to_vec();
 
     let opened = open_ellipse(&bin, w, h, (0.85 * sp).round().max(3.0), (0.66 * sp).round().max(3.0));
-    let comps = split_seconds(components(&opened, w, h), &opened, &bin_line, w, h, sp);
+    let (comps, runs) = split_seconds(components(&opened, w, h), &opened, &bin_line, w, h, sp);
 
     let mut notes: Vec<Note> = Vec::new();
     // cajas de cabezas aceptadas (para excluir sus plicas al buscar barras de compás)
@@ -674,6 +674,8 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let ghost: Vec<bool> = (0..notes.len())
             .map(|g| {
                 !notes[g].hollow
+                    // (las de una escalera ya se han mirado: son cabezas)
+                    && !runs.contains(&(rhy_src[g].0, rhy_src[g].1, rhy_src[g].2))
                     && (!packed(g) && raw_beam_sides(&bin_line, w, h, rhy_src[g], staves[notes[g].staff].sp, 0) == (true, true)
                         || notes[g].dir != 0 && (0..notes.len()).any(|r| {
                         notes[r].staff == notes[g].staff
@@ -1220,16 +1222,21 @@ fn components(img: &[u8], w: usize, h: usize) -> Vec<Comp> {
 /// ¿Tiene la cabeza una plica (racha vertical larga pegada a su borde)?
 /// Acordes con notas contiguas (una segunda): sus cabezas no caben en la misma columna y van una a cada lado de la plica,
 /// así que la apertura las devuelve como un solo bulto el doble de ancho que una cabeza. Se parte por la plica, y cada lado
-/// en sus columnas de cabezas.
-fn split_seconds(comps: Vec<Comp>, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -> Vec<Comp> {
+/// en sus columnas de cabezas. También se parten las notas seguidas que se tocan (`run_of`), que se devuelven además aparte.
+fn split_seconds(comps: Vec<Comp>, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -> (Vec<Comp>, Vec<(usize, usize, f32)>) {
     let mut out = Vec::with_capacity(comps.len());
+    let mut runs = Vec::new();
     for c in comps {
-        match seconds_of(&c, opened, bin, w, h, sp) {
-            Some(parts) => out.extend(parts),
-            None => out.push(c),
+        if let Some(parts) = seconds_of(&c, opened, bin, w, h, sp) {
+            out.extend(parts);
+        } else if let Some(parts) = run_of(&c, opened, bin, w, h, sp) {
+            runs.extend(parts.iter().map(|p| (p.x0, p.x1, p.sy / p.area as f32)));
+            out.extend(parts);
+        } else {
+            out.push(c);
         }
     }
-    out
+    (out, runs)
 }
 
 fn seconds_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -> Option<Vec<Comp>> {
@@ -1350,6 +1357,121 @@ fn unison_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -
     let (ya, yb) = (a.sy / a.area as f32, b.sy / b.area as f32);
     let beams = raw_beam_sides(bin, w, h, (c.x0, c.x1, (ya + yb) / 2.0, false), sp, 0);
     ((ya - yb).abs() <= 0.25 * sp && !beams.0 && !beams.1).then(|| vec![a, b])
+}
+
+/// Notas seguidas por grados conjuntos y muy juntas («(A/B/c)» en una línea apretada): cada cabeza toca a la siguiente y la
+/// apertura las devuelve como un solo bulto en escalera. Se parte por los cuellos: cada trozo tiene que medir lo que una
+/// cabeza, abombarse en el centro (una barra inclinada es igual de gruesa en todas partes) y tener su plica.
+fn run_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -> Option<Vec<Comp>> {
+    let (cw, ch) = ((c.x1 - c.x0 + 1) as f32, (c.y1 - c.y0 + 1) as f32);
+    if cw < 1.9 * sp || cw > 12.0 * sp || ch < 0.78 * sp {
+        return None;
+    }
+    // sólo la tinta del bulto: en su caja caben también barras sueltas por encima o por debajo de la escalera
+    let bw = c.x1 - c.x0 + 1;
+    let mut own = vec![false; bw * (c.y1 - c.y0 + 1)];
+    let at = |x: usize, y: usize| (y - c.y0) * bw + x - c.x0;
+    for y0 in (c.y0..=c.y1).filter(|&y| opened[y * w + c.x0] == 1) {
+        let (mut stack, mut seen) = (vec![(c.x0, y0)], vec![false; own.len()]);
+        seen[at(c.x0, y0)] = true;
+        let mut area = 1;
+        while let Some((x, y)) = stack.pop() {
+            for v in y.max(c.y0 + 1) - 1..=(y + 1).min(c.y1) {
+                for u in x.max(c.x0 + 1) - 1..=(x + 1).min(c.x1) {
+                    if opened[v * w + u] == 1 && !seen[at(u, v)] {
+                        seen[at(u, v)] = true;
+                        stack.push((u, v));
+                        area += 1;
+                    }
+                }
+            }
+        }
+        if area == c.area {
+            own = seen;
+            break;
+        }
+    }
+    let ink = |x: usize, y: usize| own[at(x, y)];
+    let tall = |x: usize| (c.y0..=c.y1).filter(|&y| ink(x, y)).count();
+    let split = |cuts: &[usize], neck: f32| -> Option<Vec<Comp>> {
+        let n = cuts.len() - 1;
+        let mut slim = false;
+        let mut parts: Vec<Comp> = Vec::new();
+        for (k, t) in cuts.windows(2).enumerate() {
+            let (xa, xb) = (t[0], t[1] - 1);
+            // la altura se mide en el centro del trozo: en sus bordes asoma la punta de las cabezas vecinas
+            let (pw, third) = (xb + 1 - xa, (xb + 1 - xa) / 3);
+            let mut p = Comp { x0: xa, y0: usize::MAX, x1: xb, y1: 0, area: 0, sx: 0.0, sy: 0.0, wide_scan: false };
+            let (mut core, mut core_y) = (0usize, 0usize);
+            for y in c.y0..=c.y1 {
+                for x in (xa..=xb).filter(|&x| ink(x, y)) {
+                    (p.area, p.sx) = (p.area + 1, p.sx + x as f32);
+                    if (xa + third..=xb - third).contains(&x) {
+                        (p.y0, p.y1) = (p.y0.min(y), y);
+                        (core, core_y) = (core + 1, core_y + y);
+                    }
+                }
+            }
+            let cy = core_y as f32 / core.max(1) as f32;
+            p.sy = cy * p.area as f32;
+            let high = core as f32 / (xb + 1 - xa - 2 * third) as f32;
+            let necks = [(k > 0).then_some(xa), (k + 1 < n).then_some(xb + 1)];
+            let ok = (0.95 * sp..=1.65 * sp).contains(&(pw as f32))
+                && (0.85 * sp..1.4 * sp).contains(&high)
+                && p.area as f32 >= 0.55 * sp * sp
+                && necks.iter().flatten().all(|&x| x <= c.x1 && tall(x) as f32 <= neck * high)
+                && has_stem(bin, w, h, &p, cy, sp);
+            if !ok {
+                return None;
+            }
+            slim |= necks.iter().flatten().any(|&x| tall(x) as f32 <= 0.88 * high);
+            // (no menos de un espacio de ancho, lo mínimo que se pide a una cabeza)
+            p.x1 = p.x1.max(p.x0 + sp.ceil() as usize - 1).min(w - 1);
+            parts.push(p);
+        }
+        // en una pareja de barras fundidas ninguna frontera es más fina que el resto
+        if !slim {
+            return None;
+        }
+        // de una a la siguiente, la misma nota, un grado o dos: a más distancia ya no se tocan
+        let y = |p: &Comp| p.sy / p.area as f32;
+        parts.windows(2).all(|t| (y(&t[0]) - y(&t[1])).abs() < 1.2 * sp).then_some(parts)
+    };
+    // por las plicas, si se ven todas: cuando las cabezas se montan una en otra, el cuello no está en la frontera
+    let stem = |x: usize| {
+        let (ya, yb) = (c.y0.saturating_sub((3.5 * sp) as usize), (c.y1 + (3.5 * sp) as usize).min(h - 1));
+        let (mut run, mut best) = (0usize, 0usize);
+        for y in ya..=yb {
+            run = if bin[y * w + x] == 1 { run + 1 } else { 0 };
+            best = best.max(run);
+        }
+        best as f32 >= 2.4 * sp
+    };
+    let near = (0.6 * sp) as usize;
+    let mut cuts = vec![c.x0];
+    for x in (c.x0 + near..=c.x1.saturating_sub(near)).filter(|&x| stem(x)) {
+        if x - cuts[cuts.len() - 1] > near {
+            cuts.push(x);
+        }
+    }
+    cuts.push(c.x1 + 1);
+    if let Some(v) = (cuts.len() > 2).then(|| split(&cuts, 1.1)).flatten() {
+        return Some(v);
+    }
+    // y si no, por los cuellos; primero, con el número de cabezas que las deja del ancho corriente
+    let (least, most) = ((cw / (1.65 * sp)).ceil().max(2.0) as usize, (cw / (0.95 * sp)) as usize);
+    let mut ns: Vec<usize> = (least..=most).collect();
+    ns.sort_by_key(|&n| ((cw / n as f32 - 1.25 * sp).abs() * 100.0) as i32);
+    let m = (0.3 * sp) as usize;
+    ns.into_iter().find_map(|n| {
+        let mut cuts = vec![c.x0];
+        for k in 1..n {
+            let x = c.x0 + (cw * k as f32 / n as f32) as usize;
+            cuts.push((x - m..=x + m).min_by_key(|&q| (tall(q), q.abs_diff(x)))?);
+        }
+        cuts.push(c.x1 + 1);
+        split(&cuts, 0.85)
+    })
 }
 
 /// Cabezas apiladas que caben en un bulto y la altura de cada una.
