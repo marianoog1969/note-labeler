@@ -2013,7 +2013,46 @@ fn staff_of(staves: &[Staff], cx: f32, cy: f32) -> Option<usize> {
 /// Quita las líneas del pentagrama donde no hay otra tinta por encima y por debajo.
 /// Así el interior de una cabeza hueca que cae sobre una línea queda como un solo hueco.
 fn remove_staff_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff]) -> Vec<u8> {
-    remove_lines(bin, w, h, staves, false)
+    let mut out = remove_lines(bin, w, h, staves, false);
+    for s in staves.iter().filter(|s| s.wavy) {
+        wipe_crumbs(&mut out, w, h, s);
+    }
+    out
+}
+
+/// En una foto quedan restos sueltos de las líneas ya borradas: motas mucho más bajas que cualquier signo, junto a una línea.
+fn wipe_crumbs(out: &mut [u8], w: usize, h: usize, s: &Staff) {
+    let near = |y: usize| (0..5).any(|k| (s.top + k as f32 * s.sp - y as f32).abs() < 0.3 * s.sp);
+    let ya = (s.top - s.sp).max(0.0) as usize;
+    let yb = ((s.bottom + s.sp) as usize).min(h.saturating_sub(1));
+    let (xa, xb) = (s.x0.max(0.0) as usize, (s.x1 as usize).min(w.saturating_sub(1)));
+    let mut seen = vec![false; w * (yb + 1).saturating_sub(ya)];
+    for y in (ya..=yb).filter(|&y| near(y)) {
+        for x in xa..=xb {
+            if out[y * w + x] == 0 || seen[(y - ya) * w + x] { continue; }
+            seen[(y - ya) * w + x] = true;
+            let mut piece = vec![(x, y)];
+            let (mut i, mut y0, mut y1) = (0, y, y);
+            while i < piece.len() {
+                let (cx, cy) = piece[i];
+                i += 1;
+                y0 = y0.min(cy);
+                y1 = y1.max(cy);
+                for ny in cy.saturating_sub(1).max(ya)..=(cy + 1).min(yb) {
+                    for nx in cx.saturating_sub(1)..=(cx + 1).min(w - 1) {
+                        let k = (ny - ya) * w + nx;
+                        if out[ny * w + nx] == 1 && !seen[k] {
+                            seen[k] = true;
+                            piece.push((nx, ny));
+                        }
+                    }
+                }
+            }
+            if ((y1 - y0 + 1) as f32) < 0.24 * s.sp {
+                for (cx, cy) in piece { out[cy * w + cx] = 0; }
+            }
+        }
+    }
 }
 
 /// Con `thin`, en la fila de una línea adicional se conserva todo trazo más corto que ella: el contorno de una cabeza de
@@ -4085,7 +4124,27 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
         }
         (y0, y1)
     };
-    let mut it = groups.into_iter().filter(|&(a, b)| (b - a + 1) as f32 >= 0.45 * sp || rows((a, b)).1.saturating_sub(rows((a, b)).0) as f32 <= 3.0 * sp);
+    // una mota, o un resto de una línea en una foto, tampoco
+    let speck = |g: (usize, usize)| {
+        let (y0, y1) = rows(g);
+        ((g.1 - g.0 + 1) as f32) < 0.3 * sp && y0 != usize::MAX && ((y1 - y0 + 1) as f32) < 0.3 * sp
+    };
+    let it = groups.into_iter().filter(|&g| !speck(g)).filter(|&(a, b)| (b - a + 1) as f32 >= 0.45 * sp || rows((a, b)).1.saturating_sub(rows((a, b)).0) as f32 <= 3.0 * sp);
+    // la «C» del compás de una foto se parte al borrar las líneas que rozan sus arcos: sus dos lados miden y se centran igual
+    let half_c = |g: (usize, usize)| {
+        let (y0, y1) = rows(g);
+        y0 != usize::MAX
+            && (1.0..=2.5).contains(&((y1 - y0 + 1) as f32 / sp))
+            && ((y0 + y1) as f32 / 2.0 - (st.top + st.bottom) / 2.0).abs() < 0.3 * sp
+    };
+    let mut joined: Vec<(usize, usize)> = Vec::new();
+    for g in it {
+        match joined.last_mut() {
+            Some(l) if st.wavy && g.0 - l.1 < (0.8 * sp) as usize && (1.2..=2.3).contains(&((g.1 - l.0 + 1) as f32 / sp)) && half_c(*l) && half_c(g) => l.1 = g.1,
+            _ => joined.push(g),
+        }
+    }
+    let mut it = joined.into_iter();
     // restos de 1–2 px (extremo de las líneas del pentagrama) antes de la clave no cuentan
     let clef = it.by_ref().find(|&(a, b)| (b - a + 1) as f32 >= 0.3 * sp)?;
     // demasiado estrecho para ser una clave, o tan ancho que se ha unido a otras cosas (corchete de casilla, ligadura)
@@ -4119,6 +4178,13 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
         // (con margen a la derecha: en gaita la primera nota lleva delante un adorno pequeño casi pegado a su cabeza,
         // y ese adorno no es una alteración de la armadura)
         let has_head = head_in(heads);
+        // el compás «C» de una foto se puede cerrar y parecer una sola cabeza hueca, pero mide dos espacios centrados y no lleva plica
+        let inside = heads.iter().filter(|&&(x, y)| x >= g.0 as f32 && x <= g.1 as f32 && y > st.top && y < st.bottom).count();
+        let centred = ((y0 + y1) as f32 / 2.0 - (st.top + st.bottom) / 2.0).abs() < 0.25 * sp;
+        if has_head && inside <= 1 && !head_in(&heads[..filled.min(heads.len())]) && (1.75..=2.5).contains(&height) && (1.2..=2.3).contains(&width) && centred && !stem() {
+            end = g.1;
+            break;
+        }
         if has_head {
             break; // primera nota
         }
