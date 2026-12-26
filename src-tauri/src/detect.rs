@@ -37,6 +37,12 @@ pub struct Staff {
     pub keys: Vec<(f32, i32)>,
     /// inclinación en un escaneo torcido: lo que bajan las líneas por píxel. `top` y `bottom` son los del centro
     pub slope: f32,
+    /// en una foto con las líneas curvadas, lo que hay que sumar a `top` y `bottom` en puntos repartidos de `x0` a `x1`
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bend: Vec<f32>,
+    /// en un escaneo o una foto, sus líneas no caen siempre en la misma fila
+    #[serde(skip)]
+    pub wavy: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -58,7 +64,7 @@ pub struct Note {
     pub dots: u8,
     /// ligada con la siguiente nota de la misma altura
     pub tied: bool,
-    /// número del grupo especial al que pertenece (2, 3, 4, 5, 6, 7 o 9; 53 = 5:3 y 76 = 7:6), o 0
+    /// número del grupo especial al que pertenece (2, 3, 4, 5, 6, 7 o 9; 53 = 5:3, 56 = 5:6 y 76 = 7:6), o 0
     pub tuplet: u8,
     /// plica hacia arriba (1), hacia abajo (-1) o sin plica (0)
     pub dir: i8,
@@ -71,7 +77,7 @@ pub struct Rest {
     pub staff: usize,
     pub x: f32,
     pub y: f32,
-    /// "whole", "half", "quarter", "eighth" o "sixteenth"
+    /// "whole", "half", "quarter", "eighth", "sixteenth" o "thirtysecond"
     pub kind: String,
     pub dots: u8,
     pub tuplet: u8,
@@ -114,12 +120,18 @@ struct Heads {
 
 /// Lee una página. Un escaneo torcido o gris se corrige antes, y lo leído se devuelve en su sitio de la página original.
 pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
-    let Some(scan) = scan::prepare(gray, w, h) else { return read_sized(gray, w, h) };
-    let mut a = read_sized(&scan.gray, w, h);
-    if scan.slope == 0.0 {
+    let lines = |page: &[u8]| -> Vec<scan::Lines> {
+        let ink: Vec<u8> = page.iter().map(|&v| (v < DARK_LINE) as u8).collect();
+        let mut staves = find_staves(&ink, w, h, true);
+        staves.iter_mut().for_each(|s| reach_ends(&ink, w, h, s));
+        staves.iter().map(|s| scan::Lines { top: s.top, sp: s.sp, x0: s.x0, x1: s.x1 }).collect()
+    };
+    let Some(scan) = scan::prepare(gray, w, h, &lines) else { return read_sized(gray, gray, w, h, false) };
+    let mut a = read_sized(&scan.gray, &scan.open, w, h, true);
+    if scan.straight() {
         return a;
     }
-    let at = |x: f32, y: f32| scan::original(x, y, scan.slope, w, h);
+    let at = |x: f32, y: f32| scan.original(x, y, w, h);
     for n in &mut a.notes {
         (n.x, n.y) = at(n.x, n.y);
     }
@@ -129,6 +141,10 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
     for s in &mut a.staves {
         let y = (s.top + s.bottom) / 2.0;
         let mid = at((s.x0 + s.x1) / 2.0, y).1;
+        if !scan.bend.is_empty() {
+            const POINTS: usize = 25;
+            s.bend = (0..POINTS).map(|k| at(s.x0 + (s.x1 - s.x0) * k as f32 / (POINTS - 1) as f32, y).1 - mid).collect();
+        }
         let shift = |x: &mut f32| *x = at(*x, y).0;
         s.barlines.iter_mut().for_each(shift);
         s.repeats.iter_mut().for_each(|r| shift(&mut r.0));
@@ -148,12 +164,12 @@ pub fn analyze(gray: &[u8], w: usize, h: usize) -> Analysis {
 const SMALL: f32 = 11.5;
 
 /// Una página de letra pequeña se lee al doble de tamaño.
-fn read_sized(gray: &[u8], w: usize, h: usize) -> Analysis {
+fn read_sized(gray: &[u8], open: &[u8], w: usize, h: usize, wavy: bool) -> Analysis {
     let line: Vec<u8> = gray.iter().map(|&v| (v < DARK_LINE) as u8).collect();
-    if !staff_sizes(&find_staves(&line, w, h)).first().is_some_and(|s| s.0 < SMALL) {
-        return read_page(gray, gray, w, h);
+    if !staff_sizes(&find_staves(&line, w, h, wavy)).first().is_some_and(|s| s.0 < SMALL) {
+        return read_page(gray, open, w, h, wavy);
     }
-    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h, 0.7), w, h), &scan::double(&scan::crisp(gray, w, h, 2.5), w, h), 2 * w, 2 * h);
+    let mut a = read_page(&scan::double(&scan::crisp(gray, w, h, 0.7), w, h), &scan::double(&scan::crisp(open, w, h, 2.5), w, h), 2 * w, 2 * h, wavy);
     (a.width, a.height) = (w as u32, h as u32);
     // (el centro de un píxel cae entre los dos en que se convierte)
     let half = |v: &mut f32| *v = (*v - 0.5) / 2.0;
@@ -171,10 +187,14 @@ fn read_sized(gray: &[u8], w: usize, h: usize) -> Analysis {
 }
 
 /// `sharp` es la misma página, quizá más afilada: en ella se buscan los huecos de las blancas.
-fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize) -> Analysis {
+fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool) -> Analysis {
     let under = |gray: &[u8], t: u8| -> Vec<u8> { gray.iter().map(|&v| (v < t) as u8).collect() };
     let page = Page { w, h, bin: under(gray, DARK), bin_line: under(gray, DARK_LINE), bin_h: under(sharp, 180), faint: under(sharp, 235) };
-    let staves = find_staves(&page.bin_line, w, h);
+    let mut staves = find_staves(&page.bin_line, w, h, wavy);
+    if wavy {
+        staves.iter_mut().for_each(|s| reach_ends(&page.bin_line, w, h, s));
+    }
+    staves.iter_mut().for_each(|s| s.wavy = wavy);
     if staves.is_empty() {
         return Analysis { width: w as u32, height: h as u32, staves, notes: vec![], rests: vec![] };
     }
@@ -200,6 +220,8 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize) -> Analysis {
     let Page { bin, bin_line, .. } = &page;
     let clean0 = remove_staff_lines(bin, w, h, &staves);
     let comps0 = components(&clean0, w, h);
+    settle_halves(&clean0, w, h, &staves, &mut notes);
+    drop_rest_gaps(&comps0, &clean0, w, &staves, &mut notes);
     let mut rests = detect_rests(&comps0, &clean0, &bin, w, h, &staves, &head_boxes, &header_ends, &notes);
     rests.retain(|r| !staves[r.staff].meters.iter().any(|&(a, b)| r.x >= a - 0.2 * staves[r.staff].sp && r.x <= b + 0.2 * staves[r.staff].sp));
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
@@ -209,8 +231,53 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize) -> Analysis {
     beamed_groups(&comps0, &clean0, &bin_line, w, h, &staves, &mut notes, &rests);
     split_voices(&bin_line, w, h, &staves, &mut notes, &mut rests);
     implied_tuplets(&bin_line, w, h, &staves, &mut notes, &mut rests);
+    needless_fours(&bin_line, w, h, &staves, &mut notes, &mut rests);
     compound_groups(&bin_line, w, h, &staves, &mut notes, &mut rests);
     Analysis { width: w as u32, height: h as u32, staves, notes, rests }
+}
+
+/// El blanco entre un corchete y el silencio de negra que le sigue no es una blanca: ninguna nota toca un silencio.
+fn drop_rest_gaps(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], notes: &mut Vec<Note>) {
+    notes.retain(|n| {
+        let sp = staves[n.staff].sp;
+        let rest = |c: &&Comp| {
+            let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
+            (0.6..=1.3).contains(&cw) && (2.4..=3.4).contains(&ch) && c.x1 as f32 > n.x && (c.x0 as f32) < n.x + 0.75 * sp && c.y0 as f32 <= n.y && c.y1 as f32 >= n.y
+        };
+        !n.hollow || !comps.iter().filter(rest).any(|c| RestShape::of(clean, w, c, (c.y0, c.y1), sp).zigzag)
+    });
+}
+
+/// Una blanca en una línea adicional tiene el hueco partido en dos; si algo tapa una mitad (el punto de un calderón) se lee por la
+/// otra, medio espacio corrida. La plica lo dice: acaba a la altura del centro de la cabeza, no medio espacio más allá.
+fn settle_halves(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note]) {
+    let ink = |x: isize, y: isize| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && clean[y as usize * w + x as usize] == 1;
+    for i in (0..notes.len()).filter(|&i| notes[i].hollow && notes[i].stem && notes[i].dir != 0).collect::<Vec<_>>() {
+        let n = &notes[i];
+        let (s, d) = (&staves[n.staff], n.dir as isize);
+        let sp = s.sp;
+        let outside = n.y < s.top - 0.2 * sp || n.y > s.bottom + 0.2 * sp;
+        let alone = !notes.iter().enumerate().any(|(j, m)| j != i && (m.x - n.x).abs() < 1.6 * sp && (m.y - n.y).abs() < 4.0 * sp);
+        if !outside || !alone {
+            continue;
+        }
+        // la columna de tinta más larga del lado de la plica que pasa por encima (o por debajo) de la cabeza: hasta dónde llega
+        let from = (n.y - d as f32 * 1.4 * sp) as isize;
+        let end = ((0.3 * sp) as isize..=(sp as isize))
+            .map(|k| n.x as isize + d * k)
+            .filter(|&x| ink(x, from))
+            .map(|x| {
+                let run = |step: isize| (1..(5.0 * sp) as isize).take_while(|&k| ink(x, from + step * k)).count() as isize;
+                (run(d) + run(-d), from + d * run(d))
+            })
+            .max();
+        let Some((long, end)) = end else { continue };
+        let past = (end as f32 - n.y) * d as f32 / sp;
+        if long as f32 >= 2.0 * sp && (0.42..=0.75).contains(&past) {
+            notes[i].y += 0.5 * sp * d as f32;
+            notes[i].step -= d as i32;
+        }
+    }
 }
 
 /// Tamaños de pentagrama de la página: el más corriente primero, cada uno con los pentagramas que lo tienen.
@@ -295,6 +362,13 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         }
         let Some((si, _)) = best else { continue };
         let si = by_ledgers(&bin, &bin_line, w, h, &staves, si, cx, cy);
+        // (cerca del pentagrama basta con que se vea algo de la primera línea adicional: una letra de «D.C.» o un segno no la tienen)
+        // (entre dos pentagramas puede ser la del otro)
+        let s = &staves[si];
+        let held = |s: &Staff| cy >= s.top - 8.0 * s.sp && cy <= s.bottom + 8.0 * s.sp && ledger_at(&bin_line, w, h, s, if cy < s.top { 10 } else { -2 }, cx, 0.7);
+        if (cy < s.top - 1.4 * s.sp || cy > s.bottom + 1.4 * s.sp) && !staves.iter().any(held) {
+            continue;
+        }
         if !own.contains(&si) {
             continue; // sus cabezas, de otro tamaño, falsearían la típica
         }
@@ -399,7 +473,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     // el cuadrado central de un sostenido es un hueco cerrado: no es una blanca
     let hollows: Vec<Hollow> = detect_hollow(&bin_h, &faint, &bin_line, w, h, &staves, sp)
         .into_iter()
-        .filter(|hh| !sharp_like(&bin, w, h, &Comp { x0: hh.x0, y0: hh.y0, x1: hh.x1, y1: hh.y1, area: 0, sx: 0.0, sy: 0.0, wide_scan: false }, hh.cy, sp))
+        .filter(|hh| !sharp_like(&bin, w, h, &Comp { x0: hh.x0, y0: hh.y0, x1: hh.x1, y1: hh.y1, area: 0, sx: 0.0, sy: 0.0, wide_scan: false }, hh.cy, sp, staves.iter().any(|s| s.wavy)))
         .filter(|hh| !flat_like(&bin_line, w, h, hh, sp))
         .filter(|hh| !bracketed.iter().any(|g| hh.cx > g.x0 as f32 && hh.cx < g.x1 as f32 && (hh.cy - g.center).abs() < sp))
         .filter(|hh| !flag_at_barline(bin, w, h, &staves, hh, sp))
@@ -569,12 +643,19 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             .filter(|&j| (note_boxes[j].1 - cy).abs() < 2.2 * sp_i || raw_beam_sides(&bin_line, w, h, rhy_src[j], sp_i, 0) == (false, false))
             // (la redonda no tiene plica: cuenta como una muy lejana)
             .filter_map(|j| {
-                let stem = stem_run(&bin_line, w, h, rhy_src[j].0, rhy_src[j].1, note_boxes[j].1, sp_i).map(|s| s.0);
+                let run = stem_run(&bin_line, w, h, rhy_src[j].0, rhy_src[j].1, note_boxes[j].1, sp_i);
+                let stem = run.map(|s| s.0);
+                // plica que se aleja de esta cabeza
+                let away = run.is_some_and(|(_, a, b)| {
+                    let hy = note_boxes[j].1;
+                    if hy > cy { a as f32 > cy + 0.7 * sp_i && b as f32 > hy + 1.8 * sp_i } else { (b as f32) < cy - 0.7 * sp_i && (a as f32) < hy - 1.8 * sp_i }
+                });
                 let whole = rhy_src[j].3 && (note_boxes[j].1 - cy).abs() < 1.2 * sp_i;
-                stem.or(whole.then_some(usize::MAX)).map(|s| (notes[j].x, note_boxes[j].1, s, rhy_src[j].3))
+                stem.or(whole.then_some(usize::MAX)).map(|s| (notes[j].x, note_boxes[j].1, s, rhy_src[j].3, away))
             })
             // (dos corchetes que se juntan encierran un hueco que parece una blanca, con su plica saliendo de dentro de esta cabeza)
-            .filter(|&(_, hy, stem, _)| hollow || (hy - cy).abs() < 1.8 * sp_i || stem <= x0 + 1 || stem >= x1 - 1)
+            .filter(|&(_, hy, stem, _, away)| hollow || away || (hy - cy).abs() < 1.8 * sp_i || stem <= x0 + 1 || stem >= x1 - 1)
+            .map(|(x, y, stem, open, _)| (x, y, stem, open))
             .collect();
         let mut r = *cache
             .entry((x0, x1, cy as i32))
@@ -594,6 +675,44 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 r = if below >= above { up } else { dn };
             }
         }
+        // En la segunda de un acorde la nota de arriba va a la derecha. Si está a la izquierda son dos voces: la suya sube y la otra
+        // baja, aunque las dos plicas caigan en la misma columna y parezcan una sola.
+        if !hollow {
+            // (en un grupo apretado la cabeza de la izquierda roza la plica de la siguiente, pero ésa sólo va hacia un lado)
+            let both = |s: &(usize, usize, usize)| s.1 as f32 <= cy - 1.8 * sp_i && s.2 as f32 >= cy + 1.8 * sp_i;
+            let column = |k: usize| stem_run(&bin_line, w, h, rhy_src[k].0, rhy_src[k].1, note_boxes[k].1, sp_i).filter(both).map(|s| s.0);
+            let beside = |sign: f32| (0..notes.len()).any(|j| {
+                let (dx, dy) = ((notes[j].x - notes[i].x) * sign / sp_i, (note_boxes[j].1 - cy) * sign / sp_i);
+                notes[j].staff == notes[i].staff && !notes[j].hollow && (0.7..1.3).contains(&dx) && (0.3..0.75).contains(&dy) && column(j).zip(column(i)).is_some_and(|(a, b)| a.abs_diff(b) <= 2)
+            });
+            let own = if beside(1.0) { 1 } else if beside(-1.0) { -1 } else { 0 };
+            if own != 0 && r.0 && r.2 != own {
+                let q = stem_and_beams(&bin_line, &clean0, w, h, x0, x1, cy, sp_i, 2 * own, false, small_font, &near);
+                if q.0 {
+                    r = q;
+                }
+            }
+        }
+        // Una redonda pegada a la blanca de la otra voz, una segunda más allá, toca su plica por el lado que no es. Se la conoce por
+        // la pared del otro lado, a la altura del centro: el doble de gruesa que la de una blanca.
+        if hollow && r.0 {
+            let up = r.2 == 1;
+            let at = stem_run(&bin_line, w, h, x0, x1, cy, sp_i).map_or(notes[i].x, |s| s.0 as f32);
+            let mate = (0..notes.len()).any(|j| {
+                let (dx, dy) = ((notes[j].x - notes[i].x) / sp_i, (note_boxes[j].1 - cy).abs() / sp_i);
+                (0.75..1.7).contains(&if up { -dx } else { dx }) && dy < 0.75
+            });
+            if mate && (at > notes[i].x) != up {
+                let row = (cy + if notes[i].step.rem_euclid(2) == 0 { 0.12 * sp_i } else { 0.0 }).round() as usize;
+                let out = |k: usize| (notes[i].x as usize).checked_add_signed(if up { k as isize } else { -(k as isize) }).filter(|&x| x < w && row < h);
+                let ink = |k: usize| out(k).is_some_and(|x| bin[row * w + x] == 1);
+                let from = (0..(1.2 * sp_i) as usize).find(|&k| ink(k)).unwrap_or(0);
+                let wall = (from..from + (2.0 * sp_i) as usize).take_while(|&k| ink(k)).count() as f32 / sp_i;
+                if (0.42..0.8).contains(&wall) {
+                    r = (false, 0, 0);
+                }
+            }
+        }
         let two_voices = !hollow && r.2 == -1 && mates.len() >= 2 && mates.iter().any(|&j| notes[j].step > notes[i].step);
         let (stem, beams, dir) = r;
         notes[i].stem = stem;
@@ -605,7 +724,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             notes.iter().filter(|n| n.x > x1 as f32).any(|n| {
                 let (ax, ay) = ((n.x - dx).abs(), (n.y - dy).abs());
                 // (la cabeza de otra voz, pegada a ésta, sí puede tener encima su puntillo)
-                n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i && (0.7 * sp_i..2.0 * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
+                (n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i || n.x > x1 as f32 + 0.78 * sp_i && ax < 0.13 * sp_i) && (0.7 * sp_i..2.0 * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
             })
         };
         let (dots, at) = count_dots(&clean0, &bin, w, h, edges[i].1, note_boxes[i].1, &staves[notes[i].staff], Some((beams >= 1 && dir == 1, hollow)), &other_head);
@@ -620,7 +739,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     }
 
     // un mismo puntillo no es de dos voces a distancia de tercera: es de la nota que lo tiene a su altura (o en el espacio de
-    // encima, si está en una línea)
+    // encima, si está en una línea). En un acorde de una sola voz cada nota tiene el suyo.
     for i in 0..notes.len() {
         let sp = staves[notes[i].staff].sp;
         let off = |k: usize| (dot_y[k] - note_boxes[k].1 + if notes[k].step.rem_euclid(2) == 0 { 0.5 * sp } else { 0.0 }).abs();
@@ -628,7 +747,6 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             notes[j].staff == notes[i].staff
                 && notes[j].step.abs_diff(notes[i].step) == 2
                 && (notes[j].x - notes[i].x).abs() < 0.7 * sp
-                && (notes[j].dir * notes[i].dir == -1 || notes[j].hollow != notes[i].hollow)
                 && notes[j].dots > 0
                 && (dot_y[j] - dot_y[i]).abs() < 0.3 * sp
                 && off(j) + 0.3 * sp < off(i)
@@ -647,6 +765,27 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         if notes[i].dots > 0 && (0..notes.len()).any(|j| rival(j) && !another(j)) {
             let dots = another(i) as u8;
             notes[i].dots = dots;
+        }
+    }
+    // Dos voces con las cabezas una al lado de la otra: los puntillos de las dos van en columna a la derecha de la segunda, y el de
+    // la primera queda lejos de ella. Es el que está a su altura (o en el espacio de encima o de debajo, si está en una línea).
+    for i in (0..notes.len()).filter(|&i| notes[i].dots == 0).collect::<Vec<_>>() {
+        let sp = staves[notes[i].staff].sp;
+        let beside = |j: &usize| {
+            let (a, b) = (&notes[i], &notes[*j]);
+            b.staff == a.staff && b.dots > 0 && (0.4..1.6).contains(&((b.x - a.x) / sp)) && a.dir * b.dir != 1 && (1..=5).contains(&a.step.abs_diff(b.step))
+        };
+        let Some(j) = (0..notes.len()).find(beside) else { continue };
+        let right = |k: usize| edges[k].1;
+        let (xa, xb) = (right(j) + (0.35 * sp) as usize, (right(j) as f32 + 1.45 * sp) as usize);
+        let find = |y: f32| find_dot(&clean0, w, h, xa, xb, y.max(0.0) as usize, (y as usize + 1).min(h - 1), sp, &|d| ((d.y0 + d.y1) as f32 / 2.0 - y).abs() > 0.3 * sp);
+        let Some(mate) = find(dot_y[j]) else { continue };
+        let own = |dy: f32| {
+            let y = note_boxes[i].1 + dy;
+            (y - dot_y[j]).abs() > 0.6 * sp && find(y).is_some_and(|d| d.x0.abs_diff(mate.x0) as f32 <= 0.2 * sp)
+        };
+        if if notes[i].step.rem_euclid(2) == 0 { own(-0.5 * sp) || own(0.5 * sp) } else { own(0.0) } {
+            notes[i].dots = 1;
         }
     }
     // dos redondas iguales pegadas, una de cada voz: el puntillo, a la derecha de las dos, es de ambas
@@ -676,7 +815,8 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 !notes[g].hollow
                     // (las de una escalera ya se han mirado: son cabezas)
                     && !runs.contains(&(rhy_src[g].0, rhy_src[g].1, rhy_src[g].2))
-                    && (!packed(g) && raw_beam_sides(&bin_line, w, h, rhy_src[g], staves[notes[g].staff].sp, 0) == (true, true)
+                    && ([&clean0, &bin_line].iter().any(|img| stem_to_stem(img, w, h, notes[g].x, rhy_src[g].2, staves[notes[g].staff].sp))
+                        || !packed(g) && raw_beam_sides(&bin_line, w, h, rhy_src[g], staves[notes[g].staff].sp, 0) == (true, true)
                         || notes[g].dir != 0 && (0..notes.len()).any(|r| {
                         notes[r].staff == notes[g].staff
                             && !notes[r].hollow
@@ -795,7 +935,9 @@ fn share_chord_rhythm(
     let staff_of_note: Vec<usize> = notes.iter().map(|n| n.staff).collect();
     let second = |a: usize, b: usize| {
         let sp = staves[staff_of_note[a]].sp;
-        staff_of_note[a] == staff_of_note[b] && is_second((src[a].0, note_boxes[a].1), (src[b].0, note_boxes[b].1), sp)
+        // (en un acorde la de la derecha es la de arriba; al revés son dos voces)
+        let chord = (src[a].0 > src[b].0) == (note_boxes[a].1 < note_boxes[b].1);
+        chord && staff_of_note[a] == staff_of_note[b] && is_second((src[a].0, note_boxes[a].1), (src[b].0, note_boxes[b].1), sp)
     };
     let mut done = vec![false; notes.len()];
     for i in 0..notes.len() {
@@ -827,9 +969,27 @@ fn share_chord_rhythm(
             continue;
         }
         let (tip, dir) = if over > under { (top, 1) } else { (low, -1) };
-        let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir, src[tip].3, thin, &[]);
+        // dos voces pegadas, cada una con su plica: la del otro extremo sale de su cabeza por el otro lado y hacia el otro lado
+        let far = if dir == 1 { low } else { top };
+        let other = notes[far].stem && notes[far].dir == -dir && {
+            let reach = (2.2 * sp) as usize;
+            let (a, b) = if dir == 1 { (src[far].0.saturating_sub(2), src[far].0 + 2) } else { (src[far].1.saturating_sub(2), src[far].1 + 2) };
+            (a..=b).filter(|&x| x < w && x.abs_diff(col) > (0.6 * sp) as usize).any(|x| {
+                let at = |k: usize| if dir == 1 { y(far) as usize + k } else { (y(far) as usize).saturating_sub(k) };
+                ((0.4 * sp) as usize..=reach).filter(|&k| at(k) >= h || bin[at(k) * w + x] == 0).count() <= 1
+            })
+        };
+        // (las redondas de la otra voz pegadas a la plica no son barras)
+        let wholes: Vec<(f32, f32, usize, bool)> = (0..notes.len())
+            .filter(|&j| notes[j].staff == notes[i].staff && notes[j].hollow && !notes[j].stem && (notes[j].x - col as f32).abs() <= 1.6 * sp && y(j) > s as f32 && y(j) < e as f32)
+            .map(|j| (notes[j].x, y(j), usize::MAX, true))
+            .collect();
+        let (stem, beams, _) = stem_and_beams(bin, dark, w, h, src[tip].0, src[tip].1, y(tip), sp, 2 * dir, src[tip].3, thin, &wholes);
         if stem {
             for j in group {
+                if other && j != tip && notes[j].dir == -dir {
+                    continue;
+                }
                 notes[j].stem = true;
                 notes[j].dir = dir;
                 notes[j].beams = beams;
@@ -906,7 +1066,7 @@ fn mark_joined(bin: &[u8], w: usize, h: usize, staves: &mut [Staff]) {
 
 // ---------------------------------------------------------------- pentagramas
 
-fn find_staves(bin: &[u8], w: usize, h: usize) -> Vec<Staff> {
+fn find_staves(bin: &[u8], w: usize, h: usize, wavy: bool) -> Vec<Staff> {
     // filas con una línea horizontal larga
     let mut rows: Vec<(usize, usize, usize)> = Vec::new(); // (y, x_ini, x_fin) de la racha más larga
     let mut short_rows: Vec<(usize, usize, usize)> = Vec::new(); // lo mismo, las que no llegan a 0,3 del ancho
@@ -940,13 +1100,47 @@ fn find_staves(bin: &[u8], w: usize, h: usize) -> Vec<Staff> {
         }
     }
     let mut staves = staves_from_rows(&rows);
-    add_short_staves(&short_rows, &mut staves);
+    add_short_staves(&short_rows, &mut staves, wavy);
     staves
+}
+
+/// En una foto las puntas del pentagrama se tuercen y se quedan fuera de las filas en que se ha visto: se siguen sus líneas
+/// hasta donde acaban, mientras haya al menos tres y suban o bajen poco a poco.
+fn reach_ends(bin: &[u8], w: usize, h: usize, s: &mut Staff) {
+    let far = (4.0 * s.sp) as usize;
+    for right in [false, true] {
+        let from = if right { s.x1 } else { s.x0 };
+        let mut at: Vec<isize> = (0..5).map(|k| (s.top + k as f32 * s.sp).round() as isize).collect();
+        let (mut last, mut gap) = (from, 0);
+        for k in 1..=far {
+            let x = if right { from + k as f32 } else { from - k as f32 };
+            if x < 0.0 || x >= w as f32 || gap > 3 {
+                break;
+            }
+            let ink = |y: isize| y >= 0 && y < h as isize && bin[y as usize * w + x as usize] == 1;
+            let seen: Vec<Option<isize>> = at.iter().map(|&y| [0, -1, 1].into_iter().map(|d| y + d).find(|&y| ink(y))).collect();
+            // (un trazo vertical también las cruza todas: entre línea y línea tiene que haber blanco)
+            let open = at.windows(2).filter(|p| !ink((p[0] + p[1]) / 2)).count();
+            if seen.iter().flatten().count() >= 3 {
+                let moves: isize = seen.iter().zip(&at).filter_map(|(s, a)| s.map(|s| s - a)).sum();
+                let step = if moves >= 3 { 1 } else if moves <= -3 { -1 } else { 0 };
+                at.iter_mut().for_each(|y| *y += step);
+                gap = 0;
+                if open >= 3 || last == if right { x - 1.0 } else { x + 1.0 } {
+                    last = x;
+                }
+            } else {
+                gap += 1;
+            }
+        }
+        if right { s.x1 = last } else { s.x0 = last }
+    }
 }
 
 /// La última línea de una melodía suele quedarse corta (uno o dos compases) y no llega al largo mínimo. Se acepta si es
 /// igual que los demás pentagramas de la página: mismo espacio, mismo margen izquierdo y sus 5 líneas igual de largas.
-fn add_short_staves(rows: &[(usize, usize, usize)], staves: &mut Vec<Staff>) {
+/// En una foto (`wavy`) el margen se va torciendo, el espacio cambia un poco y cada línea puede ocupar varias filas.
+fn add_short_staves(rows: &[(usize, usize, usize)], staves: &mut Vec<Staff>, wavy: bool) {
     if staves.is_empty() {
         return;
     }
@@ -957,10 +1151,20 @@ fn add_short_staves(rows: &[(usize, usize, usize)], staves: &mut Vec<Staff>) {
         .iter()
         .copied()
         .filter(|r| staves.iter().all(|s| (r.0 as f32) < s.top - sp || r.0 as f32 > s.bottom + sp))
-        .filter(|r| staves.iter().any(|s| (r.1 as f32 - s.x0).abs() <= 0.5 * sp))
+        .filter(|r| wavy || staves.iter().any(|s| (r.1 as f32 - s.x0).abs() <= 0.5 * sp))
         .collect();
     let mut found = staves_from_rows(&free);
     found.retain(|n| {
+        if wavy {
+            let ends = |k: i32| {
+                let y = n.top + k as f32 * n.sp;
+                let own = || free.iter().filter(move |r| (r.0 as f32 - y).abs() <= 2.5);
+                own().map(|r| r.1).min().zip(own().map(|r| r.2).max())
+            };
+            return (n.sp - sp).abs() <= 0.1 * sp
+                && staves.iter().any(|s| (n.x0 - s.x0).abs() <= 2.0 * sp)
+                && (0..5).all(|k| ends(k).is_some_and(|(a, b)| (a as f32 - n.x0).abs() <= 1.5 * sp && (b as f32 - n.x1).abs() <= 1.5 * sp));
+        }
         (n.sp - sp).abs() <= 0.04 * sp
             && [0, 1, 2, 3, 4].iter().all(|&k| {
                 let y = n.top + k as f32 * n.sp;
@@ -1033,7 +1237,7 @@ fn staves_from_rows(rows: &[(usize, usize, usize)]) -> Vec<Staff> {
                 repeats: vec![],
                 voltas: vec![],
                 meters: vec![],
-                keys: vec![], slope: 0.0,
+                keys: vec![], slope: 0.0, bend: vec![], wavy: false,
             });
             i = next;
         } else {
@@ -1572,7 +1776,12 @@ fn find_barlines(bin: &[u8], line: &[u8], w: usize, h: usize, s: &Staff, heads: 
     let mut cols: Vec<usize> = Vec::new();
     for x in (s.x0 as usize)..=(s.x1 as usize).min(w - 1) {
         // barra fina que cae entre dos columnas de píxeles (gris en ambas): se mira la columna y su vecina
-        let full = (ya..=yb).all(|y| bin[y * w + x] == 1 || (x + 1 < w && bin[y * w + x + 1] == 1 && line[y * w + x] == 1));
+        let full = (ya..=yb).all(|y| bin[y * w + x] == 1 || (x + 1 < w && bin[y * w + x + 1] == 1 && line[y * w + x] == 1))
+            // (en una foto tiembla: en alguna fila puede pasar a la columna de al lado)
+            || s.wavy && x > 0 && x + 1 < w && {
+                let solid = (ya..=yb).filter(|&y| bin[y * w + x] == 1).count();
+                solid as f32 >= 0.7 * (yb + 1 - ya) as f32 && (ya..=yb).filter(|&y| (x - 1..=x + 1).all(|x| line[y * w + x] == 0)).count() <= 1
+            };
         if !full {
             continue;
         }
@@ -1873,7 +2082,46 @@ fn staff_of(staves: &[Staff], cx: f32, cy: f32) -> Option<usize> {
 /// Quita las líneas del pentagrama donde no hay otra tinta por encima y por debajo.
 /// Así el interior de una cabeza hueca que cae sobre una línea queda como un solo hueco.
 fn remove_staff_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff]) -> Vec<u8> {
-    remove_lines(bin, w, h, staves, false)
+    let mut out = remove_lines(bin, w, h, staves, false);
+    for s in staves.iter().filter(|s| s.wavy) {
+        wipe_crumbs(&mut out, w, h, s);
+    }
+    out
+}
+
+/// En una foto quedan restos sueltos de las líneas ya borradas: motas mucho más bajas que cualquier signo, junto a una línea.
+fn wipe_crumbs(out: &mut [u8], w: usize, h: usize, s: &Staff) {
+    let near = |y: usize| (0..5).any(|k| (s.top + k as f32 * s.sp - y as f32).abs() < 0.3 * s.sp);
+    let ya = (s.top - s.sp).max(0.0) as usize;
+    let yb = ((s.bottom + s.sp) as usize).min(h.saturating_sub(1));
+    let (xa, xb) = (s.x0.max(0.0) as usize, (s.x1 as usize).min(w.saturating_sub(1)));
+    let mut seen = vec![false; w * (yb + 1).saturating_sub(ya)];
+    for y in (ya..=yb).filter(|&y| near(y)) {
+        for x in xa..=xb {
+            if out[y * w + x] == 0 || seen[(y - ya) * w + x] { continue; }
+            seen[(y - ya) * w + x] = true;
+            let mut piece = vec![(x, y)];
+            let (mut i, mut y0, mut y1) = (0, y, y);
+            while i < piece.len() {
+                let (cx, cy) = piece[i];
+                i += 1;
+                y0 = y0.min(cy);
+                y1 = y1.max(cy);
+                for ny in cy.saturating_sub(1).max(ya)..=(cy + 1).min(yb) {
+                    for nx in cx.saturating_sub(1)..=(cx + 1).min(w - 1) {
+                        let k = (ny - ya) * w + nx;
+                        if out[ny * w + nx] == 1 && !seen[k] {
+                            seen[k] = true;
+                            piece.push((nx, ny));
+                        }
+                    }
+                }
+            }
+            if ((y1 - y0 + 1) as f32) < 0.24 * s.sp {
+                for (cx, cy) in piece { out[cy * w + cx] = 0; }
+            }
+        }
+    }
 }
 
 /// Con `thin`, en la fila de una línea adicional se conserva todo trazo más corto que ella: el contorno de una cabeza de
@@ -1904,6 +2152,8 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                     }
                 }
             }
+            // en una foto la línea no queda recta del todo: en cada tramo puede ir un píxel o dos más arriba o más abajo
+            let drift: Vec<isize> = if ledger || !s.wavy { vec![] } else { line_drift(bin, w, h, s, yc, tb) };
             // LilyPond dibuja las líneas adicionales más gruesas que las del pentagrama (grosor de línea + 0.1 sp):
             // con el margen fijo no se borran y parten en dos el hueco de la blanca atravesada (Do4, La3, La5...).
             // Para las adicionales se busca el tramo oscuro vertical real que cruza la línea y se borra si es fino.
@@ -1992,8 +2242,18 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                     for y in r0..=r1 { out[y as usize * w + x] = 0; }
                     continue;
                 }
-                let ya = yc - off;
-                let yb = yc + off;
+                let yc = yc + drift.get(x).copied().unwrap_or(0);
+                // (y su grosor cambia de una columna a otra: se borra lo que haya, si no es más gordo que una línea)
+                let run = if s.wavy && !ledger {
+                    let dark = |y: isize| y >= 0 && y < h as isize && bin[y as usize * w + x] == 1;
+                    (yc - tb..=yc + tb).find(|&y| dark(y)).map(|y| {
+                        let (mut a, mut b) = (y, y);
+                        while dark(a - 1) && b - a <= cap { a -= 1; }
+                        while dark(b + 1) && b - a <= cap { b += 1; }
+                        (a, b)
+                    }).filter(|&(a, b)| b - a < cap)
+                } else { None };
+                let (ya, yb) = run.map_or((yc - off, yc + off), |(a, b)| (a - 1, b + 1));
                 if ya < 0 || yb >= h as isize {
                     continue;
                 }
@@ -2003,14 +2263,39 @@ fn remove_lines(bin: &[u8], w: usize, h: usize, staves: &[Staff], thin: bool) ->
                         let r = row as usize * w;
                         x >= 5 && x + 5 < w && (x - 4..x).any(|xx| bin[r + xx] == 1) && (x + 1..=x + 4).any(|xx| bin[r + xx] == 1)
                     };
-                    if enclosed(ya) || enclosed(yb) {
+                    // (al lado, la misma línea puede ir un píxel más arriba o más abajo: se mira una fila más allá)
+                    let more = isize::from(run.is_some());
+                    if (ya > more && enclosed(ya - more)) || (yb + more < h as isize && enclosed(yb + more)) {
                         continue;
                     }
-                    for y in (yc - tb)..=(yc + tb) {
+                    let (a, b) = run.unwrap_or((yc - tb, yc + tb));
+                    for y in a..=b {
                         out[y as usize * w + x] = 0;
                     }
                 }
             }
+        }
+    }
+    out
+}
+
+/// Desvío de la línea del pentagrama de la fila `yc` en cada columna: la fila de alrededor con más tinta en ese tramo.
+fn line_drift(bin: &[u8], w: usize, h: usize, s: &Staff, yc: isize, tb: isize) -> Vec<isize> {
+    const SIDE: usize = 12;
+    let mut out = vec![0isize; w];
+    if yc < tb + 3 || yc + tb + 3 >= h as isize {
+        return out;
+    }
+    // tinta de las filas de la línea si va `d` más abajo, en las columnas de un tramo y sus dos vecinos
+    let ink = |c: usize, d: isize| -> usize {
+        let (a, b) = ((c.saturating_sub(1) * SIDE).max(s.x0.max(0.0) as usize), ((c + 2) * SIDE).min(s.x1 as usize).min(w));
+        (yc + d - tb..=yc + d + tb).map(|y| (a..b).filter(|&x| bin[y as usize * w + x] == 1).count()).sum()
+    };
+    for c in 0..w.div_ceil(SIDE) {
+        let here = ink(c, 0);
+        let (d, most) = [-1isize, 1, -2, 2].into_iter().map(|d| (d, ink(c, d))).max_by_key(|&(d, n)| (n, -d.abs())).unwrap_or((0, 0));
+        if most as f32 > 1.12 * here as f32 {
+            out[c * SIDE..((c + 1) * SIDE).min(w)].fill(d);
         }
     }
     out
@@ -2061,7 +2346,43 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
     let clefs: Vec<&Comp> = marks.iter().filter(|c| staff_of(staves, (c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0).is_some_and(|i| clef_like(&clean, w, &marks, c, &staves[i]))).collect();
     out.retain(|o| !clefs.iter().any(|c| o.cx > c.x0 as f32 && o.cx < c.x1 as f32 && o.cy > c.y0 as f32 && o.cy < c.y1 as f32));
     out.retain(|o| !ragged(&clean, w, h, o, sp) && !twin_stems(&clean, w, h, o, sp));
+    // (con una blanca o una redonda justo al lado, a la misma altura, el resto de línea que llega hasta ella no cuenta)
+    let bars: Vec<bool> = out
+        .iter()
+        .map(|o| {
+            let head = out.iter().any(|q| (q.cy - o.cy).abs() < 0.3 * sp && (0.7 * sp..1.7 * sp).contains(&(q.cx - o.cx).abs()));
+            beside_bar(&clean, w, h, o, sp, if head { staff_of(staves, o.cx, o.cy).map_or(0, |i| staves[i].line_px as usize + 2) } else { 0 })
+        })
+        .collect();
+    let mut k = bars.iter();
+    out.retain(|_| !*k.next().unwrap());
     out
+}
+
+/// ¿Es el blanco entre dos líneas del pentagrama, junto a una barra de compás o una plica? (En una foto, o en
+/// letra pequeña, las líneas borrosas lo cierran.) Sin las líneas queda abierto por arriba y por abajo, y a un lado tiene un trazo recto que sigue hacia los dos.
+/// `thin`: grosor de un resto de línea que no cuenta.
+fn beside_bar(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32, thin: usize) -> bool {
+    let ink = |x: usize, y: usize| x < w && y < h && clean[y * w + x] == 1;
+    let (cx, cy) = (o.cx.round() as usize, o.cy.round() as usize);
+    let (tall, side) = ((0.8 * sp) as usize, (0.2 * sp) as usize);
+    // lo más largo que hay de tinta seguida en esa columna
+    let thick = |x: usize| {
+        let (mut most, mut run) = (0, 0);
+        for y in cy.saturating_sub(tall)..=cy + tall {
+            run = if ink(x, y) { run + 1 } else { 0 };
+            most = most.max(run);
+        }
+        most
+    };
+    let open = [cx.saturating_sub(side), cx, cx + side].iter().all(|&x| thick(x) <= thin);
+    let reach = (1.1 * sp) as usize;
+    let straight = |x: usize| {
+        let run = (cy.saturating_sub(reach)..=cy + reach).filter(|&y| (x.saturating_sub(1)..=x + 1).any(|x| ink(x, y))).count();
+        run + 1 >= 2 * reach
+    };
+    let wall = |right: bool| (1..(1.2 * sp) as usize).map(|k| if right { cx + k } else { cx.saturating_sub(k) }).find(|&x| ink(x, cy));
+    open && [false, true].into_iter().any(|right| wall(right).is_some_and(straight))
 }
 
 /// ¿Es el hueco entre las plicas de dos notas de adorno, bajo sus barras? Lo cierran dos plicas que siguen hacia el mismo lado;
@@ -2069,22 +2390,31 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
 fn twin_stems(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
     let e = 3usize;
     let (x0, x1) = (o.x0 + e, o.x1.saturating_sub(e));
-    let pad = (0.25 * sp).ceil() as usize;
     // cuánto baja (o sube) sin cortes una columna desde el borde del hueco
-    let long = |x: usize, down: bool| {
+    let long = |x: usize, down: bool, least: f32| {
         let from = if down { o.y1.saturating_sub(e) } else { o.y0 + e };
-        (0..(1.6 * sp) as usize).all(|d| {
-            let y = if down { from + d } else { from.wrapping_sub(d) };
-            x < w && y < h && clean[y * w + x] == 1
-        })
+        // (una plica de un píxel se corta donde se ha borrado una línea del pentagrama)
+        let cut = |d: &usize| {
+            let y = if down { from + d } else { from.wrapping_sub(*d) };
+            !(x < w && y < h && clean[y * w + x] == 1)
+        };
+        (0..(least * sp) as usize).filter(cut).count() as f32 <= 0.2 * sp
     };
     // el blanco entre dos barras de adorno es mucho más bajo que el de una cabeza
     let mut high: Vec<usize> = (x0..=x1).map(|x| (o.y0 + e..=o.y1.saturating_sub(e)).filter(|&y| clean[y * w + x] == 0).count()).collect();
     high.sort_unstable();
-    if high[high.len() / 2] as f32 > 0.26 * sp {
+    let gap = high[high.len() / 2] as f32 / sp;
+    if gap > 0.26 {
         return false;
     }
-    [true, false].iter().any(|&down| (x0.saturating_sub(pad)..x0).any(|x| long(x, down)) && (x1 + 1..=x1 + pad).any(|x| long(x, down)))
+    // (con las barras muy juntas e inclinadas el hueco es un triángulo que no llega a una plica, y las plicas son más cortas)
+    let (least, pad) = if gap <= 0.18 && (x1 - x0) as f32 >= 0.75 * sp { (1.0, 0.7) } else { (1.6, 0.25) };
+    let pad = (pad * sp).ceil() as usize;
+    // (las barras llegan hasta las plicas; entre una blanca y la plica de la nota de al lado hay blanco)
+    let solid = |a: usize, b: usize| (o.y0 + e..=o.y1.saturating_sub(e)).any(|y| (a..=b).filter(|&x| x < x0 || x > x1).all(|x| x < w && clean[y * w + x] == 1));
+    [true, false].iter().any(|&down| {
+        (x0.saturating_sub(pad)..x0).any(|x| long(x, down, least) && solid(x, x0)) && (x1 + 1..=x1 + pad).any(|x| long(x, down, least) && solid(x1, x))
+    })
 }
 
 /// ¿Es un hueco entre dos signos (un corchete y un silencio, una plica y un sostenido)? Desde el centro de una cabeza el
@@ -2559,11 +2889,18 @@ fn sign_owners(
 fn flag_at_barline(bin: &[u8], w: usize, h: usize, staves: &[Staff], hh: &Hollow, sp: f32) -> bool {
     let Some(s) = staff_of(staves, hh.cx, hh.cy).map(|i| &staves[i]) else { return false };
     let near = (0.35 * sp) as usize;
+    // (la barra empieza y acaba en un pentagrama; la plica de un acorde, en cualquier sitio)
+    let bar = |x: usize| {
+        let (mut a, mut b) = (s.top as usize, s.top as usize);
+        while a > 0 && bin[(a - 1) * w + x] == 1 { a -= 1; }
+        while b + 1 < h && bin[(b + 1) * w + x] == 1 { b += 1; }
+        [a, b].iter().all(|&y| staves.iter().any(|t| (y as f32 - t.top).abs().min((y as f32 - t.bottom).abs()) <= 0.25 * sp))
+    };
     let full = |x: usize, y0: f32, y1: f32| x < w && (y0.max(0.0) as usize..=(y1 as usize).min(h - 1)).all(|y| bin[y * w + x] == 1);
     hh.cy > s.top
         && hh.cy < s.bottom
         // (el contorno de una blanca de verdad la separa más de la barra)
-        && (hh.x1.saturating_sub(3)..hh.x1).any(|x| full(x, s.top, s.bottom))
+        && (hh.x1.saturating_sub(3)..hh.x1).any(|x| full(x, s.top, s.bottom) && bar(x))
         && (hh.x0.saturating_sub(near)..=hh.x0).any(|x| full(x, hh.cy, hh.cy + 1.5 * sp) || full(x, hh.cy - 1.5 * sp, hh.cy))
 }
 
@@ -2651,7 +2988,7 @@ fn flat_like(bin: &[u8], w: usize, h: usize, hh: &Hollow, sp: f32) -> bool {
 
 /// Un sostenido abierto morfológicamente parece una cabeza con plica, pero tiene dos trazos verticales,
 /// uno a cada lado, que sobresalen por arriba y por abajo del bloque central.
-fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool {
+fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32, wavy: bool) -> bool {
     let yc = (cy.round() as usize).min(h - 1);
     // la racha vertical (tolera huecos de 1 px) que pasa por (x, yc) es larga
     let both = |x: usize| -> bool {
@@ -2673,8 +3010,17 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
         let ok = |y: usize| bin[y * w + x] == 1;
         let Some(m) = (0..(0.5 * sp) as usize).flat_map(|d| [yc + d, yc - d.min(yc)]).find(|&y| y + 2 < h && ok(y)) else { return (0, 0) };
         let (mut a, mut b) = (m, m);
-        while a > 1 && (ok(a - 1) || ok(a - 2)) { a -= 1; }
-        while b + 2 < h && (ok(b + 1) || ok(b + 2)) { b += 1; }
+        if wavy {
+            // en una foto la plica tiembla: se sigue aunque pase a la columna de al lado
+            let near = |at: usize, y: usize| [at, at.wrapping_sub(1), at + 1].into_iter().find(|&k| k < w && k.abs_diff(x) <= 2 && bin[y * w + k] == 1);
+            let mut at = x;
+            while let Some(k) = (a > 1).then(|| near(at, a - 1).or_else(|| near(at, a - 2))).flatten() { at = k; a -= 1; }
+            at = x;
+            while let Some(k) = (b + 2 < h).then(|| near(at, b + 1).or_else(|| near(at, b + 2))).flatten() { at = k; b += 1; }
+        } else {
+            while a > 1 && (ok(a - 1) || ok(a - 2)) { a -= 1; }
+            while b + 2 < h && (ok(b + 1) || ok(b + 2)) { b += 1; }
+        }
         (yc.saturating_sub(a), b.saturating_sub(yc))
     };
     let far = |it: std::ops::Range<usize>| it.filter(|&x| x < w).map(reach).fold((0, 0), |m, r| (m.0.max(r.0), m.1.max(r.1)));
@@ -2710,8 +3056,9 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> boo
         xs.filter(|&x| ink(x)).any(|x| ((0..w).take_while(|&k| ink(x + k)).count() + (1..=x).take_while(|&k| ink(x - k)).count()) as f32 <= 0.35 * sp)
     };
     let tip = (1.7 * sp) as usize;
-    let own = r.0 >= long && r.1 as f32 <= 0.6 * sp && l.1 >= past && thin(c.x1 + 1 - third..c.x1 + 3, yc.saturating_sub(tip))
-        || l.1 >= long && l.0 as f32 <= 0.6 * sp && r.0 >= past && thin(c.x0.saturating_sub(2)..c.x0 + third, yc + tip);
+    let end = if wavy { 0.8 } else { 0.6 } * sp;
+    let own = r.0 >= long && r.1 as f32 <= end && l.1 >= past && thin(c.x1 + 1 - third..c.x1 + 3, yc.saturating_sub(tip))
+        || l.1 >= long && l.0 as f32 <= end && r.0 >= past && thin(c.x0.saturating_sub(2)..c.x0 + third, yc + tip);
     left && right && !unison && !whole && !own
 }
 
@@ -2985,7 +3332,26 @@ fn between_beams(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool
     let thick = |x: usize| runs_in(clean, w, x, ya.saturating_sub(sp as usize), (yb + sp as usize).min(h - 1)).iter().any(|&(a, b)| a <= ya && b >= yb && (0.7 * sp..=1.3 * sp).contains(&((b - a + 1) as f32)));
     let head = |at: &dyn Fn(usize) -> usize| ((0.6 * sp) as usize..=(0.9 * sp) as usize).all(|d| solid(at(d))) && thick(at((0.75 * sp) as usize));
     // (la línea del pentagrama que no se pudo borrar entre una blanca y su sostenido también es una franja larga)
-    above && below && !head(&|d| x1 + d) && !head(&|d| x0.saturating_sub(d)) && !tied_half(clean, w, h, hd, sp, 1.8)
+    above && below && !head(&|d| x1 + d) && !head(&|d| x0.saturating_sub(d)) && !tied_half(clean, w, h, hd, sp, 1.8) && !beside_sign(clean, w, h, hd, sp)
+}
+
+/// Blanca pegada a su ♯ o su ♮, a la izquierda: sus travesaños parecen barras, pero los cruzan dos palos casi juntos (las plicas
+/// de dos notas están más separadas) y a la derecha de la cabeza no sigue nada.
+fn beside_sign(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool {
+    let e = 3usize;
+    let (x0, x1, y0, y1) = (hd.x0 + e, hd.x1.saturating_sub(e), hd.y0 + e, hd.y1.saturating_sub(e));
+    let far = (1.7 * sp) as usize;
+    if x0 <= far || x1 + far >= w {
+        return false;
+    }
+    let row = |y: usize| (x1..=x1 + far).filter(|&x| y < h && clean[y * w + x] == 1).fold((0usize, usize::MAX), |(n, last), x| if last == usize::MAX || x == last + 1 { (n + 1, x) } else { (n, last) }).0;
+    if (y0.saturating_sub(4)..=y1 + 4).any(|y| row(y) as f32 > 0.8 * sp) {
+        return false;
+    }
+    let (ya, yb) = (y0.saturating_sub((1.5 * sp) as usize), (y1 + (1.5 * sp) as usize).min(h - 1));
+    let pole = |x: usize| runs_in(clean, w, x, ya, yb).iter().any(|&(a, b)| (b - a + 1) as f32 >= 1.8 * sp && a <= y1 && b >= y0);
+    let cols: Vec<usize> = (x0 - far..=x0 - (0.3 * sp) as usize).filter(|&x| pole(x)).collect();
+    cols.windows(2).any(|c| (0.2 * sp..=0.7 * sp).contains(&((c[1] - c[0]) as f32)))
 }
 
 /// Blanca a la que llega una ligadura: por el lado de la ligadura parece que sigue una barra, pero por el otro el contorno acaba
@@ -3877,7 +4243,27 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
         }
         (y0, y1)
     };
-    let mut it = groups.into_iter().filter(|&(a, b)| (b - a + 1) as f32 >= 0.45 * sp || rows((a, b)).1.saturating_sub(rows((a, b)).0) as f32 <= 3.0 * sp);
+    // una mota, o un resto de una línea en una foto, tampoco
+    let speck = |g: (usize, usize)| {
+        let (y0, y1) = rows(g);
+        ((g.1 - g.0 + 1) as f32) < 0.3 * sp && y0 != usize::MAX && ((y1 - y0 + 1) as f32) < 0.3 * sp
+    };
+    let it = groups.into_iter().filter(|&g| !speck(g)).filter(|&(a, b)| (b - a + 1) as f32 >= 0.45 * sp || rows((a, b)).1.saturating_sub(rows((a, b)).0) as f32 <= 3.0 * sp);
+    // la «C» del compás de una foto se parte al borrar las líneas que rozan sus arcos: sus dos lados miden y se centran igual
+    let half_c = |g: (usize, usize)| {
+        let (y0, y1) = rows(g);
+        y0 != usize::MAX
+            && (1.0..=2.5).contains(&((y1 - y0 + 1) as f32 / sp))
+            && ((y0 + y1) as f32 / 2.0 - (st.top + st.bottom) / 2.0).abs() < 0.3 * sp
+    };
+    let mut joined: Vec<(usize, usize)> = Vec::new();
+    for g in it {
+        match joined.last_mut() {
+            Some(l) if st.wavy && g.0 - l.1 < (0.8 * sp) as usize && (1.2..=2.5).contains(&((g.1 - l.0 + 1) as f32 / sp)) && half_c(*l) && half_c(g) => l.1 = g.1,
+            _ => joined.push(g),
+        }
+    }
+    let mut it = joined.into_iter();
     // restos de 1–2 px (extremo de las líneas del pentagrama) antes de la clave no cuentan
     let clef = it.by_ref().find(|&(a, b)| (b - a + 1) as f32 >= 0.3 * sp)?;
     // demasiado estrecho para ser una clave, o tan ancho que se ha unido a otras cosas (corchete de casilla, ligadura)
@@ -3911,6 +4297,13 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
         // (con margen a la derecha: en gaita la primera nota lleva delante un adorno pequeño casi pegado a su cabeza,
         // y ese adorno no es una alteración de la armadura)
         let has_head = head_in(heads);
+        // el compás «C» de una foto se puede cerrar y parecer una sola cabeza hueca, pero mide dos espacios centrados y no lleva plica
+        let inside = heads.iter().filter(|&&(x, y)| x >= g.0 as f32 && x <= g.1 as f32 && y > st.top && y < st.bottom).count();
+        let centred = ((y0 + y1) as f32 / 2.0 - (st.top + st.bottom) / 2.0).abs() < 0.25 * sp;
+        if has_head && inside <= 1 && !head_in(&heads[..filled.min(heads.len())]) && (1.75..=2.5).contains(&height) && (1.2..=2.5).contains(&width) && centred && !stem() {
+            end = g.1;
+            break;
+        }
         if has_head {
             break; // primera nota
         }
@@ -4191,6 +4584,21 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                     if gap > 1 || y > wb {
                         // una línea del pentagrama a 1 px de la barra se une a la racha: su grosor no cuenta
                         let (rs, bar) = trim_line(rs, len);
+                        // (a dos voces, la segunda barra puede acabar encima de la cabeza de la otra voz: se quita el trozo que tapa
+                        // la cabeza y lo que queda es una barra si mide lo mismo que la primera)
+                        let clip = || {
+                            let &first = bars.first().filter(|_| side == -1 && bars.len() == 1 && bar as f32 > 0.8 * sp)?;
+                            let (hx, hy) = heads.iter().filter(|q| q.2 != usize::MAX && q.2.abs_diff(col) > 3).map(|q| (q.0, q.1)).find(|&(hx, hy)| {
+                                let y = if up { rs + bar } else { rs } as f32;
+                                (hx - x as f32).abs() <= 0.6 * sp && if up { hy > rs as f32 && hy - y < 0.6 * sp } else { hy < (rs + bar) as f32 && y - hy < 0.6 * sp }
+                            })?;
+                            let half = 0.52 * sp * (1.0 - ((hx - x as f32) / (0.72 * sp)).powi(2)).max(0.0).sqrt();
+                            let left = if up { hy - half - rs as f32 } else { (rs + bar) as f32 - hy - half };
+                            let same = (0.7 * first as f32 - 0.5..=1.35 * (first as f32).max(0.5 * sp) + 0.5).contains(&left);
+                            same.then(|| (if up { rs } else { (hy + half) as usize }, left as usize))
+                        };
+                        let clipped = clip();
+                        let (rs, bar) = clipped.unwrap_or((rs, bar));
                         // (la barra puede sobresalir de la punta de la plica: ese trozo también es grosor suyo)
                         let ink = |y: usize| dark[y * w + x] == 1;
                         let over = if up && rs == wa {
@@ -4212,9 +4620,10 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         } else {
                             stem.abs_diff(col) > 3 && ((open || above.max(below) as f32 > 0.9 * sp) && inside(hx, hy, 0.9) || (bar + above + below) as f32 <= 1.2 * sp && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp)
                         });
-                        if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
+                        if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || clipped.is_some() || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
-                            bars.push(bar);
+                            // (la cabeza tapa parte de la recortada: vale lo que mide la primera)
+                            bars.push(if clipped.is_some() { bars[0] } else { bar });
                             first = first.min(if up { rs.saturating_sub(s) } else { e.saturating_sub(rs + bar - 1) });
                             // dos barras casi pegadas se funden en una sola racha gruesa (abcm2ps: dos barras gruesas
                             // con 1 px de hueco miden ~1,5 espacios; tres barras miden 2 o más)
@@ -4351,11 +4760,18 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             }
         }
     }
+    // Una barra o un corchete sale de la plica: lo que no se ve en la columna más cercana es la cabeza o el signo de al lado
+    for per in pers.iter_mut().filter(|p| p.len() == 3 && p[0] == 0) {
+        per.clear();
+    }
     for mut per in pers {
         per.sort();
         if !per.is_empty() {
             most = most.max(per[per.len() / 2]);
         }
+    }
+    if most == 1 && !hollow && !thin && blot_at_tip(dark, w, h, col, if up { s } else { e }, up, sp) {
+        most = 0;
     }
     if !hollow {
         if most >= 1 && tremolo(dark, w, h, col, (s, e), up, cy, sp, most) {
@@ -4374,6 +4790,64 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         }
     }
     (true, most, if up { 1 } else { -1 })
+}
+
+/// ¿Lo que hay junto a la punta de la plica es el arranque de una ligadura o un punto (de repetición, de picado) que la roza?
+/// Un corchete baja enseguida hacia la cabeza y una barra es gruesa y llega a otra plica; esto es fino y no baja.
+fn blot_at_tip(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, sp: f32) -> bool {
+    let (near, far) = ((0.4 * sp).round() as usize, (1.6 * sp) as usize);
+    if col < far || col + far >= w {
+        return false;
+    }
+    let (ya, yb) = if up { (tip.saturating_sub((0.6 * sp) as usize), tip + (1.8 * sp) as usize) } else { (tip.saturating_sub((1.8 * sp) as usize), tip + (0.6 * sp) as usize) };
+    let yb = yb.min(h - 1);
+    let long = |r: &(usize, usize)| r.1 + 1 - r.0;
+    // (a la izquierda de la plica no puede haber nada)
+    if runs_in(dark, w, col - near, ya, yb).iter().any(|r| long(r) as f32 >= 0.3 * sp) {
+        return false;
+    }
+    let first: Vec<(usize, usize)> = runs_in(dark, w, col + near, ya, yb).into_iter().filter(|r| long(r) as f32 >= 0.2 * sp).collect();
+    let toward = |r: (usize, usize)| if up { (r.0 + r.1) as f32 / 2.0 } else { -((r.0 + r.1) as f32) / 2.0 };
+    // (los dos puntos de una repetición son dos)
+    !first.is_empty() && first.into_iter().all(|start| {
+        let (mut at, mut most, mut even) = (start, long(&start), 0usize);
+        for k in near + 1..=far {
+            let Some(r) = runs_in(dark, w, col + k, at.0.saturating_sub(1), (at.1 + 1).min(h - 1)).into_iter().max_by_key(long) else { break };
+            // (entera, no sólo el trozo que toca a la columna anterior)
+            let (mut a, mut b) = r;
+            while a > 0 && dark[(a - 1) * w + col + k] == 1 && b - a < sp as usize { a -= 1; }
+            while b + 1 < h && dark[(b + 1) * w + col + k] == 1 && b - a < sp as usize { b += 1; }
+            at = (a, b);
+            most = most.max(long(&at));
+            even += (long(&at).abs_diff(long(&start)) <= 1) as usize;
+            if toward(at) > toward(start) + 0.15 * sp {
+                return false;
+            }
+        }
+        if most as f32 >= 0.52 * sp {
+            return false;
+        }
+        // el corchete recto de algunos programas es un trozo de barra: igual de grueso de punta a punta
+        // y sale justo de la punta de la plica (una ligadura sale de más adentro). Un punto se redondea.
+        let edge = if up { start.0 } else { start.1 };
+        if edge.abs_diff(tip) as f32 <= 0.2 * sp && long(&start) as f32 >= 0.3 * sp && even as f32 >= 0.4 * sp {
+            return false;
+        }
+        // si sigue, la ligadura engorda, y una barra fina es siempre igual de gruesa y acaba en la plica de otra nota
+        if long(&start) as f32 > 0.36 * sp || most <= long(&start) {
+            return runs_in(dark, w, col + far, at.0.saturating_sub(1), (at.1 + 1).min(h - 1)).is_empty();
+        }
+        for x in col + far + 1..(col + (20.0 * sp) as usize).min(w) {
+            let Some((mut a, mut b)) = runs_in(dark, w, x, at.0.saturating_sub(1), (at.1 + 1).min(h - 1)).into_iter().max_by_key(long) else { return true };
+            while a > 0 && dark[(a - 1) * w + x] == 1 && b - a < (2.0 * sp) as usize { a -= 1; }
+            while b + 1 < h && dark[(b + 1) * w + x] == 1 && b - a < (2.0 * sp) as usize { b += 1; }
+            if b - a >= (1.6 * sp) as usize {
+                return false;
+            }
+            at = (a, b);
+        }
+        false
+    })
 }
 
 /// Corchete de una sola corchea que nace grueso en la punta de la plica y enseguida se afina y se vuelve hacia la cabeza (la
@@ -4635,6 +5109,43 @@ fn beam_blob(bin: &[u8], clean: &[u8], w: usize, h: usize, head: (usize, usize, 
     })
 }
 
+/// ¿Lo que hay en (cx, cy) es un trozo de barra que va de una plica a otra? Desde ahí la tinta llega a las dos con el grueso de
+/// una barra; una cabeza se afina hacia el lado que no tiene plica.
+fn stem_to_stem(clean: &[u8], w: usize, h: usize, cx: f32, cy: f32, sp: f32) -> bool {
+    let (x0, y0) = (cx.round() as usize, cy.round() as usize);
+    let around = (0.4 * sp) as usize;
+    if x0 >= w || y0 + around >= h || y0 < around {
+        return false;
+    }
+    let long = |r: &(usize, usize)| r.1 + 1 - r.0;
+    let whole = |x: usize, (mut a, mut b): (usize, usize)| {
+        while a > 0 && clean[(a - 1) * w + x] == 1 { a -= 1; }
+        while b + 1 < h && clean[(b + 1) * w + x] == 1 { b += 1; }
+        (a, b)
+    };
+    let Some(start) = runs_in(clean, w, x0, y0 - around, y0 + around).into_iter().max_by_key(long).map(|r| whole(x0, r)) else { return false };
+    // columnas hasta la plica
+    let side = |right: bool| -> Option<usize> {
+        let mut at = start;
+        for k in 1..=(4.0 * sp) as usize {
+            let x = if right { x0 + k } else { x0.checked_sub(k)? };
+            if x >= w {
+                return None;
+            }
+            at = whole(x, runs_in(clean, w, x, at.0.saturating_sub(1), (at.1 + 1).min(h - 1)).into_iter().max_by_key(long)?);
+            let thick = long(&at) as f32;
+            if thick >= 1.4 * sp {
+                return Some(k);
+            }
+            if thick < 0.3 * sp || thick > 0.95 * sp {
+                return None;
+            }
+        }
+        None
+    };
+    long(&start) as f32 <= 0.95 * sp && side(true).zip(side(false)).is_some_and(|(r, l)| (r + l) as f32 >= 1.7 * sp)
+}
+
 /// ¿Sale una barra de la cabeza (o bulto) `b` hacia la izquierda o la derecha? Se sigue la tinta columna a columna
 /// hasta 1,2 espacios más allá de su borde y debe tener siempre grosor de barra (0,3 a 2,2 espacios: una o dos, con el resto de una línea).
 fn beam_beside(clean: &[u8], w: usize, h: usize, b: (usize, usize, f32, bool), sp: f32) -> bool {
@@ -4856,8 +5367,11 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
     let reach = |right: i32| {
         let mut seen = std::collections::HashSet::from([(x, y)]);
         let mut stack = vec![(x, y)];
-        let (mut left, mut far) = (x, x);
+        let (mut left, mut far, mut tip) = (x, x, y);
         while let Some((px, py)) = stack.pop() {
+            if px > far {
+                tip = py;
+            }
             (left, far) = (left.min(px), far.max(px));
             if far - x > (1.7 * sp) as i32 {
                 break;
@@ -4869,7 +5383,10 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
             }
         }
         // (en una blanca, el puntillo con sólo el arranque de su ligadura, cortada en la línea del pentagrama que cruza)
-        let stub = hollow && left > x1 as i32 + 1;
+        let line = ((tip as f32 - s.top) / sp).round() * sp + s.top;
+        // (y sale por la derecha del puntillo: a la izquierda de la panza de un bemol está su palo)
+        let cut = left >= a0 - ri - (0.35 * sp) as i32 && far - x > (0.5 * sp) as i32 && (tip as f32 - line).abs() <= 0.5 * s.line_px + 2.0;
+        let stub = (hollow || cut) && left > x1 as i32 + 1;
         (left <= x1 as i32 + 1, far - x > (1.7 * sp) as i32 || stub)
     };
     let touches = reach(a1 + ri + 1).0;
@@ -4984,16 +5501,49 @@ struct RestShape {
     tail: bool,
     /// en zigzag, aunque alguna esquina esté redondeada
     bends: bool,
+    /// bolas a la izquierda del trazo, una debajo de otra: 1 en el de corchea, 2 en el de semicorchea y 3 en el de fusa
+    balls: usize,
+    /// lo que se mete el borde derecho hacia la izquierda de arriba abajo, en espacios
+    lean: f32,
 }
 
 impl RestShape {
     /// `rows` son las filas del componente sin los trocitos de línea del pentagrama de arriba y de abajo.
     fn of(clean: &[u8], w: usize, c: &Comp, rows: (usize, usize), sp: f32) -> RestShape {
+        // dentro de su caja puede asomar tinta ajena (el corchete de la nota de antes): sólo cuenta la del componente
+        let (bw, bh) = (c.x1 - c.x0 + 1, c.y1 - c.y0 + 1);
+        let mut own: Vec<bool> = (0..bw * bh).map(|k| clean[(c.y0 + k / bw) * w + c.x0 + k % bw] == 1).collect();
+        if own.iter().filter(|&&o| o).count() > c.area {
+            let mut left = own.clone();
+            let mut best: Vec<usize> = Vec::new();
+            for k in 0..bw * bh {
+                let (mut piece, mut next) = (Vec::new(), vec![k]);
+                while let Some(q) = next.pop() {
+                    if !std::mem::replace(&mut left[q], false) {
+                        continue;
+                    }
+                    piece.push(q);
+                    let (x, y) = (q % bw, q / bw);
+                    for b in y.saturating_sub(1)..=(y + 1).min(bh - 1) {
+                        next.extend((x.saturating_sub(1)..=(x + 1).min(bw - 1)).map(|a| b * bw + a).filter(|&r| left[r]));
+                    }
+                }
+                if piece.len() > best.len() {
+                    best = piece;
+                }
+            }
+            // (en un escaneo el propio silencio puede ir partido en trozos: entonces se deja todo)
+            if best.len() * 10 >= c.area * 9 {
+                own.fill(false);
+                best.iter().for_each(|&q| own[q] = true);
+            }
+        }
+        let ink = |x: usize, y: usize| own[(y - c.y0) * bw + x - c.x0];
         // tramos de tinta (desde, hasta) de cada fila
         let runs: Vec<Vec<(usize, usize)>> = (rows.0..=rows.1)
             .map(|y| {
                 let mut v: Vec<(usize, usize)> = Vec::new();
-                for x in (c.x0..=c.x1).filter(|&x| clean[y * w + x] == 1) {
+                for x in (c.x0..=c.x1).filter(|&x| ink(x, y)) {
                     match v.last_mut() {
                         Some(r) if r.1 + 1 == x => r.1 = x,
                         _ => v.push((x, x)),
@@ -5019,12 +5569,14 @@ impl RestShape {
         }
         let (mut side, mut run) = (0usize, 0usize);
         for y in c.y0..=c.y1 {
-            run = if clean[y * w + c.x0] == 1 || clean[y * w + c.x0 + 1] == 1 { run + 1 } else { 0 };
+            run = if ink(c.x0, y) || ink(c.x0 + 1, y) { run + 1 } else { 0 };
             side = side.max(run);
         }
         let foot = &runs[n - (n * 3 / 10).max(1)..];
         let wide = foot.iter().filter(|r| r.len() > 1 || r.iter().any(|q| (q.1 - q.0 + 1) as f32 > 0.42 * sp)).count();
         let ball = runs[..n / 2].iter().filter(|r| r.len() > 1 && (r[0].1 - r[0].0 + 1) as f32 >= 0.3 * sp).count();
+        let balled: Vec<bool> = runs.iter().map(|r| r.len() > 1 && (r[0].1 - r[0].0 + 1) as f32 >= 0.3 * sp).collect();
+        let balls = balled.chunk_by(|a, b| a == b).filter(|q| q[0] && q.len() >= 2).count();
         let right = |k: usize| runs[k].last().map_or(0.0, |r| r.1 as f32);
         RestShape {
             zigzag: turns >= 4 && split * 10 <= n,
@@ -5033,8 +5585,40 @@ impl RestShape {
             wide_foot: wide >= 2,
             tail: runs[n / 2..].iter().all(|r| r.len() <= 1 && r.iter().all(|q| (q.1 - q.0 + 1) as f32 <= 0.42 * sp)),
             bends: turns >= 3 && split * 10 <= 3 * n,
+            balls,
+            lean: (right(n / 6) - right(n * 5 / 6)) / sp,
         }
     }
+}
+
+/// Silencio de negra pegado al corchete de la nota de antes: van en un solo componente. Se corta por la derecha del corchete y
+/// se queda el trozo si tiene la forma de zigzag (el corte puede llevarse un poco de la punta de abajo).
+fn rests_on_flags(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], notes: &[Note]) -> Vec<Comp> {
+    let mut out = Vec::new();
+    for n in notes.iter().filter(|n| n.dir == 1 && n.beams >= 1) {
+        let s = &staves[n.staff];
+        let sp = s.sp;
+        let inside = |c: &&Comp| {
+            let (cw, ch) = ((c.x1 - c.x0 + 1) as f32, (c.y1 - c.y0 + 1) as f32);
+            (1.6 * sp..=4.2 * sp).contains(&cw) && (2.6 * sp..=6.0 * sp).contains(&ch) && (n.x + 0.6 * sp - c.x0 as f32).abs() < 1.5 * sp && c.x1 as f32 >= n.x + 2.1 * sp && c.y0 as f32 <= n.y && c.y1 as f32 >= n.y - 2.5 * sp
+        };
+        // (si llega hasta la nota siguiente, lo que toca el corchete es su plica)
+        let reaches = |c: &Comp| notes.iter().any(|m| m.staff == n.staff && m.x > n.x + 0.8 * sp && m.x <= c.x1 as f32 + 0.5 * sp);
+        for c in comps.iter().filter(inside).filter(|c| !reaches(c)) {
+            let from = (n.x + 1.0 * sp).max(c.x0 as f32) as usize;
+            let cut = (from..c.x1.saturating_sub((0.6 * sp) as usize)).find_map(|x0| {
+                let ink: Vec<usize> = (c.y0..=c.y1).filter(|&y| (x0..=c.x1).any(|x| clean[y * w + x] == 1)).collect();
+                let (y0, y1) = (*ink.first()?, *ink.last()?);
+                let area = (y0..=y1).map(|y| (x0..=c.x1).filter(|&x| clean[y * w + x] == 1).count()).sum();
+                let d = Comp { x0, y0, x1: c.x1, y1, area, sx: 0.0, sy: 0.0, wide_scan: false };
+                let hsp = (y1 - y0 + 1) as f32 / sp;
+                let middle = ((y0 + y1) as f32 / 2.0 - (s.top + s.bottom) / 2.0).abs() < 0.8 * sp && (x0 + c.x1) as f32 / 2.0 >= n.x + 1.6 * sp;
+                ((2.4..=3.3).contains(&hsp) && middle && RestShape::of(clean, w, &d, (y0, y1), sp).zigzag).then_some(d)
+            });
+            out.extend(cut);
+        }
+    }
+    out
 }
 
 fn detect_rests(
@@ -5049,7 +5633,8 @@ fn detect_rests(
     notes: &[Note],
 ) -> Vec<Rest> {
     let mut out = Vec::new();
-    for c in comps.iter() {
+    let glued = rests_on_flags(comps, clean, w, staves, notes);
+    for c in comps.iter().chain(&glued) {
         let cw = (c.x1 - c.x0 + 1) as f32;
         let ch = (c.y1 - c.y0 + 1) as f32;
         let cx = (c.x0 + c.x1) as f32 / 2.0;
@@ -5111,12 +5696,20 @@ fn detect_rests(
             } else {
                 "quarter"
             }
+        } else if (0.9..=2.2).contains(&wsp) && (3.0..=4.6).contains(&hsp) && fill < 0.6 {
+            "thirtysecond"
         } else if (0.6..=1.5).contains(&wsp) && (1.3..2.2).contains(&hsp) && fill < 0.65 {
             "eighth"
         } else {
             continue;
         };
         let shape = RestShape::of(clean, w, c, (ty0, ty1), sp);
+        // el de semicorchea de LilyPond es tan estrecho como uno de negra, pero lleva dos bolas y el pie es un trazo fino
+        let kind = if kind == "quarter" && shape.hook && !shape.zigzag { "sixteenth" } else { kind };
+        // (el de fusa mide como muchas otras cosas: tiene que verse el trazo con sus tres bolas)
+        if kind == "thirtysecond" && !(shape.balls == 3 && !shape.wide_foot && shape.lean >= 0.3) {
+            continue;
+        }
         // un ♮ o un ♭ (los de un cambio de armadura no tienen nota al lado) o una cifra (la de un compás o un tresillo)
         if match kind {
             "quarter" => shape.side_stroke,
@@ -5127,7 +5720,7 @@ fn detect_rests(
         }
         // Un adorno con la plica tachada (Sibelius) mide como un silencio de semicorchea y el corchete parece su bola, pero abajo
         // tiene la cabeza; el pie de un silencio es sólo el trazo.
-        if matches!(kind, "eighth" | "sixteenth") {
+        if matches!(kind, "eighth" | "sixteenth" | "thirtysecond") {
             // (el trozo de una línea del pentagrama pegado al pie también es ancho, pero sólo ocupa una o dos filas)
             let wide = |y: &usize| {
                 let longest = (c.x0..=c.x1).fold((0usize, 0usize), |(run, best), x| if clean[*y * w + x] == 1 { (run + 1, best.max(run + 1)) } else { (0, best) }).1;
@@ -5141,6 +5734,7 @@ fn detect_rests(
         let sure = match kind {
             "quarter" => shape.zigzag,
             "eighth" | "sixteenth" => shape.hook,
+            "thirtysecond" => true,
             _ => false,
         };
         // fuera de las líneas o pegado a la clave o al compás sólo vale lo que no puede ser otra cosa
@@ -5157,12 +5751,12 @@ fn detect_rests(
                 continue;
             }
         }
-        // una clave de fa a mitad de línea se parece a un silencio de semicorchea, pero lleva dos puntos a la derecha
+        // una clave de fa a mitad de línea se parece a un silencio de semicorchea o de negra, pero lleva dos puntos a la derecha
         let clef_dots = comps.iter().filter(|d| {
             let (dw, dh) = ((d.x1 - d.x0 + 1) as f32 / sp, (d.y1 - d.y0 + 1) as f32 / sp);
             (0.15..=0.6).contains(&dw) && (0.15..=0.6).contains(&dh) && d.x0 > c.x1 && ((d.x0 - c.x1) as f32) < 0.7 * sp && d.y0 >= c.y0 && d.y1 < c.y1
         });
-        if kind == "sixteenth" && clef_dots.count() >= 2 {
+        if matches!(kind, "quarter" | "sixteenth") && clef_dots.count() >= 2 {
             continue;
         }
         // se descartan las cabezas, plicas, barras y alteraciones pegadas a una cabeza
@@ -5173,25 +5767,25 @@ fn detect_rests(
             continue;
         }
         // las letras de un texto tienen otras letras pegadas; un silencio está aislado
-        let gap = (0.4 * sp) as usize;
-        let ink_in = |xa: usize, xb: usize| (xa..=xb.min(w - 1)).any(|x| (c.y0..=c.y1).any(|y| clean[y * w + x] == 1));
+        // (un bloque macizo de blanca o de redonda no es una letra: puede tener muy cerca la barra de compás)
+        let block = matches!(kind, "whole" | "half") && fill >= 0.9 && (1.2..=1.7).contains(&wsp);
+        let gap = (if block { 0.15 } else { 0.4 } * sp) as usize;
+        let (ya, yb) = if block { (ty0, ty1) } else { (c.y0, c.y1) };
+        let ink_in = |xa: usize, xb: usize| (xa..=xb.min(w - 1)).any(|x| (ya..=yb).any(|y| clean[y * w + x] == 1));
         if !sure && ((c.x0 > gap && ink_in(c.x0 - gap, c.x0 - 1)) || ink_in(c.x1 + 1, c.x1 + gap)) {
             continue;
         }
         // las alteraciones (♭ ♯ ♮) tienen un trazo vertical largo; el zigzag de un silencio no
+        let longest_in = |xa: usize, xb: usize| {
+            let run = |x: usize| (c.y0..=c.y1).fold((0usize, 0usize), |(run, best), y| if clean[y * w + x] == 1 { (run + 1, best.max(run + 1)) } else { (0, best) }).1;
+            (xa..=xb).map(run).max().unwrap_or(0)
+        };
+        let longest = longest_in(c.x0, c.x1);
+        // (dos notas de adorno unidas por sus barras también hacen zigzag, pero acaban a la derecha en una plica recta)
+        if kind == "quarter" && longest_in(c.x1.saturating_sub((0.2 * sp) as usize), c.x1) as f32 >= 2.0 * sp {
+            continue;
+        }
         if !sure && matches!(kind, "quarter" | "sixteenth" | "eighth") {
-            let mut longest = 0usize;
-            for x in c.x0..=c.x1 {
-                let mut run = 0usize;
-                for y in c.y0..=c.y1 {
-                    if clean[y * w + x] == 1 {
-                        run += 1;
-                        longest = longest.max(run);
-                    } else {
-                        run = 0;
-                    }
-                }
-            }
             // ...pero sólo es alteración si tiene una nota justo a la derecha (algunos silencios de negra tienen un trazo casi vertical)
             let acc_like = notes.iter().any(|n| n.staff == si && n.x > c.x1 as f32 && n.x - (c.x1 as f32) < 2.0 * sp && (n.y - cy).abs() < 2.0 * sp);
             if longest as f32 >= 2.25 * sp || (longest as f32 >= 1.7 * sp && acc_like) {
@@ -5685,6 +6279,7 @@ fn rest_value(r: &Rest) -> f32 {
         "half" => 2.0,
         "eighth" => 0.5,
         "sixteenth" => 0.25,
+        "thirtysecond" => 0.125,
         _ => 1.0,
     };
     base * [1.0, 1.5, 1.75][(r.dots as usize).min(2)]
@@ -5902,7 +6497,10 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         if neighbour_text && bracket.is_none() {
             continue;
         }
-        let Some(n) = *digit else { continue };
+        // dosillos y cuatrillos (los de un compás compuesto) sólo con su corchete: sin él, un 2 o un 4 es casi siempre una digitación
+        let bracketed = || bracket.and_then(|_| [bin, clean].iter().find_map(|img| italic_digit(img, w, c).filter(|d| matches!(d, 2 | 4))));
+        let Some(n) = digit.or_else(bracketed) else { continue };
+        let even = digit.is_none();
         let n = n as usize;
         // elementos del pentagrama ordenados por x (acordes agrupados)
         let mut items: Vec<(f32, Vec<usize>, Vec<usize>)> = Vec::new();
@@ -5966,6 +6564,20 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             // con otro número de figuras, tienen que sumar tres iguales
             if inside.len() == n || n == 3 && inside.len() == 2 && adds_three(inside[0]..inside[0] + 2) {
                 (span, found) = (inside[0]..inside[0] + inside.len(), true);
+            } else if even {
+                continue;
+            }
+        }
+        // un seisillo de corchea y cuatro semicorcheas son cinco notas: las que une la barra, y no la de al lado
+        if n == 6 && bracket.is_none() && found {
+            let beamed = |k: usize| items[k].2.is_empty() && beams_of(&items[k]) >= 1;
+            let mut own = span.clone();
+            while !own.is_empty() && !beamed(own.start) { own.start += 1; }
+            while !own.is_empty() && !beamed(own.end - 1) { own.end -= 1; }
+            let value = |k: usize| items[k].1.first().map_or(0.0, |&i| note_value(&notes[i]));
+            let least = own.clone().map(value).fold(f32::MAX, f32::min);
+            if (4..6).contains(&own.len()) && own.clone().all(beamed) && (own.clone().map(value).sum::<f32>() - 6.0 * least).abs() < 1e-3 {
+                span = own;
             }
         }
         // con dos voces, la cifra es de la que tiene las plicas hacia su lado; la otra sólo es también tresillo si dura lo mismo
@@ -6166,11 +6778,15 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 }
                 // (si es justo el número de notas del grupo, y las de un tresillo son iguales, basta con que se parezca algo menos)
                 let d = italic_digit(img, w, &c).or_else(|| italic_digit_within(img, w, &c, 46).filter(|&d| d as usize == group.len() && (d >= 4 || group.iter().all(|s| s.value == first.value))))?;
+                // (un 2 suelto, sin corchete, es raro, y a la «P» de «Ped.», más alta, se le parece)
+                if d == 2 && italic_digit_within(img, w, &c, if group.len() == 2 && ch >= 1.2 * sp { 42 } else { 26 }) != Some(2) && tuplet_bracket(bin, w, &c, sp).is_none() {
+                    return None;
+                }
                 Some((c, d))
             };
-            // todos los trozos juntos o, si encima asoma el pie de un texto, el mayor
+            // todos los trozos juntos o, si encima asoma el pie de un texto, el mayor o el más pegado a la barra
             let whole = parts.iter().fold(None, |f: Option<Comp>, c| Some(f.map_or(**c, |f| join(f, c))))?;
-            let (c, d) = read(whole).or_else(|| read(**parts.iter().max_by_key(|c| c.area)?))?;
+            let (c, d) = read(whole).or_else(|| read(**parts.iter().max_by_key(|c| c.area)?)).or_else(|| read(**parts.iter().max_by_key(|c| if l.2 { c.y1 } else { h - c.y0 })?))?;
             // (lejos de la barra, sólo si lleva corchete: allí empieza la letra de la canción)
             if (if l.2 { edge - c.y0 as f32 } else { c.y1 as f32 - edge }) > 3.0 * sp && tuplet_bracket(bin, w, &c, sp).is_none() {
                 return None;
@@ -6195,7 +6811,7 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
             a = b;
             let n = group.len();
             // dos grupos iguales bajo la misma barra, cada uno con su cifra
-            if matches!(n, 10 | 14) && group.iter().all(|s| s.tuplet == 0) {
+            if matches!(n, 8 | 10 | 14) && group.iter().all(|s| s.tuplet == 0) {
                 let half = n / 2;
                 if group.chunks(half).all(|g| digit(g) == Some(half as u8)) {
                     hits.push((all(group), half as u8));
@@ -6426,8 +7042,29 @@ fn plain_length(bars: &[Bar], plain: &[usize]) -> Option<i32> {
     votes.into_iter().max_by_key(|v| v.1).filter(|v| v.1 >= 3).map(|v| v.0)
 }
 
-/// En compases de tres (6/8, 9/8...) un grupo de 5 ocupa el tiempo de 3 figuras y uno de 7 el de 6. Se apuntan como 53 y 76
-/// cuando con 5:4 o 7:4 no sale lo que dura el compás y así sale justo.
+/// Un «4» sobre cuatro figuras que ya valen lo que falta (en 2/4, cuatro semicorcheas y una negra) no cambia nada: es un
+/// cuatrillo de cuatro en el tiempo de cuatro. Se quita si sin él el compás cuadra justo y con él no.
+fn needless_fours(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &mut [Rest]) {
+    if !notes.iter().any(|n| n.tuplet == 4) {
+        return;
+    }
+    let bars = bar_slots(bin, w, h, staves, notes, rests);
+    let four = |s: &Slot| s.tuplet == 4;
+    let plain: Vec<usize> = (0..bars.len()).filter(|&i| !bars[i].1.iter().any(four) && bars[i].1.iter().any(|s| !s.notes.is_empty())).collect();
+    let Some(usual) = plain_length(&bars, &plain) else { return };
+    for (_, slots) in bars.iter().filter(|b| b.1.iter().any(four)) {
+        let sum = |one: f32| length_key(slots.iter().map(|s| if four(s) { s.value * one } else { s.value }).sum::<f32>());
+        if sum(1.0) != usual && sum(4.0 / 3.0) == usual {
+            for s in slots.iter().filter(|s| four(s)) {
+                s.notes.iter().for_each(|&i| notes[i].tuplet = 0);
+                s.rests.iter().for_each(|&i| rests[i].tuplet = 0);
+            }
+        }
+    }
+}
+
+/// En compases de tres (6/8, 9/8...) un grupo de 5 ocupa el tiempo de 3 figuras o el de 6 y uno de 7 el de 6. Se apuntan como 53, 56
+/// y 76 cuando con 5:4 o 7:4 no sale lo que dura el compás y así sale justo.
 fn compound_groups(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &mut [Rest]) {
     let odd = |s: &Slot| s.tuplet == 5 || s.tuplet == 7;
     if !notes.iter().any(|n| n.tuplet == 5 || n.tuplet == 7) {
@@ -6436,15 +7073,16 @@ fn compound_groups(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
     let bars = bar_slots(bin, w, h, staves, notes, rests);
     let plain: Vec<usize> = (0..bars.len()).filter(|&i| !bars[i].1.iter().any(odd) && bars[i].1.iter().any(|s| !s.notes.is_empty())).collect();
     let Some(usual) = plain_length(&bars, &plain) else { return };
-    let sum = |slots: &[Slot], other: bool| {
-        length_key(slots.iter().map(|s| s.value * match s.tuplet { 5 if other => 0.75, 7 if other => 1.5, _ => 1.0 }).sum::<f32>())
+    let sum = |slots: &[Slot], five: f32, seven: f32| {
+        length_key(slots.iter().map(|s| s.value * match s.tuplet { 5 => five, 7 => seven, _ => 1.0 }).sum::<f32>())
     };
     for (_, slots) in bars.iter().filter(|b| b.1.iter().any(odd)) {
-        if sum(slots, false) == usual || sum(slots, true) != usual {
+        if sum(slots, 1.0, 1.0) == usual {
             continue;
         }
+        let Some(&(five, _)) = [(53, 0.75), (56, 1.5)].iter().find(|f| sum(slots, f.1, 1.5) == usual) else { continue };
         for s in slots.iter().filter(|s| odd(s)) {
-            let code = if s.tuplet == 5 { 53 } else { 76 };
+            let code = if s.tuplet == 5 { five } else { 76 };
             s.notes.iter().for_each(|&i| notes[i].tuplet = code);
             s.rests.iter().for_each(|&i| rests[i].tuplet = code);
         }
@@ -6621,7 +7259,7 @@ fn bar_slots(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], r
     let mut order: Vec<(f32, bool, usize)> = notes.iter().enumerate().map(|(i, n)| (n.x, true, i)).collect();
     order.extend(rests.iter().enumerate().map(|(i, r)| (r.x, false, i)));
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let part = |t: u8| match t { 2 => 1.5, 3 | 6 => 2.0 / 3.0, 4 => 0.75, 5 => 0.8, 7 => 4.0 / 7.0, 9 => 8.0 / 9.0, 53 => 0.6, 76 => 6.0 / 7.0, _ => 1.0 };
+    let part = |t: u8| match t { 2 => 1.5, 3 | 6 => 2.0 / 3.0, 4 => 0.75, 5 => 0.8, 7 => 4.0 / 7.0, 9 => 8.0 / 9.0, 53 => 0.6, 56 => 1.2, 76 => 6.0 / 7.0, _ => 1.0 };
     for (x, is_note, i) in order {
         let (si, lane, tuplet) = if is_note { (notes[i].staff, notes[i].lane, notes[i].tuplet) } else { (rests[i].staff, rests[i].lane, rests[i].tuplet) };
         let value = part(tuplet) * if is_note { note_value(&notes[i]) } else { rest_value(&rests[i]) };

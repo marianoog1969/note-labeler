@@ -5,7 +5,7 @@ import verovio,cairosvg,subprocess,json,sys,random,difflib,collections
 from music21 import stream,note,meter,clef
 S=__import__('os').path.dirname(__import__('os').path.abspath(__file__)); BIN=sys.argv[1] if len(sys.argv)>1 else S+'/coretest/target/release/coretest'; W=S+'/bench_synth'; __import__('os').makedirs(W,exist_ok=True)
 random.seed(5); T=collections.Counter()
-BASE={'whole':16,'half':8,'quarter':4,'eighth':2,'sixteenth':1}
+BASE={'whole':16,'half':8,'quarter':4,'eighth':2,'sixteenth':1,'thirtysecond':.5}
 def ndur(n):
     b=(8 if n['stem'] else 16) if n['hollow'] else [4,2,1,0.5][min(max(n['beams'],0),3)]
     return b*(1.5 if n['dots']==1 else 1.75 if n['dots']>=2 else 1)

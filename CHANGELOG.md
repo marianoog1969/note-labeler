@@ -3,6 +3,18 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## 3.3.0
+- Fotos de móvil (guardadas como PDF): se aplana la hoja curvada, se corrige la perspectiva y se ponen derechas las plicas antes de leer; los nombres de las notas siguen la curva de cada pentagrama. En 38 páginas que imitan una foto (9.603 notas): notas perdidas 2.894 → 12, y en otras 38 peores (giradas, más curvadas y con la mesa alrededor), 16.
+- Letra pequeña y fotos: ya no aparece una blanca falsa entre la barra de compás y la nota que la sigue.
+- Silencios de fusa, y silencios de semicorchea, negra, blanca y redonda que se perdían o se leían como nota cuando tocaban un corchete, una barra o una nota.
+- Grupos de 5 notas en el tiempo de 6 (5:6), en compases como el 6/8. El detector los distingue por lo que dura el compás y también se ponen a mano.
+- Dosillos y cuatrillos con corchete, dos cuatrillos bajo una misma barra y seisillos de figuras mezcladas.
+- Dos voces en un pentagrama: cabezas pegadas o en la misma columna, cada una con su plica; puntillo de cada voz; blancas y redondas junto a la nota de la otra voz.
+- Corchetes rectos de Harmony Assistant, puntillos que tocan una ligadura, blancas pegadas a su sostenido o a una línea adicional, y claves de fa a mitad de línea que se leían como silencios.
+- Notas falsas en «D.C.», en el signo de segno y entre un corchete y un silencio.
+- Medido contra la solución, de 3.1.0 a esta versión: Folkoteca Galega (355 partituras, 60.459 notas), duraciones mal 138 → 12, sin notas perdidas ni falsas; dúos 161 → 145; lieder 344 → 315 y notas perdidas 19 → 11; Joplin 21 → 17; letra pequeña, notas falsas 29 → 23. En 565 PDF reales, 10 errores menos y ninguno nuevo. En 1.327 bailes (175.136 notas), duraciones mal 127 → unas 70 y notas falsas 27 → 6.
+- Banco nuevo `bench_silencios.py` (silencios), y `bench_pos.py` admite una foto de móvil simulada (`FOTO=2`) y una mala (`FOTO=3`).
+
 ## 3.2.0
 - Nuevo: **25 instrumentos más para reproducir** (43 en total), que se descargan la primera vez que se eligen: chirimía (shanai), flautín, ocarina, flauta de pan, corno inglés, fagot, saxos soprano, tenor y barítono, trompa, tuba, violín folk, viola, contrabajo, orquesta de cuerda, guitarra de cuerdas metálicas, banjo, arpa, bandoneón, armónica, órgano de iglesia, clavecín, marimba, vibráfono y carillón.
 - El selector agrupa los instrumentos por familias.

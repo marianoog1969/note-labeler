@@ -123,7 +123,13 @@ export function resolveNames(notes: NoteState[], staves: Staff[], o: Options): R
 export const ACC_SYMBOL: Record<string, string> = { b: "♭", n: "♮", "#": "♯" };
 
 /** Lo que hay que sumar a `top` y `bottom` de un pentagrama en la columna x (0 si no está torcido). */
-export const tiltAt = (st: Staff, x: number): number => (st.slope ?? 0) * (x - (st.x0 + st.x1) / 2);
+export const tiltAt = (st: Staff, x: number): number => {
+  if (!st.bend?.length) return (st.slope ?? 0) * (x - (st.x0 + st.x1) / 2);
+  const last = st.bend.length - 1;
+  const p = Math.min(Math.max(((x - st.x0) / (st.x1 - st.x0)) * last, 0), last);
+  const i = Math.min(Math.floor(p), last - 1);
+  return st.bend[i] + (st.bend[i + 1] - st.bend[i]) * (p - i);
+};
 
 /** Etiquetas para exportar. Los acordes se apilan hacia abajo (nota aguda primero). */
 export function buildLabels(resolved: Resolved[], staves: Staff[]): Label[] {

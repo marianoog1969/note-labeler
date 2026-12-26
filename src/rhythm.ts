@@ -2,8 +2,8 @@
 import type { NoteState } from "./types";
 import type { Slot } from "./player";
 
-/** Cifras de grupo especial que se reconocen: 3 (tresillo), 5 (quintillo), 6 (seisillo), 7 (septillo), 9 (nonillo) y, en compases de tres (6/8, 9/8...), 2 (dosillo), 4 (cuatrillo), 53 (5 en el tiempo de 3) y 76 (7 en el de 6). */
-export const TUPLETS = [3, 2, 4, 5, 6, 7, 9, 53, 76] as const;
+/** Cifras de grupo especial que se reconocen: 3 (tresillo), 5 (quintillo), 6 (seisillo), 7 (septillo), 9 (nonillo) y, en compases de tres (6/8, 9/8...), 2 (dosillo), 4 (cuatrillo), 53 (5 en el tiempo de 3), 56 (5 en el de 6) y 76 (7 en el de 6). */
+export const TUPLETS = [3, 2, 4, 5, 6, 7, 9, 53, 56, 76] as const;
 /** Notas reales / notas normales: 3:2, 5:4, 6:4, 7:4, 9:8; dosillo 2:3 y cuatrillo 4:3. */
 export function tupRatio(t: number): { actual: number; normal: number } {
   if (t === 2) return { actual: 2, normal: 3 };
@@ -14,6 +14,7 @@ export function tupRatio(t: number): { actual: number; normal: number } {
   if (t === 7) return { actual: 7, normal: 4 };
   if (t === 9) return { actual: 9, normal: 8 };
   if (t === 53) return { actual: 5, normal: 3 };
+  if (t === 56) return { actual: 5, normal: 6 };
   if (t === 76) return { actual: 7, normal: 6 };
   return { actual: 1, normal: 1 };
 }
@@ -28,7 +29,7 @@ export function durOf(n: Pick<NoteState, "hollow" | "stem" | "beams" | "dots" | 
   return base * dotFactor(n.dots) * tupFactor(n.tuplet);
 }
 
-const REST_BASE: Record<string, number> = { whole: 16, half: 8, quarter: 4, eighth: 2, sixteenth: 1 };
+const REST_BASE: Record<string, number> = { whole: 16, half: 8, quarter: 4, eighth: 2, sixteenth: 1, thirtysecond: 0.5 };
 export function restDur(r: { kind: string; dots: number; tuplet: number }): number {
   return REST_BASE[r.kind] * dotFactor(r.dots) * tupFactor(r.tuplet);
 }
