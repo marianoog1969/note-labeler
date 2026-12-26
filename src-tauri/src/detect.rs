@@ -4198,6 +4198,21 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                     if gap > 1 || y > wb {
                         // una línea del pentagrama a 1 px de la barra se une a la racha: su grosor no cuenta
                         let (rs, bar) = trim_line(rs, len);
+                        // (a dos voces, la segunda barra puede acabar encima de la cabeza de la otra voz: se quita el trozo que tapa
+                        // la cabeza y lo que queda es una barra si mide lo mismo que la primera)
+                        let clip = || {
+                            let &first = bars.first().filter(|_| side == -1 && bars.len() == 1 && bar as f32 > 0.8 * sp)?;
+                            let (hx, hy) = heads.iter().filter(|q| q.2 != usize::MAX && q.2.abs_diff(col) > 3).map(|q| (q.0, q.1)).find(|&(hx, hy)| {
+                                let y = if up { rs + bar } else { rs } as f32;
+                                (hx - x as f32).abs() <= 0.6 * sp && if up { hy > rs as f32 && hy - y < 0.6 * sp } else { hy < (rs + bar) as f32 && y - hy < 0.6 * sp }
+                            })?;
+                            let half = 0.52 * sp * (1.0 - ((hx - x as f32) / (0.72 * sp)).powi(2)).max(0.0).sqrt();
+                            let left = if up { hy - half - rs as f32 } else { (rs + bar) as f32 - hy - half };
+                            let same = (0.7 * first as f32 - 0.5..=1.35 * (first as f32).max(0.5 * sp) + 0.5).contains(&left);
+                            same.then(|| (if up { rs } else { (hy + half) as usize }, left as usize))
+                        };
+                        let clipped = clip();
+                        let (rs, bar) = clipped.unwrap_or((rs, bar));
                         // (la barra puede sobresalir de la punta de la plica: ese trozo también es grosor suyo)
                         let ink = |y: usize| dark[y * w + x] == 1;
                         let over = if up && rs == wa {
@@ -4219,9 +4234,10 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
                         } else {
                             stem.abs_diff(col) > 3 && ((open || above.max(below) as f32 > 0.9 * sp) && inside(hx, hy, 0.9) || (bar + above + below) as f32 <= 1.2 * sp && (hx - x as f32).abs() <= 0.9 * sp && (hy - mid).abs() <= 0.35 * sp)
                         });
-                        if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || reaches(rs, rs + bar - 1)) {
+                        if whole && !head && attached(rs, rs + bar - 1) && (side == 1 || clipped.is_some() || reaches(rs, rs + bar - 1)) {
                             longest = longest.max(bar);
-                            bars.push(bar);
+                            // (la cabeza tapa parte de la recortada: vale lo que mide la primera)
+                            bars.push(if clipped.is_some() { bars[0] } else { bar });
                             first = first.min(if up { rs.saturating_sub(s) } else { e.saturating_sub(rs + bar - 1) });
                             // dos barras casi pegadas se funden en una sola racha gruesa (abcm2ps: dos barras gruesas
                             // con 1 px de hueco miden ~1,5 espacios; tres barras miden 2 o más)
