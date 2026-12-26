@@ -1960,14 +1960,18 @@ fn ragged(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
             (near.map(|d| d as f32 / sp), near.zip(far).map(|(n, f)| (f - n) as f32 / sp))
         })
         .collect();
+    // (una o dos direcciones sin borde: el contorno de la blanca se abre un pelo donde toca la plica)
+    let open = |r: &(Option<f32>, Option<f32>)| r.0.is_none_or(|d| d > 0.95);
+    let gaps = rays.iter().filter(|r| open(r)).count();
     let edge: Vec<f32> = rays.iter().map(|r| r.0.unwrap_or(2.0)).collect();
-    let mean = edge.iter().sum::<f32>() / 16.0;
-    let spread = (edge.iter().map(|e| (e - mean).powi(2)).sum::<f32>() / 16.0).sqrt();
+    let known: Vec<f32> = if gaps <= 2 { rays.iter().filter(|r| !open(r)).filter_map(|r| r.0).collect() } else { edge.clone() };
+    let mean = known.iter().sum::<f32>() / known.len() as f32;
+    let spread = (known.iter().map(|e| (e - mean).powi(2)).sum::<f32>() / known.len() as f32).sqrt();
     let narrowest = (0..8).map(|k| edge[k] + edge[k + 8]).fold(f32::MAX, f32::min);
-    let thick = rays.iter().any(|r| r.1.is_none_or(|t| t > 0.89));
-    // (una redonda de hueco ancho tiene las dos paredes gruesas y el contorno entero)
-    let wall = |k: usize| rays[k].1.is_some_and(|t| (0.35..=0.95).contains(&t));
-    let whole = wall(0) && wall(8) && rays.iter().all(|r| r.1.is_some()) && spread <= 0.21;
+    let thick = rays.iter().any(|r| if open(r) { gaps > 2 } else { r.1.is_none_or(|t| t > 0.89) });
+    // (una redonda de hueco ancho tiene gruesas las dos paredes, aunque a un lado le toque una alteración)
+    let wall = |k: usize| rays[k].1.is_some_and(|t| t >= 0.42);
+    let whole = wall(0) && wall(8) && gaps <= 2 && spread <= 0.21;
     !whole && (bh < 0.9 && spread > 0.21 || bw < 1.37 && narrowest > 0.72) || bw < 0.9 && thick
 }
 
@@ -3010,7 +3014,9 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 pix.iter().for_each(|&i| seen[i] = DONE);
                 let bw = (bx1 - bx0 + 1) as f32;
                 let bh = (by1 - by0 + 1) as f32;
-                if bw < 0.3 * sp || bw > 1.3 * sp || bh < 0.2 * sp || bh > tallest * sp {
+                // (el hueco de una redonda grande es algo más alto)
+                let tall_whole = || pass == Pass::Lines && bh <= 1.02 * sp && pix.len() == area && whole_ring(clean, w, &pix, (by0, by1), s);
+                if bw < 0.3 * sp || bw > 1.3 * sp || bh < 0.2 * sp || bh > tallest * sp && !tall_whole() {
                     continue;
                 }
                 // la mitad de un hueco partido por una línea puede ser muy pequeña: entonces cuenta con la otra mitad
@@ -3154,7 +3160,7 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 let span_ok = fits(span);
                 let stem = has_stem(stem_bin, w, h, &comp, cy, sp);
                 // (el ángulo de una línea en zigzag de un trino, cerrado por la línea del pentagrama, es un triángulo sin plica)
-                if strict && wedge && !stem && half.is_none() {
+                if strict && wedge && !stem && half.is_none() && !thick_ring() {
                     continue;
                 }
                 if span_ok && (stem || thick) {
