@@ -9,11 +9,25 @@ export type Bank = Map<number, AudioBuffer>;
 
 /** Incluidos en la app. */
 export const BUILTIN_IDS = ["acoustic_grand_piano", "alto_sax", "clarinet", "bagpipe"] as const;
-/** Descargables bajo demanda (assets de la release `instruments-v1`). */
-export const REMOTE_IDS = [
-  "bagpipe_highland", "gaita_gallega", "flute", "whistle", "recorder", "oboe", "trumpet", "trombone",
-  "violin", "cello", "acoustic_guitar_nylon", "accordion", "choir_aahs", "voice_oohs",
-] as const;
+/** Descargables bajo demanda (assets de la release `instruments-v1`), por familias como salen en el selector.
+ *  Para añadir uno: subir `<id>.zip` a la release, ponerlo aquí, su nombre en i18n.ts y su programa MIDI en rhythm.ts. */
+export const REMOTE_GROUPS = {
+  pipes: ["gaita_gallega", "bagpipe_highland", "shanai"],
+  woodwind: [
+    "flute", "piccolo", "recorder", "whistle", "ocarina", "pan_flute", "oboe", "english_horn", "bassoon",
+    "soprano_sax", "tenor_sax", "baritone_sax",
+  ],
+  brass: ["trumpet", "french_horn", "trombone", "tuba"],
+  strings: [
+    "violin", "fiddle", "viola", "cello", "contrabass", "string_ensemble_1", "acoustic_guitar_nylon",
+    "acoustic_guitar_steel", "banjo", "orchestral_harp",
+  ],
+  keys: ["accordion", "tango_accordion", "harmonica", "church_organ", "harpsichord"],
+  percussion: ["marimba", "vibraphone", "glockenspiel"],
+  voice: ["choir_aahs", "voice_oohs"],
+} as const;
+export type InstrumentGroup = keyof typeof REMOTE_GROUPS;
+export const REMOTE_IDS = Object.values(REMOTE_GROUPS).flat();
 export const INSTRUMENT_IDS = [...BUILTIN_IDS, ...REMOTE_IDS] as const;
 export type Instrument = (typeof INSTRUMENT_IDS)[number];
 export const DEFAULT_INSTRUMENT: Instrument = "acoustic_grand_piano";
@@ -25,6 +39,15 @@ export const isRemote = (id: Instrument) => (REMOTE_IDS as readonly string[]).in
  *  Escocesa: dos tenores en La3 y el bajo en La2 (la tónica del puntero, escrito en La).
  *  Gallega: el ronco, dos octavas por debajo de la tónica de una gaita en Do. */
 export const DRONES: Partial<Record<Instrument, number[]>> = { bagpipe_highland: [57, 57, 45], gaita_gallega: [48] };
+
+/** Las muestras vienen mudas fuera del registro del instrumento. Se descartan para que suene la más cercana, transportada. */
+export function isSilent(b: AudioBuffer): boolean {
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const d = b.getChannelData(c);
+    for (let i = 0; i < d.length; i++) if (Math.abs(d[i]) > 0.001) return false;
+  }
+  return true;
+}
 
 const cache = new Map<string, Bank>();
 const pending = new Map<string, Promise<Bank>>();
@@ -61,7 +84,7 @@ async function decodeB64(b64: string): Promise<AudioBuffer | null> {
 async function loadRemote(id: string, bank: Bank) {
   if (!inTauri()) throw new Error("downloadable instruments need the desktop app");
   const notes = await invoke<[number, string][]>("load_remote_instrument", { id });
-  await Promise.all(notes.map(async ([m, b64]) => { const b = await decodeB64(b64); if (b) bank.set(m, b); }));
+  await Promise.all(notes.map(async ([m, b64]) => { const b = await decodeB64(b64); if (b && !isSilent(b)) bank.set(m, b); }));
 }
 
 /** Instrumentos descargables que ya están en el equipo. */
@@ -92,7 +115,7 @@ export function loadInstrument(id: Instrument): Promise<Bank> {
       await Promise.all(
         midis.map(async (m) => {
           const b = await loadOne(id, m);
-          if (b) bank.set(m, b);
+          if (b && !isSilent(b)) bank.set(m, b);
         }),
       );
       if (bank.size < 10) throw new Error(`no se pudo cargar el instrumento ${id}`);
