@@ -1148,6 +1148,11 @@ fn seconds_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) 
     if (1.9..=2.9).contains(&cw) && (0.75..1.25).contains(&ch) {
         return unison_of(c, opened, bin, w, h, sp);
     }
+    if (1.9..=2.6).contains(&cw) && (1.1..1.9).contains(&ch) {
+        if let Some(parts) = two_stems(c, opened, bin, w, h, sp) {
+            return Some(parts);
+        }
+    }
     if !(2.0..=3.0).contains(&cw) || ch < 1.1 {
         return None;
     }
@@ -1201,6 +1206,38 @@ fn seconds_of(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) 
         }
     }
     Some(left.into_iter().chain(right).collect())
+}
+
+/// Dos voces a distancia de segunda: la cabeza de arriba, a la izquierda, lleva su plica hacia abajo por fuera, y la de abajo,
+/// a la derecha, hacia arriba.
+fn two_stems(c: &Comp, opened: &[u8], bin: &[u8], w: usize, h: usize, sp: f32) -> Option<Vec<Comp>> {
+    let mid = (c.x0 + c.x1) / 2;
+    let part = |xa: usize, xb: usize| {
+        let mut p = Comp { x0: xa, y0: usize::MAX, x1: xb, y1: 0, area: 0, sx: 0.0, sy: 0.0, wide_scan: false };
+        for y in c.y0..=c.y1 {
+            for x in (xa..=xb).filter(|&x| opened[y * w + x] == 1) {
+                (p.y0, p.y1, p.area) = (p.y0.min(y), p.y1.max(y), p.area + 1);
+                (p.sx, p.sy) = (p.sx + x as f32, p.sy + y as f32);
+            }
+        }
+        p
+    };
+    let (a, b) = (part(c.x0, mid), part(mid + 1, c.x1));
+    let (ya, yb) = (a.sy / a.area.max(1) as f32, b.sy / b.area.max(1) as f32);
+    if !(0.25 * sp..=0.75 * sp).contains(&(yb - ya)) {
+        return None;
+    }
+    let stem = |xs: std::ops::RangeInclusive<usize>, cy: f32| {
+        xs.filter(|&x| x < w).filter_map(|x| stem_run(bin, w, h, x, x, cy, sp)).filter(|s| xs_near(s.0, c, sp)).max_by_key(|s| s.2 - s.1)
+    };
+    let (down, up) = (stem(c.x0..=c.x0 + 1, ya)?, stem(c.x1 - 1..=c.x1, yb)?);
+    let ok = down.0 < mid && up.0 > mid && down.1 as f32 > ya - 0.8 * sp && up.2 as f32 <= yb + 0.8 * sp;
+    ok.then(|| vec![a, b])
+}
+
+/// ¿Está la columna en uno de los bordes del bulto?
+fn xs_near(x: usize, c: &Comp, sp: f32) -> bool {
+    x.abs_diff(c.x0) as f32 <= 0.3 * sp || x.abs_diff(c.x1) as f32 <= 0.3 * sp
 }
 
 /// Dos cabezas a la misma altura, una al lado de la otra: las dos voces dan la misma nota con distinta figura. Se tocan en
