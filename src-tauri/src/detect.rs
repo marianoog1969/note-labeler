@@ -6776,7 +6776,7 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 // (si es justo el número de notas del grupo, y las de un tresillo son iguales, basta con que se parezca algo menos)
                 let d = italic_digit(img, w, &c).or_else(|| italic_digit_within(img, w, &c, 46).filter(|&d| d as usize == group.len() && (d >= 4 || group.iter().all(|s| s.value == first.value))))?;
                 // (un 2 suelto, sin corchete, es raro, y a la «P» de «Ped.», más alta, se le parece)
-                if d == 2 && italic_digit_within(img, w, &c, if group.len() == 2 && ch >= 1.2 * sp { 38 } else { 26 }) != Some(2) && tuplet_bracket(bin, w, &c, sp).is_none() {
+                if d == 2 && italic_digit_within(img, w, &c, if group.len() == 2 && ch >= 1.2 * sp { 42 } else { 26 }) != Some(2) && tuplet_bracket(bin, w, &c, sp).is_none() {
                     return None;
                 }
                 Some((c, d))
