@@ -209,6 +209,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize) -> Analysis {
     beamed_groups(&comps0, &clean0, &bin_line, w, h, &staves, &mut notes, &rests);
     split_voices(&bin_line, w, h, &staves, &mut notes, &mut rests);
     implied_tuplets(&bin_line, w, h, &staves, &mut notes, &mut rests);
+    needless_fours(&bin_line, w, h, &staves, &mut notes, &mut rests);
     compound_groups(&bin_line, w, h, &staves, &mut notes, &mut rests);
     Analysis { width: w as u32, height: h as u32, staves, notes, rests }
 }
@@ -6064,6 +6065,18 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
                 (span, found) = (inside[0]..inside[0] + inside.len(), true);
             }
         }
+        // un seisillo de corchea y cuatro semicorcheas son cinco notas: las que une la barra, y no la de al lado
+        if n == 6 && bracket.is_none() && found {
+            let beamed = |k: usize| items[k].2.is_empty() && beams_of(&items[k]) >= 1;
+            let mut own = span.clone();
+            while !own.is_empty() && !beamed(own.start) { own.start += 1; }
+            while !own.is_empty() && !beamed(own.end - 1) { own.end -= 1; }
+            let value = |k: usize| items[k].1.first().map_or(0.0, |&i| note_value(&notes[i]));
+            let least = own.clone().map(value).fold(f32::MAX, f32::min);
+            if (4..6).contains(&own.len()) && own.clone().all(beamed) && (own.clone().map(value).sum::<f32>() - 6.0 * least).abs() < 1e-3 {
+                span = own;
+            }
+        }
         // con dos voces, la cifra es de la que tiene las plicas hacia su lado; la otra sólo es también tresillo si dura lo mismo
         if n == 3 {
             let y = {
@@ -6291,7 +6304,7 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
             a = b;
             let n = group.len();
             // dos grupos iguales bajo la misma barra, cada uno con su cifra
-            if matches!(n, 10 | 14) && group.iter().all(|s| s.tuplet == 0) {
+            if matches!(n, 8 | 10 | 14) && group.iter().all(|s| s.tuplet == 0) {
                 let half = n / 2;
                 if group.chunks(half).all(|g| digit(g) == Some(half as u8)) {
                     hits.push((all(group), half as u8));
@@ -6520,6 +6533,27 @@ fn plain_length(bars: &[Bar], plain: &[usize]) -> Option<i32> {
         *votes.entry(length_key(bars[i].1.iter().map(|s| s.value).sum::<f32>())).or_default() += 1;
     }
     votes.into_iter().max_by_key(|v| v.1).filter(|v| v.1 >= 3).map(|v| v.0)
+}
+
+/// Un «4» sobre cuatro figuras que ya valen lo que falta (en 2/4, cuatro semicorcheas y una negra) no cambia nada: es un
+/// cuatrillo de cuatro en el tiempo de cuatro. Se quita si sin él el compás cuadra justo y con él no.
+fn needless_fours(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &mut [Rest]) {
+    if !notes.iter().any(|n| n.tuplet == 4) {
+        return;
+    }
+    let bars = bar_slots(bin, w, h, staves, notes, rests);
+    let four = |s: &Slot| s.tuplet == 4;
+    let plain: Vec<usize> = (0..bars.len()).filter(|&i| !bars[i].1.iter().any(four) && bars[i].1.iter().any(|s| !s.notes.is_empty())).collect();
+    let Some(usual) = plain_length(&bars, &plain) else { return };
+    for (_, slots) in bars.iter().filter(|b| b.1.iter().any(four)) {
+        let sum = |one: f32| length_key(slots.iter().map(|s| if four(s) { s.value * one } else { s.value }).sum::<f32>());
+        if sum(1.0) != usual && sum(4.0 / 3.0) == usual {
+            for s in slots.iter().filter(|s| four(s)) {
+                s.notes.iter().for_each(|&i| notes[i].tuplet = 0);
+                s.rests.iter().for_each(|&i| rests[i].tuplet = 0);
+            }
+        }
+    }
 }
 
 /// En compases de tres (6/8, 9/8...) un grupo de 5 ocupa el tiempo de 3 figuras o el de 6 y uno de 7 el de 6. Se apuntan como 53, 56
