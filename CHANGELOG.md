@@ -3,6 +3,13 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Libros antiguos escaneados, impresos con tipos sueltos: se unen las líneas, plicas y barras que salen cortadas entre pieza y pieza antes de leer. En 44 páginas escaneadas de verdad (6.677 notas), notas perdidas 3.610 → 292 y duraciones mal 655 → 249; a cambio, las notas falsas suben de 17 a 136.
+- Guitarra española: digitaciones, números de cuerda en un círculo y letras de cejilla que se tomaban por la cifra de un tresillo; blancas y redondas graves sobre líneas adicionales; bajos que comparten cabeza con la melodía; tresillos que sólo se marcan en los primeros compases. En 90 obras de Tárrega, Sor, Aguado, Giuliani, Carcassi y Carulli (29.704 notas), notas perdidas 75 → 22 y duraciones mal 609 → 164. Las cabezas compartidas que se leen con el valor de la otra voz pasan de 23 a 76.
+- Tresillos con corchete que abarcan más de tres figuras (negra y cuatro corcheas; dos corcheas y dos negras), como en las polskas suecas: en 709 melodías (71.650 notas), duraciones mal 188 → 35.
+- En 565 PDF reales, 16 notas perdidas menos y 8 duraciones mal menos, sin ninguna nota falsa más.
+- Bancos nuevos: `bench_escaneos.py` (páginas escaneadas), `bench_guitarra.py` (guitarra, de Mutopia) y, en `bench_abc.py`, `suecas` y `armenia`.
+
 ## 3.3.0
 - Fotos de móvil (guardadas como PDF): se aplana la hoja curvada, se corrige la perspectiva y se ponen derechas las plicas antes de leer; los nombres de las notas siguen la curva de cada pentagrama. En 38 páginas que imitan una foto (9.603 notas): notas perdidas 2.894 → 12, y en otras 38 peores (giradas, más curvadas y con la mesa alrededor), 16.
 - Letra pequeña y fotos: ya no aparece una blanca falsa entre la barra de compás y la nota que la sigue.

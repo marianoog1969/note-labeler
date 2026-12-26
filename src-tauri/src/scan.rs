@@ -768,9 +768,6 @@ pub fn mend(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
             }
         }
     }
-    if std::env::var("MEND").is_ok() {
-        eprintln!("mend sp {sp} cortes {cuts} por 100 espacios {}", cuts as f32 * 100.0 * sp / length.max(1) as f32);
-    }
     if cuts < 20 || (cuts as f32) * 100.0 * sp < 2.6 * length as f32 {
         return None;
     }
