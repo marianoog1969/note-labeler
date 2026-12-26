@@ -482,10 +482,19 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             let sp = staves[notes[i].staff].sp;
             let pair = (0..notes.len()).filter(|&j| notes[j].staff == notes[i].staff && is_second((rhy_src[i].0, note_boxes[i].1), (rhy_src[j].0, note_boxes[j].1), sp));
             // (en un acorde la de la izquierda es la de abajo; si es la de arriba son dos voces, cada una con su puntillo)
-            pair.fold((rhy_src[i].0, rhy_src[i].1), |(a, b), j| {
+            let (a, b) = pair.fold((rhy_src[i].0, rhy_src[i].1), |(a, b), j| {
                 let chord = note_boxes[i].1 > note_boxes[j].1;
                 (a.min(rhy_src[j].0), if chord { b.max(rhy_src[j].1) } else { b })
-            })
+            });
+            // (y si la segunda la forman otras dos notas del mismo acorde, los puntillos de todas van detrás de la de la derecha)
+            let same = |j: usize| notes[j].staff == notes[i].staff && (note_boxes[j].1 - note_boxes[i].1).abs() <= 4.5 * sp;
+            let past = (0..notes.len())
+                .filter(|&k| same(k) && rhy_src[k].0.abs_diff(rhy_src[i].0) as f32 <= 0.25 * sp)
+                .flat_map(|k| (0..notes.len()).filter(move |&j| same(j) && j != k).map(move |j| (k, j)))
+                .filter(|&(k, j)| rhy_src[j].0 > rhy_src[k].0 + (0.6 * sp) as usize && note_boxes[k].1 > note_boxes[j].1 && is_second((rhy_src[k].0, note_boxes[k].1), (rhy_src[j].0, note_boxes[j].1), sp))
+                .map(|(_, j)| rhy_src[j].1)
+                .max();
+            (a, b.max(past.unwrap_or(0)))
         })
         .collect();
     let found: Vec<Option<(String, f32)>> = (0..notes.len())
