@@ -233,6 +233,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
     let comps0 = components(&clean0, w, h);
     settle_halves(&clean0, w, h, &staves, &mut notes);
     drop_rest_gaps(&comps0, &clean0, w, &staves, &mut notes);
+    drop_fermatas(&comps0, &clean0, w, &staves, &mut notes);
     let mut rests = detect_rests(&comps0, &clean0, &bin, w, h, &staves, &head_boxes, &header_ends, &notes);
     rests.retain(|r| !staves[r.staff].meters.iter().any(|&(a, b)| r.x >= a - 0.2 * staves[r.staff].sp && r.x <= b + 0.2 * staves[r.staff].sp));
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
@@ -258,6 +259,34 @@ fn drop_rest_gaps(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], note
             (0.6..=1.3).contains(&cw) && (2.4..=3.4).contains(&ch) && c.x1 as f32 > n.x && (c.x0 as f32) < n.x + 0.75 * sp && c.y0 as f32 <= n.y && c.y1 as f32 >= n.y
         };
         !n.hollow || !comps.iter().filter(rest).any(|c| RestShape::of(clean, w, c, (c.y0, c.y1), sp).zigzag)
+    });
+}
+
+/// El calderón de la letra manuscrita es una cúpula maciza con dos patas y el punto entre ellas: la cúpula no es una cabeza.
+fn drop_fermatas(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], notes: &mut Vec<Note>) {
+    let fermata = |c: &Comp, sp: f32| {
+        let (cw, ch) = (c.x1 - c.x0 + 1, c.y1 - c.y0 + 1);
+        if !(1.2..=2.0).contains(&(cw as f32 / sp)) || !(2.2..=3.3).contains(&(ch as f32 / sp)) {
+            return false;
+        }
+        let row = |y: usize| (c.x0..=c.x1).filter(|&x| clean[y * w + x] == 1).count() as f32 / cw as f32;
+        // patas: sólo tinta en los dos bordes, con blanco (y quizá el punto) en medio
+        let legs = |y: usize| {
+            let side = cw / 3;
+            let ink = |a: usize, b: usize| (a..=b).any(|x| clean[y * w + x] == 1);
+            ink(c.x0, c.x0 + side) && ink(c.x1 - side, c.x1) && row(y) <= 0.6
+        };
+        let share = |a: f32, b: f32, up: bool, f: &dyn Fn(usize) -> bool| {
+            let rows = (a * ch as f32) as usize..(b * ch as f32) as usize;
+            let n = rows.len().max(1);
+            rows.filter(|&k| f(if up { c.y0 + k } else { c.y1 - k })).count() as f32 / n as f32
+        };
+        [true, false].iter().any(|&up| share(0.15, 0.45, up, &|y| row(y) >= 0.75) >= 0.9 && share(0.7, 0.95, up, &legs) >= 0.85)
+    };
+    notes.retain(|n| {
+        let sp = staves[n.staff].sp;
+        let holds = |c: &&Comp| c.x0 as f32 <= n.x && c.x1 as f32 >= n.x && c.y0 as f32 <= n.y && c.y1 as f32 >= n.y;
+        n.hollow || !comps.iter().filter(holds).any(|c| fermata(c, sp))
     });
 }
 
