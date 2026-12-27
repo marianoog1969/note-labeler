@@ -5594,6 +5594,9 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     if most == 1 && !hollow && !thin && bare_tip(dark, w, h, col, if up { s } else { e }, up, sp) {
         most = 0;
     }
+    if most >= 1 && !up && !hollow && !thin && arc_before(dark, w, h, col, e, sp, most) {
+        most -= 1;
+    }
     if most == 2 && !hollow && !thin && steep_slur(dark, w, h, col, if up { s } else { e }, up, sp) {
         most = 1;
     }
@@ -5644,6 +5647,48 @@ fn steep_slur(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool,
     let (Some(a), Some(b), Some(p), Some(q)) = (near.first(), far.first(), near.get(1), far.get(1)) else { return false };
     let slope = ((q.0 - p.0) - (b.0 - a.0)).abs() / (d2 - d1).max(1) as f32;
     slope >= 1.1 && left.iter().any(|m| m.1 <= 0.5 * sp && (m.0 - p.0).abs() <= 1.2 * sp && (m.0 - p.0).abs() >= 0.2 * sp && (m.0 - a.0).abs() > 0.4 * sp)
+}
+
+/// La ligadura de un adorno que acaba por la izquierda en una plica hacia abajo: un arco corto y fino que sube hacia ella, sin
+/// nada enfrente. Una barra es paralela a la de la punta, y el trocito de una semicorchea también.
+fn arc_before(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, sp: f32, most: u8) -> bool {
+    let (d1, d2, len) = ((0.25 * sp).round().max(2.0) as usize, (0.6 * sp).round() as usize, (2.6 * sp) as usize);
+    let reach = (2.2 * sp) as usize;
+    if col < reach + 1 || col + d2 + 1 >= w || d2 <= d1 {
+        return false;
+    }
+    let (ya, yb) = (tip.saturating_sub(len), (tip + (0.3 * sp) as usize).min(h - 1));
+    let runs = |x: usize| runs_in(dark, w, x, ya, yb);
+    let mid = |r: &(usize, usize)| (r.0 + r.1) as f32 / 2.0;
+    let size = |r: &(usize, usize)| (r.1 - r.0 + 1) as f32;
+    let (near, far) = (runs(col - d1), runs(col - d2));
+    // (el trazo de más arriba, el que está más cerca de la cabeza)
+    let Some(p) = near.iter().find(|r| size(r) >= 0.12 * sp) else { return false };
+    let Some(q) = far.iter().filter(|r| size(r) >= 0.12 * sp).min_by(|a, b| (mid(a) - mid(p)).abs().total_cmp(&(mid(b) - mid(p)).abs())) else { return false };
+    if size(p) > 0.5 * sp || size(q) > 0.5 * sp || runs(col + d1).iter().any(|r| (mid(r) - mid(p)).abs() <= 0.6 * sp) {
+        return false;
+    }
+    // (la barra de la punta, si la hay)
+    let tilt = if most >= 2 { near.last().zip(far.last()).map_or(0.0, |(a, b)| mid(b) - mid(a)) } else { 0.0 };
+    if (mid(q) - mid(p) - tilt) / ((d2 - d1) as f32) < 0.5 {
+        return false;
+    }
+    // (y se ha contado: hay más barras o corchetes de los que se ven sin él, a un lado o al otro)
+    let marks = |x: usize| runs(x).iter().filter(|r| size(r) >= 0.28 * sp && r.1 as f32 >= mid(p) - 0.3 * sp).map(|r| if size(r) >= 0.89 * sp { 2 } else { 1 }).sum::<usize>();
+    let before = far.iter().filter(|r| *r != q && size(r) >= 0.28 * sp).map(|r| if size(r) >= 0.89 * sp { 2 } else { 1 }).sum::<usize>();
+    if most as usize <= before.max((col + d1..=col + d2).map(marks).max().unwrap_or(0)) {
+        return false;
+    }
+    // el arco se acaba enseguida
+    let mut at = *q;
+    for x in (col - reach..col - d2).rev() {
+        let Some(r) = runs_in(dark, w, x, at.0.saturating_sub(2), (at.1 + 2).min(h - 1)).into_iter().max_by_key(|r| r.1 - r.0) else { return true };
+        if size(&r) > 0.6 * sp {
+            return false;
+        }
+        at = r;
+    }
+    false
 }
 
 /// ¿Está sola la plica en su punta, sin tinta a ningún lado durante más de un espacio, y la cruza más adentro un trazo fino?
@@ -6709,6 +6754,14 @@ fn detect_rests(
         } else {
             continue;
         };
+        // la panza de una ligadura que toca una línea también parece un ladrillo, pero apenas asoma de ella
+        if matches!(kind, "whole" | "half") {
+            let line = s.top + ((cy - s.top) / sp).round() * sp;
+            let shows = (c.y1 as f32 - line).max(line - c.y0 as f32) - 0.5 * s.line_px;
+            if shows < 0.2 * sp {
+                continue;
+            }
+        }
         let shape = RestShape::of(clean, w, c, (ty0, ty1), sp);
         // el de semicorchea de LilyPond es tan estrecho como uno de negra, pero lleva dos bolas y el pie es un trazo fino
         let kind = if kind == "quarter" && shape.hook && !shape.zigzag { "sixteenth" } else { kind };
@@ -7460,6 +7513,10 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         }
         // pegado a una cabeza: extremo de una ligadura o de una alteración, no una cifra de grupo
         if notes.iter().any(|n| n.staff == si && (n.x - cx).abs() < 0.85 * sp + cw / 2.0 && (n.y - cy).abs() < 0.7 * sp + ch / 2.0) {
+            continue;
+        }
+        // (dentro del pentagrama, el arranque de la ligadura de un adorno se parece a un 5)
+        if *digit == Some(5) && bracket.is_none() && cy > staves[si].top && cy < staves[si].bottom {
             continue;
         }
         // cifras de la cabecera (clave de octava «8», compás): no hay ninguna nota antes

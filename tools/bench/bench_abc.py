@@ -12,6 +12,7 @@ propio ABC, así que cada error se ve nota a nota. Los adornos entre llaves no c
   suecas     SIN licencia clara (la MIT del repositorio es del programa), sólo pruebas locales: ztime/polska, carpeta folkwiki,
              1 de cada 4 melodías suecas (polskas, schottis, valses). Su carpeta sessions/ es de TheSession: no se usa.
   armenia    SIN licencia, sólo pruebas locales: topchyan/ArmTunes, danzas y canciones armenias.
+  banda      SIN licencia, sólo pruebas locales: SVPB/svpb-music, marchas y danzas de una banda de gaitas escocesa.
   privada    SIN licencia, sólo pruebas locales: clementgallet/chanter (gaita escocesa), keryell/musique (danzas bretonas),
              ian-hayden/abc-music-files (Australia) y jleeothon/tunebook.
 
@@ -24,7 +25,7 @@ lleve un aviso de derechos o de permiso.
 
 Uso:
   apt install abcm2ps ghostscript; cd coretest && cargo build --release && cd ..
-  python3 bench_abc.py {gaita|folk|tuneworks|clc|gaita_libre|bailes|gotland|suecas|armenia|privada} [carpeta_trabajo]
+  python3 bench_abc.py {gaita|folk|tuneworks|clc|gaita_libre|bailes|gotland|suecas|armenia|banda|privada} [carpeta_trabajo]
   V=1 enseña los errores de cada melodía. tresillo_* cuenta las notas de grupos especiales (tresillos y demás) perdidas y falsas.
   silencio* cuenta los silencios: los que hay, los perdidos, los falsos y los leídos con otra figura (sin mirar los de redonda,
   que también se usan para callar un compás entero). Se casan aparte, sobre la sucesión de notas y silencios.
@@ -44,6 +45,7 @@ FUENTES = {  # banco: [(repositorio, patrón o lista de ficheros)]
     'gotland': [('erikronstrom/gotlandstoner', 'abc/**/*.abc')],
     'suecas': [('ztime/polska', 'data/original_data/folkwiki/*[0-3].abc')],
     'armenia': [('topchyan/ArmTunes', 'Songs/**/*.abc')],
+    'banda': [('SVPB/svpb-music', '**/*.abc')],
     'privada': [('clementgallet/chanter', 'tunes/**/*.abc'), ('keryell/musique', '**/*.abc'),
                 ('ian-hayden/abc-music-files', '**/*.abc'), ('jleeothon/tunebook', '*.abc')],
 }
