@@ -8,8 +8,8 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Guitarra española: digitaciones, números de cuerda en un círculo y letras de cejilla que se tomaban por la cifra de un tresillo; blancas y redondas graves sobre líneas adicionales; bajos que comparten cabeza con la melodía; puntillos de los bajos por debajo del pentagrama; tresillos que sólo se marcan en los primeros compases. En 90 obras de Tárrega, Sor, Aguado, Giuliani, Carcassi y Carulli (29.704 notas), notas perdidas 75 → 18 y duraciones mal 609 → 49. Las cabezas compartidas que se leen con el valor de la otra voz pasan de 23 a 76.
 - Dos gaitas en un pentagrama: la segunda voz con plicas muy cortas, encajada bajo la primera; la nota que roza la barra de la otra gaita, y el becuadro pegado a una barra.
 - Música popular: grupeto casi pegado a la plica, tresillo con el «3» dentro del pentagrama o pegado a la barra, letras y números de acorde («B♭», «Em6») leídos como notas o como la cifra de un grupo, redondas entre dos líneas, y páginas con varias canciones en las que los tresillos de una pasaban a otra de otro compás. En 231 obras de gaita y música popular (30.715 notas), 119 fallos → 0.
-- Tresillos con corchete que abarcan más de tres figuras (negra y cuatro corcheas; dos corcheas y dos negras), como en las polskas suecas: en 709 melodías (71.650 notas), duraciones mal 188 → 35.
-- En 565 PDF reales (162.567 notas), notas perdidas 813 → 765 y duraciones mal 635 → 559, sin ninguna nota falsa más.
+- Tresillos con corchete que abarcan más de tres figuras (negra y cuatro corcheas; dos corcheas y dos negras), como en las polskas suecas: en 709 melodías (71.650 notas), duraciones mal 188 → 33.
+- En 565 PDF reales (162.567 notas), notas perdidas 813 → 765 y duraciones mal 635 → 558, sin ninguna nota falsa más.
 - Bancos nuevos: `bench_escaneos.py` (páginas escaneadas), `bench_guitarra.py` (guitarra, de Mutopia, y música popular en LilyPond) y, en `bench_abc.py`, `suecas` y `armenia`.
 
 ## 3.3.0
