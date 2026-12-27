@@ -55,13 +55,16 @@ def solucion(svg, g):
         if m[1] == 'Accidental': signos.append((x0 * k, x1 * k, (y0 + y1) / 2 * k)); continue
         f = re.search(r'fill="#(\w{6})"', m[2]); i = int(f[1], 16) - 0x100000 if f else -1
         if not 0 <= i < len(g): return None, None
+        if not 0 < x0 * k < B.PAG[0] - 10: continue  # (un sistema que no cabe en la hoja)
         out.append(['note', x0 * k, (y0 + y1) / 2 * k, g[i][0], g[i][1], None, g[i][2]])
     alto = max([1] + [n[2] for n in out])
     for x0, x1, y in signos:
         # el signo va a la izquierda de su cabeza, a la misma altura (el bemol, algo más arriba)
         q = [(n[1] - x1, n) for n in out if -4 < n[1] - x1 < 70 and -5 < n[2] - y < 12]
+        # (en una segunda, los dos lados de la plica quedan casi igual de cerca: manda la altura)
+        q = [v for v in q if v[0] < min(v[0] for v in q) + 25]
         if q:
-            n = min(q, key=lambda v: (v[0], v[1][1]))[1]; n[5] = SIGNO.get(n[6], '?')
+            n = min(q, key=lambda v: (min(abs(v[1][2] - y), abs(v[1][2] - y - 5)) > 3, v[0]))[1]; n[5] = SIGNO.get(n[6], '?')
     return [n[:6] for n in out], re.sub(r'(class="Note"[^>]*fill=)"#\w{6}"', r'\1"#000000"', svg)
 
 def grabar_todas(ts):
@@ -79,7 +82,6 @@ def grabar_todas(ts):
             for ext in ('mscx', 'svg'):
                 ent = '%s/%d.%s' % (W, i, 'musicxml' if ext == 'mscx' else 'mscx')
                 subprocess.run(['timeout', '60', 'mscore3', '-S', W + '/e.mss', '-o', '%s/%d.%s' % (W, i, ext), ent], capture_output=True, env={**os.environ, 'QT_QPA_PLATFORM': 'offscreen'})
-                if ext == 'mscx' and os.path.exists('%s/%d.mscx' % (W, i)): pass
             f = next((f for f in ('%s/%d-%s.svg' % (W, i, c) for c in ('1', '01', '001')) if os.path.exists(f)), None)
             s, svg = solucion(open(f).read(), g) if f else (None, None)
             if s:
