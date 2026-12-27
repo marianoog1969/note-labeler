@@ -6,7 +6,7 @@ export interface Staff {
   x1: number;
   barlines: number[];
   /** clave detectada (null si no se reconoce) */
-  clef?: "treble" | "bass" | null;
+  clef?: "treble" | "bass" | "alto" | "tenor" | null;
   /** armadura detectada: -7..7 (null si no se reconoce) */
   key?: number | null;
   /** unido al pentagrama siguiente (mismo sistema: voces simultáneas) */
@@ -17,6 +17,8 @@ export interface Staff {
   voltas?: [number, number][];
   /** cambios de armadura dentro de la línea: [x donde acaban los signos, armadura nueva] */
   keys?: [number, number][];
+  /** cambios de clave dentro de la línea: [x donde acaba la clave nueva, clave] */
+  clefs?: [number, "treble" | "bass" | "alto" | "tenor"][];
   /** escaneo torcido: lo que bajan las líneas por píxel hacia la derecha (top y bottom son los del centro) */
   slope?: number;
   /** foto con las líneas curvadas: lo que hay que sumar a top y bottom en puntos repartidos de x0 a x1 */
