@@ -5806,7 +5806,7 @@ fn arc_before(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, sp: f32, 
 
 /// ¿Está sola la plica en su punta, sin tinta a ningún lado durante más de un espacio, y la cruza más adentro un trazo fino?
 fn bare_tip(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, sp: f32) -> bool {
-    let (near, far, free) = ((0.3 * sp).round() as usize, (0.6 * sp) as usize, (0.95 * sp) as usize);
+    let (near, far, free) = (((0.15 * sp).round() as usize).max(2), (0.6 * sp) as usize, (0.95 * sp) as usize);
     if col < far + 1 || col + far + 1 >= w {
         return false;
     }
