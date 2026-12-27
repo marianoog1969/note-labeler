@@ -3363,7 +3363,8 @@ fn read_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usi
         _ => return None,
     };
     // (así de altos sólo son los de una letra manuscrita: el ♯ ya se ha visto arriba y el ♮ tiene los palos muy escalonados)
-    (ch <= 3.6 || kind == "n").then_some(Sign { x0, x1, center, kind, half: 0 })
+    let whole = matches!(strokes[..], [a, b] if a.2 as f32 - top_y <= 0.15 * sp && bottom + 1.0 - b.3 as f32 <= 0.15 * sp);
+    (ch <= 3.6 || kind == "n" && cw <= 1.0 && whole).then_some(Sign { x0, x1, center, kind, half: 0 })
 }
 
 /// ♯ de una letra manuscrita (MuseJazz): alto, con los dos palos inclinados y escalonados (el derecho, más arriba) y dos barras gruesas.
@@ -5770,8 +5771,18 @@ fn arc_before(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, sp: f32, 
     if size(p) > 0.5 * sp || size(q) > 0.5 * sp || runs(col + d1).iter().any(|r| (mid(r) - mid(p)).abs() <= 0.6 * sp) {
         return false;
     }
+    // un solo trazo de un lado al otro: no el resto de una línea del pentagrama junto al trocito de barra de una semicorchea
+    let mut at = *p;
+    for x in (col - d2..col - d1).rev() {
+        let Some(r) = runs(x).into_iter().filter(|r| r.0 <= at.1 + 1 && r.1 + 1 >= at.0).max_by_key(|r| r.1 - r.0) else { return false };
+        at = r;
+    }
+    if at != *q {
+        return false;
+    }
     // (la barra de la punta, si la hay)
-    let tilt = if most >= 2 { near.last().zip(far.last()).map_or(0.0, |(a, b)| mid(b) - mid(a)) } else { 0.0 };
+    let bar = |v: &[(usize, usize)]| v.iter().rev().find(|r| size(r) >= 0.28 * sp).copied();
+    let tilt = if most >= 2 { bar(&near).zip(bar(&far)).map_or(0.0, |(a, b)| mid(&b) - mid(&a)) } else { 0.0 };
     if (mid(q) - mid(p) - tilt) / ((d2 - d1) as f32) < 0.5 {
         return false;
     }
@@ -5924,6 +5935,10 @@ fn stub_beam(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, 
     [-1isize, 1].into_iter().any(|side| {
         let Some(&stub) = runs(side, from).last() else { return false };
         if !(0.33 * sp..=0.72 * sp).contains(&long(&stub)) || !(from + 1..=to).all(|k| runs(side, k).last().is_some_and(|b| b.0.abs_diff(stub.0).max(b.1.abs_diff(stub.1)) <= 1 + (k - from).max(1))) {
+            return false;
+        }
+        // (si asoma por los dos lados es la raya de un trémolo, no una barra)
+        if runs(-side, from).iter().any(|r| r.0 <= stub.1 && r.1 >= stub.0 && (long(r) - long(&stub)).abs() <= 0.2 * sp) {
             return false;
         }
         // acaba de golpe (con las barras inclinadas, a otra altura)
