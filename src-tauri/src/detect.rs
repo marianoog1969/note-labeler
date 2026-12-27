@@ -2969,6 +2969,7 @@ fn without_heads(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[No
 fn find_signs(comps: &[Comp], clean: &[u8], w: usize, sp: f32) -> Vec<Sign> {
     let mut out = Vec::new();
     for c in comps {
+        sharps_on_beam(clean, w, c, sp, &mut out);
         if split_signs(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, 0, &mut out) {
             continue;
         }
@@ -3019,6 +3020,32 @@ fn stepped_signs(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize,
     }
 }
 
+/// Los ♯ altos de la letra manuscrita que tocan con el pie la barra de su grupo: se borra la barra y se miran los trozos.
+fn sharps_on_beam(clean: &[u8], w: usize, c: &Comp, sp: f32, out: &mut Vec<Sign>) {
+    let (pw, ph) = (c.x1 - c.x0 + 1, c.y1 - c.y0 + 1);
+    if (pw as f32) < 1.6 * sp || (ph as f32) < 3.8 * sp || ph as f32 > 9.0 * sp {
+        return;
+    }
+    let mut img = vec![0u8; pw * ph];
+    for y in 0..ph {
+        let row = &clean[(c.y0 + y) * w + c.x0..=(c.y0 + y) * w + c.x1];
+        let mut x = 0;
+        for run in row.chunk_by(|a, b| a == b) {
+            if run[0] == 1 && (run.len() as f32) < 1.5 * sp {
+                img[y * pw + x..y * pw + x + run.len()].fill(1);
+            }
+            x += run.len();
+        }
+    }
+    for p in components(&img, pw, ph) {
+        // (del borde inclinado de la barra pueden quedar unos píxeles en el pie)
+        let sharp = (0..=(0.3 * sp) as usize).find(|&k| p.y1 > p.y0 + k && leaning_sharp(&img, pw, (p.x0, p.y0, p.x1, p.y1 - k), sp));
+        if let Some(k) = sharp.filter(|&k| (p.y1 - p.y0 - k) as f32 >= 3.6 * sp) {
+            out.push(Sign { x0: c.x0 + p.x0, x1: c.x0 + p.x1, center: (2 * c.y0 + p.y0 + p.y1 - k) as f32 / 2.0, kind: "#", half: 0 });
+        }
+    }
+}
+
 /// Los ♯ de una octava en letra manuscrita: son tan altos que el palo derecho del de abajo sube junto al izquierdo del de arriba.
 fn stacked_sharps(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32, out: &mut Vec<Sign>) {
     let (pw, ph) = (x1 - x0 + 1, y1 - y0 + 1);
@@ -3029,8 +3056,19 @@ fn stacked_sharps(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize
         // la franja común: a la izquierda es del de arriba y a la derecha, del de abajo
         let from = ph - tall;
         let part = |upper: bool| -> Option<Sign> {
-            let mine = |x: usize, y: usize| if upper { y < from || y < tall && x < pw / 2 } else { y >= tall || y >= from && x >= pw / 2 };
-            let img: Vec<u8> = (0..pw * ph).map(|i| if mine(i % pw, i / pw) { clean[(y0 + i / pw) * w + x0 + i % pw] } else { 0 }).collect();
+            let ink = |x: usize, y: usize| clean[(y0 + y) * w + x0 + x] == 1;
+            let mut img = vec![0u8; pw * ph];
+            for y in if upper { 0..tall } else { from..ph } {
+                let mut xs: Vec<usize> = (0..pw).filter(|&x| ink(x, y)).collect();
+                if (from..tall).contains(&y) {
+                    // (y el derecho del de arriba baja un poco entre los dos: cuenta sólo el trazo de fuera)
+                    if !upper { xs.reverse(); }
+                    let outer = xs.iter().zip(xs.iter().skip(1)).take_while(|(a, b)| a.abs_diff(**b) == 1).count() + 1;
+                    xs.truncate(outer);
+                    xs.retain(|&x| (x < pw / 2) == upper);
+                }
+                for x in xs { img[y * pw + x] = 1; }
+            }
             let b = trim(&img, pw, (0, 0, pw - 1, ph - 1))?;
             leaning_sharp(&img, pw, b, sp).then_some(Sign { x0: x0 + b.0, x1: x0 + b.2, center: y0 as f32 + (b.1 + b.3) as f32 / 2.0, kind: "#", half: 0 })
         };
@@ -3310,6 +3348,8 @@ fn read_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usi
                 let cross = (a.1 + 1..b.0).filter(|&x| rows.clone().any(|y| clean[y * w + x] == 1)).count();
                 // (o el de arriba, si al otro se lo ha llevado una ligadura)
                 let full = (b.2.max(y0)..=(b.2 + (0.6 * sp) as usize).min(y1)).any(|y| (a.1 + 1..b.0).all(|x| clean[y * w + x] == 1));
+                // (el corchete grande de la letra manuscrita también, pero al final se dobla hacia dentro)
+                let full = full && bottom + 1.0 - b.3 as f32 <= 0.2 * sp;
                 if !full && cross * 10 < (b.0 - a.1).saturating_sub(1) * 7 {
                     return None;
                 }
@@ -3329,7 +3369,7 @@ fn read_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usi
 /// ♯ de una letra manuscrita (MuseJazz): alto, con los dos palos inclinados y escalonados (el derecho, más arriba) y dos barras gruesas.
 fn leaning_sharp(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32) -> bool {
     let (cw, n) = (x1 - x0 + 1, y1 - y0 + 1);
-    if !(0.85 * sp..=1.4 * sp).contains(&(cw as f32)) {
+    if !(0.85 * sp..=1.4 * sp).contains(&(cw as f32)) || (n as f32) < 3.3 * sp {
         return false;
     }
     let rows: Vec<Vec<(usize, usize)>> = (y0..=y1).map(|y| {
