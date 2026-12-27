@@ -951,7 +951,17 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             // (fundida con la barra, el centro del bulto queda más cerca de ella)
             [0.0, 0.25, -0.25].iter().find_map(|d| {
                 let c = Comp { x0: r.0, x1: r.1, y0: 0, y1: 0, area: 1, sx: notes[g].x, sy: r.2 + d * sp, wide_scan: false };
-                typed_head(&clean0, w, h, &c, 1.06 * sp, (0.95, 0.4)).map(|c| (c.x0, c.x1, c.sy / c.area as f32)).filter(|c| stem_run(&bin_line, w, h, c.0.saturating_sub(edge), c.1 + edge, c.2, sp).is_some()).map(|c| c.2)
+                typed_head(&clean0, w, h, &c, 1.06 * sp, (0.95, 0.4)).map(|c| (c.x0, c.x1, c.sy / c.area as f32)).filter(|c| stem_run(&bin_line, w, h, c.0.saturating_sub(edge), c.1 + edge, c.2, sp).is_some())
+                    // (el final de una barra, en la punta de la plica de su propia nota, tiene casi el tamaño de una cabeza)
+                    .filter(|c| {
+                        let run = |a: usize, b: usize, y: f32| stem_run(&bin_line, w, h, a.saturating_sub(edge), b + edge, y, sp);
+                        let Some((x, _, _)) = run(c.0, c.1, c.2) else { return false };
+                        !(0..notes.len()).any(|o| {
+                            o != g && notes[o].staff == notes[g].staff && !notes[o].hollow && (notes[o].x - notes[g].x).abs() < 2.0 * sp && (rhy_src[o].2 - c.2).abs() > 1.2 * sp
+                                && run(rhy_src[o].0, rhy_src[o].1, rhy_src[o].2).is_some_and(|(q, a, b)| q.abs_diff(x) <= edge.max(2) && a as f32 <= c.2 + 0.5 * sp && b as f32 >= c.2 - 0.5 * sp)
+                        })
+                    })
+                    .map(|c| c.2)
                     // (la cabeza de al lado, en un acorde, ya está contada)
                     .filter(|cy| (0..notes.len()).all(|o| o == g || notes[o].staff != notes[g].staff || (notes[o].x - notes[g].x).abs() > 0.7 * sp || (notes[o].y - cy).abs() > 0.4 * sp))
             })
@@ -5755,6 +5765,12 @@ fn repeat_dot(clean: &[u8], bin: &[u8], w: usize, h: usize, d: &Comp, s: &Staff)
 /// mancha, redonda y en el centro de un espacio. `(flag, hollow, quarter)`: la nota lleva corchete, o es una blanca, o una negra. No lo son la cabeza de un adorno, una alteración ni la bola de un silencio.
 #[allow(clippy::too_many_arguments)]
 fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f32, s: &Staff, (flag, hollow, quarter): (bool, bool, bool), bad: &dyn Fn(&Comp) -> bool) -> Option<Comp> {
+    // (el de una negra se busca primero entero: si no, el arranque de la ligadura puede pasar por él)
+    if quarter && !flag && !hollow {
+        if let Some(d) = find_glued_dot(clean, w, h, x1, xb, cy, s, (flag, hollow, false), bad) {
+            return Some(d);
+        }
+    }
     let sp = s.sp;
     // espacio de la nota o, si está en una línea, el de encima
     let k = ((cy - s.top) / (0.5 * sp)).round() as i32;
