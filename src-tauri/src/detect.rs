@@ -471,7 +471,10 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         if !is_chord && ch < min_h {
             continue; // demasiado aplanado para ser una cabeza: trozo de barra
         }
-        if !is_chord && !has_stem(&bin_line, w, h, &c, cy, sp) && !(*worn && broken_stem(&bin_line, w, h, &c, cy, sp, if typed { 1.1 } else { 1.9 })) {
+        if !is_chord && !has_stem(&bin_line, w, h, &c, cy, sp) && !(*worn && broken_stem(&bin_line, w, h, &c, cy, sp, if typed { 1.1 } else { 1.9 }))
+            // (la segunda voz de un dúo, encajada bajo la primera, puede llevar plicas de menos de dos espacios hasta su barra)
+            && !(!*worn && short_beamed(&bin, w, h, &c, cy, sp) && typed_head(&bin, w, h, &c, sp, (0.97, 0.3)).is_some())
+        {
             continue;
         }
         if *worn && !is_chord && beam_piece(&bin, w, h, cx, cy, sp) {
@@ -1927,6 +1930,30 @@ fn has_stem(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool 
     !c.wide_scan && loose_stem(bin, w, h, c.x0, c.x1, cy, sp).is_some()
 }
 
+/// Plica muy corta que acaba en una barra: sale del borde de la cabeza (por la derecha hacia arriba, por la izquierda hacia
+/// abajo), mide de 1,6 a 2,4 espacios y en la punta la cruza una barra, con blanco entre la barra y la cabeza.
+fn short_beamed(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> bool {
+    let slack = (0.15 * sp) as usize;
+    let side = (0.8 * sp) as usize;
+    let thick = (0.35 * sp) as usize;
+    let cy = cy as usize;
+    let stem = |x: usize, up: bool| -> bool {
+        let far = (3.0 * sp) as usize;
+        let at = |k: usize| if up { cy.checked_sub(k) } else { Some(cy + k).filter(|&y| y < h) };
+        let ink = |x: usize, k: usize| at(k).is_some_and(|y| bin[y * w + x] == 1);
+        let len = (0..far).take_while(|&k| ink(x, k)).count();
+        if !(1.6 * sp..2.6 * sp).contains(&(len as f32)) || x < side || x + side >= w {
+            return false;
+        }
+        [x - side, x + side].iter().any(|&q| (len - thick..len).all(|k| ink(q, k))) && {
+            // (fuera de la barra y de la cabeza, la plica va sola)
+            let own = |k: usize| !ink(x - (0.3 * sp) as usize, k) && !ink(x + (0.3 * sp) as usize, k);
+            ((0.7 * sp) as usize..len - thick).filter(|&k| own(k)).count() as f32 >= 0.2 * sp
+        }
+    };
+    (c.x1.saturating_sub(slack)..=(c.x1 + slack).min(w - 1)).any(|x| stem(x, true)) || (c.x0.saturating_sub(slack)..=c.x0 + slack).any(|x| stem(x, false))
+}
+
 /// Plica hecha de trozos sueltos, algo corridos unos de otros (libros antiguos): por la derecha sube y por la izquierda baja.
 fn broken_stem(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32, least: f32) -> bool {
     let ink = |x: usize, y: isize| y >= 0 && (y as usize) < h && (x.saturating_sub(1)..=(x + 1).min(w - 1)).any(|x| bin[y as usize * w + x] == 1);
@@ -3207,8 +3234,16 @@ fn chord_letter(clean: &[u8], w: usize, h: usize, hh: &Hollow, s: &Staff) -> boo
         return false;
     }
     let (ya, yb) = ((hh.cy - 3.0 * sp).max(0.0) as usize, ((hh.cy + 3.0 * sp) as usize).min(h - 1));
+    let (row, hole) = (hh.cy.round() as usize, hh.x0 + 1);
+    // (el palo es recto: el borde de dos redondas en tercera va en curva)
+    let straight = |x: usize, a: usize, b: usize| {
+        let edge = |y: usize| (0..x).take_while(|&k| clean[y * w + x - k] == 1).count();
+        let (lo, hi) = (a + 1..b).map(edge).fold((usize::MAX, 0), |(lo, hi), e| (lo.min(e), hi.max(e)));
+        hi <= lo + 1 && hi as f32 <= 0.4 * sp
+    };
     (hh.x0.saturating_sub((0.3 * sp) as usize)..=hh.x0).any(|x| {
-        runs_in(clean, w, x, ya, yb).iter().any(|&(a, b)| (a as f32) < hh.cy && b as f32 > hh.cy && (1.5 * sp..=2.3 * sp).contains(&((b - a + 1) as f32)))
+        // (sin blanco entre el palo y el hueco: el de un becuadro va aparte)
+        (x..hole).all(|q| clean[row * w + q] == 1) && runs_in(clean, w, x, ya, yb).iter().any(|&(a, b)| (a as f32) < hh.cy && b as f32 > hh.cy && (1.5 * sp..=2.3 * sp).contains(&((b - a + 1) as f32)) && straight(x, a, b))
     })
 }
 
@@ -4663,7 +4698,8 @@ fn own_tip(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), 
         let far = (1.6 * sp) as usize;
         let slur = || !bar(col - d) && col > far && col + far < w && [col - far, col - d, col + d, col + far].iter().all(|&x| (1..=4).any(|g| ink(x, at(k + g)) && ink(x, at(k + g + 1))))
             && (1..=(0.7 * sp) as usize).any(|g| !ink(col - d, at(k + 4 + g)) && !ink(col + d, at(k + 4 + g)));
-        if !ink(col - d, at(k)) && !ink(col + d, at(k)) && slur() {
+        // (la barra de fuera de dos, con una plica borrosa entre ellas, no es una ligadura: es gruesa)
+        if !ink(col - d, at(k)) && !ink(col + d, at(k)) && !next(col - d) && !next(col + d) && slur() {
             return if up { (at(k - 1), e) } else { (s, at(k - 1)) };
         }
         // (o la cifra de un tresillo, casi pegada a la barra: tras el blanco no hay nada que siga hacia los lados)
@@ -4746,10 +4782,15 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         let same = rows.iter().filter(|r| r.0.abs_diff(a) <= 1 && r.1.abs_diff(b) <= 1).count();
         (a + b) as f32 >= (0.35 * sp).max(4.0) && (a + b) as f32 <= 0.9 * sp && same * 10 >= rows.len() * 8
     };
-    for (k, x) in cols.into_iter().enumerate() {
+    // (una plica de la segunda voz de un dúo puede no llegar a dos espacios: sólo si no hay otra y acaba en su barra)
+    let tiny = |c: &Comp| !hollow && short_beamed(bin, w, h, c, cy, sp);
+    let short = tiny(&Comp { x0, y0: 0, x1, y1: 0, area: 1, sx: 0.0, sy: 0.0, wide_scan: false });
+    let all = cols.len();
+    for (k, x) in cols.iter().chain(cols.iter().take(if short { all } else { 0 })).copied().enumerate() {
         if x >= w || k >= near && best.is_some() {
             continue;
         }
+        let need = if k >= all { (1.6 * sp) as usize } else { need };
         let (mut s, mut e, mut gap, mut active) = (0usize, 0usize, 0usize, false);
         for y in ya..=yb + 1 {
             let dark = y <= yb && bin[y * w + x] == 1;
@@ -4807,7 +4848,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         }
     }
     let (s, e) = own_tip(dark, w, h, col, (s, e), up, cy, sp);
-    let win = (1.6 * sp) as usize;
+    let win = if e - s < need { (0.8 * sp) as usize } else { (1.6 * sp) as usize };
     // Ventana de búsqueda desde la punta de la plica. Los corchetes sueltos de una semicorchea con plica corta
     // (gaita, LilyPond) y la 2.ª/3.ª barra de un grupo pueden quedar a más de 1,6 espacios de la punta: se mira
     // hasta 2,3 espacios, sin acercarse a menos de 0,7 espacios del centro de la cabeza.
