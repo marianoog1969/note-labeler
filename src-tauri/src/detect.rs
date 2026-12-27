@@ -4421,7 +4421,9 @@ fn read_key(bin: &[u8], clean: &[u8], w: usize, st: &Staff, (ya, yb): (usize, us
         let gap_px = g.0 as f32 - prev_end as f32;
         let max_gap = if n + naturals == 0 { 2.0 * sp } else { 0.9 * sp };
         // (los signos pueden tocarse y formar un solo grupo; cada uno se comprueba después por su sitio)
-        if gap_px > max_gap || (g.1 - g.0 + 1) as f32 > 8.5 * sp {
+        // (siete sostenidos juntos pasan de 7,5; a mitad de línea, algo tan ancho puede ser un silencio de varios compases)
+        let widest = if old.is_none() { 8.5 } else { 7.5 };
+        if gap_px > max_gap || (g.1 - g.0 + 1) as f32 > widest * sp {
             break;
         }
         prev_end = g.1;
