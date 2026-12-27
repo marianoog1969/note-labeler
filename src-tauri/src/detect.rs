@@ -2975,6 +2975,8 @@ fn find_signs(comps: &[Comp], clean: &[u8], w: usize, sp: f32) -> Vec<Sign> {
         let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
         if (0.7..=1.7).contains(&cw) && (3.2..=5.6).contains(&ch) {
             stepped_signs(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, &mut out);
+        } else if (0.8..=1.7).contains(&cw) && (5.6..=8.0).contains(&ch) {
+            stacked_sharps(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, &mut out);
         } else if cw > 2.5 && ch <= 8.0 {
             signs_on_slur(clean, w, c, sp, &mut out);
         }
@@ -3013,6 +3015,28 @@ fn stepped_signs(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize,
                     return;
                 }
             }
+        }
+    }
+}
+
+/// Los ♯ de una octava en letra manuscrita: son tan altos que el palo derecho del de abajo sube junto al izquierdo del de arriba.
+fn stacked_sharps(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32, out: &mut Vec<Sign>) {
+    let (pw, ph) = (x1 - x0 + 1, y1 - y0 + 1);
+    for tall in (3.5 * sp) as usize..=(4.4 * sp) as usize {
+        if tall >= ph {
+            return;
+        }
+        // la franja común: a la izquierda es del de arriba y a la derecha, del de abajo
+        let from = ph - tall;
+        let part = |upper: bool| -> Option<Sign> {
+            let mine = |x: usize, y: usize| if upper { y < from || y < tall && x < pw / 2 } else { y >= tall || y >= from && x >= pw / 2 };
+            let img: Vec<u8> = (0..pw * ph).map(|i| if mine(i % pw, i / pw) { clean[(y0 + i / pw) * w + x0 + i % pw] } else { 0 }).collect();
+            let b = trim(&img, pw, (0, 0, pw - 1, ph - 1))?;
+            leaning_sharp(&img, pw, b, sp).then_some(Sign { x0: x0 + b.0, x1: x0 + b.2, center: y0 as f32 + (b.1 + b.3) as f32 / 2.0, kind: "#", half: 0 })
+        };
+        if let (Some(p), Some(q)) = (part(true), part(false)) {
+            out.extend([p, q]);
+            return;
         }
     }
 }
@@ -3138,8 +3162,11 @@ fn bracket_arc(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, u
         return false;
     }
     let mid_x = |y: usize| -> Option<f32> {
-        let xs: Vec<usize> = (x0..=x1).filter(|&x| clean[y * w + x] == 1).collect();
-        (!xs.is_empty() && xs.len() as f32 <= 0.45 * sp).then(|| (xs[0] + xs[xs.len() - 1]) as f32 / 2.0)
+        // (sólo el trazo de fuera: por dentro puede asomar el signo)
+        let from = |x: usize| if open { x0 + x } else { x1 - x };
+        let near = (0..=x1 - x0).find(|&k| clean[y * w + from(k)] == 1)?;
+        let long = (near..=x1 - x0).take_while(|&k| clean[y * w + from(k)] == 1).count();
+        (long as f32 <= 0.45 * sp).then(|| (from(near) + from(near + long - 1)) as f32 / 2.0)
     };
     let at = |from: f32, to: f32| -> Option<f32> {
         let h = (y1 - y0) as f32;
@@ -3148,7 +3175,7 @@ fn bracket_arc(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, u
     };
     let (Some(top), Some(mid), Some(foot)) = (at(0.0, 0.12), at(0.35, 0.65), at(0.88, 1.0)) else { return false };
     let side = if open { 1.0 } else { -1.0 };
-    side * (top - mid) >= 0.15 * sp && side * (foot - mid) >= 0.15 * sp
+    side * (top - mid) >= 0.12 * sp && side * (foot - mid) >= 0.12 * sp
 }
 
 /// Signo y sus dos paréntesis fundidos en una mancha por una línea del pentagrama: la caja del signo, sin ellos.
@@ -3161,7 +3188,7 @@ fn bracketed_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize
     let edge = |a: usize, b: usize, open: bool| trim(clean, w, (a, y0, b, y1)).is_some_and(|b| bracket_arc(clean, w, b, sp, open));
     let (a, b) = (widths().find(|&k| edge(x0, x0 + k, true)), widths().find(|&k| edge(x1 - k, x1, false)));
     let (a, b) = match (a, b) {
-        (Some(a), Some(b)) if cw >= 1.6 => (a, b),
+        (Some(a), Some(b)) if cw >= 1.45 => (a, b),
         // (sólo se ha fundido uno de los dos)
         (Some(a), None) if cw <= 2.1 => (a, 0),
         (None, Some(b)) if cw <= 2.1 => (0, b),
@@ -3169,7 +3196,11 @@ fn bracketed_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize
     };
     // (cuanto más se recorta menos queda del paréntesis, que baja más que un bemol)
     let cut = |c: usize, k: usize| if c > 0 { c + k } else { 0 };
-    let mut g = (0..=(0.35 * sp) as usize).rev().find_map(|k| read_sign(clean, w, trim(clean, w, (x0 + cut(a, k), y0, x1 - cut(b, k), y1))?, sp))?;
+    // (del paréntesis que no se ha fundido del todo pueden quedar las puntas)
+    let mut g = (0..=(0.15 * sp) as usize).find_map(|tip| {
+        let (la, rb) = (if a == 0 { tip } else { 0 }, if b == 0 { tip } else { 0 });
+        (0..=(0.35 * sp) as usize).rev().find_map(|k| read_sign(clean, w, trim(clean, w, (x0 + cut(a, k) + la, y0, x1 - cut(b, k) - rb, y1))?, sp))
+    })?;
     (g.x0, g.x1) = (x0, x1);
     g.half = if a > 0 && b > 0 { 0 } else if a > 0 { 1 } else { -1 };
     Some(g)
@@ -3201,7 +3232,7 @@ fn trim(img: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize)) ->
 /// Lee una mancha suelta como ♯, ♭ o ♮ por sus trazos verticales.
 fn read_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usize), sp: f32) -> Option<Sign> {
     let (cw, ch) = ((x1 - x0 + 1) as f32 / sp, (y1 - y0 + 1) as f32 / sp);
-    if !(0.5..=1.4).contains(&cw) || !(1.8..=4.3).contains(&ch) {
+    if !(0.5..=1.4).contains(&cw) || !(1.8..=4.7).contains(&ch) {
         return None;
     }
     // trazos verticales: (columna, inicio, fin), juntando las columnas seguidas
@@ -3234,8 +3265,8 @@ fn read_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usi
             _ => strokes.push((x, x, best.0, best.1)),
         }
     }
-    if ch > 3.6 {
-        return leaning_sharp(clean, w, (x0, y0, x1, y1), sp).then_some(Sign { x0, x1, center: (y0 + y1) as f32 / 2.0, kind: "#", half: 0 });
+    if ch > 3.6 && leaning_sharp(clean, w, (x0, y0, x1, y1), sp) {
+        return Some(Sign { x0, x1, center: (y0 + y1) as f32 / 2.0, kind: "#", half: 0 });
     }
     let thin = |t: &(usize, usize, usize, usize)| (t.1 - t.0 + 1) as f32 <= 0.4 * sp;
     let (top_y, bottom) = (y0 as f32, y1 as f32);
@@ -3272,7 +3303,8 @@ fn read_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usi
         [a, b] if thin(&a) && thin(&b) && (0.3 * sp..=0.9 * sp).contains(&((b.0 - a.0) as f32)) => {
             let mid = (top_y + bottom) / 2.0;
             let (dt, db) = (b.2 as f32 - a.2 as f32, b.3 as f32 - a.3 as f32);
-            if dt >= 0.5 * sp && db >= 0.5 * sp {
+            // (un resto de línea o un paréntesis pueden alargar un palo por una punta)
+            if dt.min(db) >= 0.5 * sp || dt.min(db) >= 0.42 * sp && dt.max(db) >= 0.6 * sp {
                 // (el travesaño de abajo une los dos palos; el corchete de la nota de antes sólo toca su plica por arriba)
                 let rows = a.3.saturating_sub((0.7 * sp) as usize).max(y0)..=(a.3 + (0.15 * sp) as usize).min(y1);
                 let cross = (a.1 + 1..b.0).filter(|&x| rows.clone().any(|y| clean[y * w + x] == 1)).count();
@@ -3290,7 +3322,8 @@ fn read_sign(clean: &[u8], w: usize, (x0, y0, x1, y1): (usize, usize, usize, usi
         }
         _ => return None,
     };
-    Some(Sign { x0, x1, center, kind, half: 0 })
+    // (así de altos sólo son los de una letra manuscrita: el ♯ ya se ha visto arriba y el ♮ tiene los palos muy escalonados)
+    (ch <= 3.6 || kind == "n").then_some(Sign { x0, x1, center, kind, half: 0 })
 }
 
 /// ♯ de una letra manuscrita (MuseJazz): alto, con los dos palos inclinados y escalonados (el derecho, más arriba) y dos barras gruesas.

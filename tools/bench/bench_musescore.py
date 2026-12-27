@@ -34,7 +34,7 @@ def pintar(p, sale):
             if m is not None: d *= float(m.findtext('normal-notes')) / float(m.findtext('actual-notes'))
         h = ET.Element('notehead', {'color': '#%06X' % (0x100000 + len(g))}); h.text = 'normal'
         n.insert(max([i for i, e in enumerate(n) if e.tag in ANTES] or [-1]) + 1, h)
-        g.append([d, n.find('grace') is not None, round(float(n.findtext('pitch/alter') or 0))])
+        g.append([d, n.find('grace') is not None, round(float(n.findtext('pitch/alter') or 0)), n.find('accidental') is not None])
     ET.ElementTree(r).write(sale, encoding='utf-8', xml_declaration=True)
     return g
 
@@ -56,7 +56,7 @@ def solucion(svg, g):
         f = re.search(r'fill="#(\w{6})"', m[2]); i = int(f[1], 16) - 0x100000 if f else -1
         if not 0 <= i < len(g): return None, None
         if not 0 < x0 * k < B.PAG[0] - 10: continue  # (un sistema que no cabe en la hoja)
-        out.append(['note', x0 * k, (y0 + y1) / 2 * k, g[i][0], g[i][1], None, g[i][2]])
+        out.append(['note', x0 * k, (y0 + y1) / 2 * k, g[i][0], g[i][1], None, g[i][2], g[i][3]])
     alto = max([1] + [n[2] for n in out])
     for x0, x1, y in signos:
         # el signo va a la izquierda de su cabeza, a la misma altura (el bemol, algo más arriba)
@@ -64,7 +64,7 @@ def solucion(svg, g):
         # (en una segunda, los dos lados de la plica quedan casi igual de cerca: manda la altura)
         q = [v for v in q if v[0] < min(v[0] for v in q) + 25]
         if q:
-            n = min(q, key=lambda v: (min(abs(v[1][2] - y), abs(v[1][2] - y - 5)) > 3, v[0]))[1]; n[5] = SIGNO.get(n[6], '?')
+            n = min(q, key=lambda v: (not v[1][7], round(abs(v[1][2] - y - (5 if v[1][6] == -1 else 0)) / 3), v[0]))[1]; n[5] = SIGNO.get(n[6], '?')
     return [n[:6] for n in out], re.sub(r'(class="Note"[^>]*fill=)"#\w{6}"', r'\1"#000000"', svg)
 
 def grabar_todas(ts):
