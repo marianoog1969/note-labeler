@@ -1409,11 +1409,14 @@ fn add_short_staves(rows: &[(usize, usize, usize)], staves: &mut Vec<Staff>, wav
     let mut sps: Vec<f32> = staves.iter().map(|s| s.sp).collect();
     sps.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let sp = sps[sps.len() / 2];
+    let margin = |x: f32| staves.iter().any(|s| (x - s.x0).abs() <= 0.5 * sp);
+    // (si sólo hay otra línea, la primera, y va sangrada porque lleva el nombre del instrumento, la última empieza antes)
+    let indented = |y: f32, x: f32| staves.iter().all(|s| y > s.bottom && x < s.x0 && (s.x0 - staves[0].x0).abs() <= 0.5 * sp);
     let free: Vec<(usize, usize, usize)> = rows
         .iter()
         .copied()
         .filter(|r| staves.iter().all(|s| (r.0 as f32) < s.top - sp || r.0 as f32 > s.bottom + sp))
-        .filter(|r| wavy || staves.iter().any(|s| (r.1 as f32 - s.x0).abs() <= 0.5 * sp))
+        .filter(|r| wavy || margin(r.1 as f32) || indented(r.0 as f32, r.1 as f32))
         .collect();
     let mut found = staves_from_rows(&free);
     found.retain(|n| {
@@ -1430,7 +1433,7 @@ fn add_short_staves(rows: &[(usize, usize, usize)], staves: &mut Vec<Staff>, wav
         (n.sp - sp).abs() <= 0.04 * sp
             && [0, 1, 2, 3, 4].iter().all(|&k| {
                 let y = n.top + k as f32 * n.sp;
-                free.iter().any(|r| (r.0 as f32 - y).abs() <= 1.5 && (r.2 as f32 - n.x1).abs() <= 0.5 * sp)
+                free.iter().any(|r| (r.0 as f32 - y).abs() <= 1.5 && (r.2 as f32 - n.x1).abs() <= 0.5 * sp && (margin(r.1 as f32) || (r.1 as f32 - n.x0).abs() <= 0.3 * sp && n.x1 - n.x0 >= 8.0 * sp))
             })
     });
     staves.append(&mut found);
@@ -4403,6 +4406,19 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                     oval_shape(&both, w, by0.min(b.1), by1.max(b.3), sp, bulge)
                 });
                 let thick_ring = || pass == Pass::Lines && pix.len() == area && whole_ring(clean, w, &pix, (by0, by1), s);
+                // (el blanco entre una ligadura y la plica de un adorno, cerrado por la línea de arriba o la de abajo, es un
+                // triángulo: lo más ancho es la fila que toca esa línea; una cabeza se estrecha hacia las dos)
+                if matches!(pass, Pass::Lines) && half.is_none() && bh >= 0.7 * sp {
+                    let width = |y: usize| {
+                        let (a, b) = pix.iter().filter(|&&p| p / w == y).fold((usize::MAX, 0), |(a, b), &p| (a.min(p % w), b.max(p % w)));
+                        if a == usize::MAX { 0 } else { b - a + 1 }
+                    };
+                    let most = (by0..=by1).map(width).max().unwrap_or(0) as f32;
+                    let (top, foot) = (width(by0) as f32, width(by1) as f32);
+                    if top.max(foot) >= 0.93 * most && top.min(foot) <= 0.6 * most {
+                        continue;
+                    }
+                }
                 if strict && !thick_ring() && !pen_ring() && ((area as f32) / (bw * bh) > 0.85 || pix.len() != area || !oval_shape(&pix, w, by0, by1, sp, bulge) && !split_oval()) {
                     continue;
                 }
@@ -5573,6 +5589,14 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     if most == 1 && !hollow && !thin && blot_at_tip(dark, w, h, col, if up { s } else { e }, up, sp) {
         most = 0;
     }
+    // (un corchete y una barra nacen en la punta de la plica: si allí no hay nada, lo que la cruza más adentro es la ligadura
+    // de un adorno, que llega a la cabeza)
+    if most == 1 && !hollow && !thin && bare_tip(dark, w, h, col, if up { s } else { e }, up, sp) {
+        most = 0;
+    }
+    if most == 2 && !hollow && !thin && steep_slur(dark, w, h, col, if up { s } else { e }, up, sp) {
+        most = 1;
+    }
     if !hollow {
         if most >= 1 && tremolo(dark, w, h, col, (s, e), up, cy, sp, most) {
             most = 0;
@@ -5598,6 +5622,40 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         }
     }
     (true, most, if up { 1 } else { -1 })
+}
+
+/// Una barra en la punta de la plica y, más adentro, la ligadura de un adorno que la cruza: es fina a la izquierda y a la
+/// derecha sube o baja mucho más deprisa que una barra.
+fn steep_slur(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, sp: f32) -> bool {
+    let (d1, d2, len) = ((0.4 * sp).round() as usize, (0.55 * sp).round() as usize, (2.4 * sp) as usize);
+    if col < d2 + 1 || col + d2 + 1 >= w {
+        return false;
+    }
+    let (ya, yb) = if up { (tip.saturating_sub((0.3 * sp) as usize), (tip + len).min(h - 1)) } else { (tip.saturating_sub(len), (tip + (0.3 * sp) as usize).min(h - 1)) };
+    // (centro y grosor de lo que hay en esa columna, desde la punta)
+    let marks = |x: usize, least: f32| {
+        let mut r: Vec<(f32, f32)> = runs_in(dark, w, x, ya, yb).iter().map(|r| ((r.0 + r.1) as f32 / 2.0, (r.1 - r.0 + 1) as f32)).filter(|r| r.1 >= least * sp).collect();
+        if !up {
+            r.reverse();
+        }
+        r
+    };
+    let (near, far, left) = (marks(col + d1, 0.18), marks(col + d2, 0.18), marks(col - d1, 0.0));
+    let (Some(a), Some(b), Some(p), Some(q)) = (near.first(), far.first(), near.get(1), far.get(1)) else { return false };
+    let slope = ((q.0 - p.0) - (b.0 - a.0)).abs() / (d2 - d1).max(1) as f32;
+    slope >= 1.1 && left.iter().any(|m| m.1 <= 0.5 * sp && (m.0 - p.0).abs() <= 1.2 * sp && (m.0 - p.0).abs() >= 0.2 * sp && (m.0 - a.0).abs() > 0.4 * sp)
+}
+
+/// ¿Está sola la plica en su punta, sin tinta a ningún lado durante más de un espacio, y la cruza más adentro un trazo fino?
+fn bare_tip(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, sp: f32) -> bool {
+    let (near, far, free) = ((0.3 * sp).round() as usize, (0.6 * sp) as usize, (0.95 * sp) as usize);
+    if col < far + 1 || col + far + 1 >= w {
+        return false;
+    }
+    let (ya, yb) = if up { (tip.saturating_sub(free / 2), tip + free) } else { (tip.saturating_sub(free), tip + free / 2) };
+    // (una línea del pentagrama mal borrada no cuenta)
+    let clear = |x: usize| runs_in(dark, w, x, ya, yb.min(h - 1)).iter().all(|r| (r.1 - r.0 + 1) as f32 <= 0.15 * sp);
+    (near..=far).all(|k| clear(col + k) && clear(col - k))
 }
 
 /// ¿Lo que hay junto a la punta de la plica es el arranque de una ligadura o un punto (de repetición, de picado) que la roza?
