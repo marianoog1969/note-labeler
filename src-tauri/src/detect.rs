@@ -234,6 +234,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
     settle_halves(&clean0, w, h, &staves, &mut notes);
     drop_rest_gaps(&comps0, &clean0, w, &staves, &mut notes);
     drop_fermatas(&comps0, &clean0, w, &staves, &mut notes);
+    drop_eights(&clean0, w, h, &staves, &mut notes);
     let mut rests = detect_rests(&comps0, &clean0, &bin, w, h, &staves, &head_boxes, &header_ends, &notes);
     rests.retain(|r| !staves[r.staff].meters.iter().any(|&(a, b)| r.x >= a - 0.2 * staves[r.staff].sp && r.x <= b + 0.2 * staves[r.staff].sp));
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
@@ -287,6 +288,38 @@ fn drop_fermatas(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], notes
         let sp = staves[n.staff].sp;
         let holds = |c: &&Comp| c.x0 as f32 <= n.x && c.x1 as f32 >= n.x && c.y0 as f32 <= n.y && c.y1 as f32 >= n.y;
         n.hollow || !comps.iter().filter(holds).any(|c| fermata(c, sp))
+    });
+}
+
+/// El 8 de un compás que no se ha reconocido (un 1/8, o el 6/8 que avisa al final de la línea): dos anillos, uno encima del otro,
+/// con el trazo grueso de otra cifra encima y nada debajo. A dos blancas de un acorde les asoma la plica.
+fn drop_eights(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut Vec<Note>) {
+    notes.retain(|n| {
+        let sp = staves[n.staff].sp;
+        let half = (0.85 * sp) as usize;
+        let cx = n.x.round() as usize;
+        if !n.hollow || cx < half || cx + half >= w || n.y < 3.0 * sp || n.y + 3.0 * sp >= h as f32 {
+            return true;
+        }
+        let row = |y: f32| &clean[y.round() as usize * w + cx - half..=y.round() as usize * w + cx + half];
+        let ring = |y: f32| {
+            let r = row(y);
+            let core = (0.12 * sp) as usize;
+            r[half - core..=half + core].iter().all(|&p| p == 0) && r[..half].contains(&1) && r[half..].contains(&1)
+        };
+        let ink = |y: f32| row(y).iter().filter(|&&p| p == 1).count() as f32;
+        let rows = |a: f32, b: f32| (0..=8).map(move |k| a + (b - a) * k as f32 / 8.0);
+        let eight = |top: f32, low: f32| {
+            ring(top) && ring(low) && rows(low + 0.85 * sp, low + 1.1 * sp).all(|y| ink(y) <= 0.1 * sp) && rows(top - 1.6 * sp, top - 0.8 * sp).filter(|&y| ink(y) >= 0.4 * sp).count() >= 7
+        };
+        // (la cifra de abajo de un compás llena la mitad de abajo del pentagrama, y no tiene plica a un lado)
+        let low = (staves[n.staff].bottom - n.y) / sp;
+        if !(0.2..=1.8).contains(&low) {
+            return true;
+        }
+        let (ya, yb) = ((n.y - 3.0 * sp) as usize, (n.y + 3.0 * sp) as usize);
+        let stem = (cx - half..=cx + half).filter(|x| x.abs_diff(cx) as f32 >= 0.35 * sp).any(|x| runs_in(clean, w, x, ya, yb).iter().any(|r| (r.1 - r.0 + 1) as f32 >= 2.2 * sp));
+        stem || !(eight(n.y, n.y + 1.05 * sp) || eight(n.y - 1.05 * sp, n.y))
     });
 }
 
@@ -3540,6 +3573,19 @@ fn clef_kind(clean: &[u8], w: usize, comps: &[Comp], c: &Comp, s: &Staff) -> Opt
     let (up, down) = ((c.y0 as f32 - s.top) / sp, (c.y1 as f32 - s.top) / sp);
     let stem = |least: f32| (c.x0..=c.x1).any(|x| runs_in(clean, w, x, c.y0, c.y1).iter().any(|&(a, b)| (b - a + 1) as f32 >= least * sp));
     if (1.5..=3.4).contains(&cw) && (2.2..=3.4).contains(&(ch / cw)) && ch >= 4.2 {
+        // (dos notas de dos voces unidas acaban, por arriba o por abajo, en una plica sola y recta; una clave, en un rizo)
+        let bare = |ya: usize, yb: usize| {
+            let ends: Vec<(usize, usize)> = (ya..=yb).filter_map(|y| {
+                let mut xs = (c.x0..=c.x1).filter(|&x| clean[y * w + x] == 1);
+                xs.next().map(|a| (a, xs.last().unwrap_or(a)))
+            }).collect();
+            let (a, b) = ends.iter().fold((usize::MAX, 0), |m, e| (m.0.min(e.0), m.1.max(e.1)));
+            !ends.is_empty() && (b - a + 1) as f32 <= 0.3 * sp
+        };
+        let end = (0.9 * sp) as usize;
+        if bare(c.y0, c.y0 + end) || bare(c.y1 - end, c.y1) {
+            return None;
+        }
         // (su palo puede medir algo más que el límite, pero entonces se tienen que ver los rizos a la altura de la 2.ª línea:
         // una fila los corta al menos tres veces, y dos notas de dos voces unidas, no)
         let curls = |y: usize| (c.x0..=c.x1).filter(|&x| clean[y * w + x] == 1 && (x == c.x0 || clean[y * w + x - 1] == 0)).count() >= 3;
@@ -3889,7 +3935,18 @@ fn find_meters(clean: &[u8], w: usize, comps: &[Comp], s: &Staff) -> Vec<(f32, f
         let (x0, x1, y0, y1) = (c.x0 as f32, c.x1 as f32, c.y0 as f32, c.y1 as f32);
         let bw = x1 - x0;
         // (en la letra manuscrita las cifras son más altas que el pentagrama)
-        let tall = y1 - y0 > 4.3 * sp && bw >= 1.3 * sp;
+        // (dos corcheas unidas, tan altas como dos cifras, tienen dos plicas finas y separadas)
+        let long: Vec<bool> = (c.x0..=c.x1).map(|x| runs_in(clean, w, x, c.y0, c.y1).iter().any(|r| (r.1 - r.0 + 1) as f32 >= 1.8 * sp)).collect();
+        let mut at = 0;
+        let mut thin = Vec::new();
+        for g in long.chunk_by(|a, b| a == b) {
+            if g[0] && g.len() as f32 <= 0.22 * sp {
+                thin.push(at);
+            }
+            at += g.len();
+        }
+        let stems = thin.len() == 2 && (thin[1] - thin[0]) as f32 >= 0.8 * sp;
+        let tall = y1 - y0 > 4.3 * sp && bw >= 1.3 * sp && !stems;
         let near = |d: f32| d.abs() < if tall { 0.75 } else { 0.45 } * sp;
         if x0 > s.x0 && x1 < right && near(y0 - s.top) && near(y1 - s.bottom) && bw >= 0.7 * sp && bw <= 3.0 * sp && (c.area as f32) < 0.75 * bw * (y1 - y0) && digit_like(clean, w, c.x0, c.x1, c.y0, c.y1, if tall { 1.25 * sp } else { sp }) && !leaning_sharp(clean, w, (c.x0, c.y0, c.x1, c.y1), sp) {
             out.push((x0, x1));
@@ -4239,7 +4296,9 @@ fn pen_half(img: &[u8], w: usize, pix: &[usize], (y0, y1): (usize, usize), sp: f
             (mid.saturating_sub(side)..=mid + side).filter(|&y| y * w + x < img.len() && img[y * w + x] == 1).any(|y| {
                 let up = (1..=y).take_while(|&k| img[(y - k) * w + x] == 1).count();
                 let down = (1..).take_while(|&k| (y + k) * w + x < img.len() && img[(y + k) * w + x] == 1).count();
-                (up + down + 1) as f32 >= 2.3 * sp
+                // (la plica asoma sola y fina; en el 8 de un compás, los bordes de los dos anillos y la cifra de arriba son gruesos)
+                let thin = |y: usize| (1..=x).take_while(|&k| img[y * w + x - k] == 1).count() + (1..w - x).take_while(|&k| img[y * w + x + k] == 1).count() < (0.35 * sp) as usize;
+                (up + down + 1) as f32 >= 2.3 * sp && (y - up..=y + down).filter(|&y| thin(y)).count() as f32 >= 0.7 * sp
             })
         })
     });
