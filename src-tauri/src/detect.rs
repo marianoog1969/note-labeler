@@ -610,7 +610,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         if notes.iter().any(|n| n.staff == si && (n.x - hh.cx).abs() < 0.7 * sp && (n.y - ny).abs() < 0.7 * sp) {
             continue;
         }
-        if !has_ledger(&bin, &bin_line, w, h, s, step, hh.cx) || in_word(&comps0, &hh, s) || chord_letter(&clean0, w, h, &hh, s) || tempo_figure(&equals, hh.x0, hh.x1, hh.cy, s, &rhy_src) {
+        if !has_ledger(&bin, &bin_line, w, h, s, step, hh.cx) || in_word(&comps0, &hh, s) || chord_letter(&bin, w, h, &hh, s) || tempo_figure(&equals, hh.x0, hh.x1, hh.cy, s, &rhy_src) {
             continue;
         }
         if let Some(hx) = header_ends[si] {
@@ -952,6 +952,8 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             [0.0, 0.25, -0.25].iter().find_map(|d| {
                 let c = Comp { x0: r.0, x1: r.1, y0: 0, y1: 0, area: 1, sx: notes[g].x, sy: r.2 + d * sp, wide_scan: false };
                 typed_head(&clean0, w, h, &c, 1.06 * sp, (0.95, 0.4)).map(|c| (c.x0, c.x1, c.sy / c.area as f32)).filter(|c| stem_run(&bin_line, w, h, c.0.saturating_sub(edge), c.1 + edge, c.2, sp).is_some()).map(|c| c.2)
+                    // (la cabeza de al lado, en un acorde, ya está contada)
+                    .filter(|cy| (0..notes.len()).all(|o| o == g || notes[o].staff != notes[g].staff || (notes[o].x - notes[g].x).abs() > 0.7 * sp || (notes[o].y - cy).abs() > 0.4 * sp))
             })
         };
         // (una cabeza de adorno pegada a la barra que tiene debajo forma otro bulto: la barra le sale por los dos lados)
@@ -3228,22 +3230,23 @@ fn flag_at_barline(bin: &[u8], w: usize, h: usize, staves: &[Staff], hh: &Hollow
 
 /// ¿Es la panza de la letra de un acorde («B♭», «D7») encima del pentagrama? A su izquierda sube un palo recto de la altura
 /// de una mayúscula: más corto que una plica y más alto que el borde de una cabeza.
-fn chord_letter(clean: &[u8], w: usize, h: usize, hh: &Hollow, s: &Staff) -> bool {
+fn chord_letter(bin: &[u8], w: usize, h: usize, hh: &Hollow, s: &Staff) -> bool {
     let sp = s.sp;
     if hh.cy > s.top - 0.4 * sp {
         return false;
     }
     let (ya, yb) = ((hh.cy - 3.0 * sp).max(0.0) as usize, ((hh.cy + 3.0 * sp) as usize).min(h - 1));
+    // (en la imagen entera: al borrar las líneas adicionales, la plica de una blanca queda en trozos de ese tamaño)
     let (row, hole) = (hh.cy.round() as usize, hh.x0 + 1);
     // (el palo es recto: el borde de dos redondas en tercera va en curva)
     let straight = |x: usize, a: usize, b: usize| {
-        let edge = |y: usize| (0..x).take_while(|&k| clean[y * w + x - k] == 1).count();
+        let edge = |y: usize| (0..x).take_while(|&k| bin[y * w + x - k] == 1).count();
         let (lo, hi) = (a + 1..b).map(edge).fold((usize::MAX, 0), |(lo, hi), e| (lo.min(e), hi.max(e)));
         hi <= lo + 1 && hi as f32 <= 0.4 * sp
     };
     (hh.x0.saturating_sub((0.3 * sp) as usize)..=hh.x0).any(|x| {
         // (sin blanco entre el palo y el hueco: el de un becuadro va aparte)
-        (x..hole).all(|q| clean[row * w + q] == 1) && runs_in(clean, w, x, ya, yb).iter().any(|&(a, b)| (a as f32) < hh.cy && b as f32 > hh.cy && (1.5 * sp..=2.3 * sp).contains(&((b - a + 1) as f32)) && straight(x, a, b))
+        (x..hole).all(|q| bin[row * w + q] == 1) && runs_in(bin, w, x, ya, yb).iter().any(|&(a, b)| (a as f32) < hh.cy && b as f32 > hh.cy && (1.5 * sp..=2.3 * sp).contains(&((b - a + 1) as f32)) && straight(x, a, b))
     })
 }
 
