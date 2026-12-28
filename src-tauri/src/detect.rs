@@ -1203,6 +1203,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     }
     // Acorde con dos notas seguidas, una a cada lado de la plica: los puntillos van todos en columna detrás de las de la
     // derecha, y los de las cabezas de la izquierda quedan lejos de ellas. Las de una misma plica duran todas lo mismo.
+    let mut lent: Vec<(f32, f32, i8)> = Vec::new();
     for i in (0..notes.len()).filter(|&i| notes[i].dots == 0 && notes[i].stem && notes[i].dir != 0).collect::<Vec<_>>() {
         let sp = staves[notes[i].staff].sp;
         let across = |a: &Note, b: &Note| (0.7..1.5).contains(&((b.x - a.x) / sp)) && b.step.abs_diff(a.step) == 1;
@@ -1214,7 +1215,11 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let left: Vec<&Note> = notes.iter().filter(|b| same(b) && (b.x - notes[i].x).abs() < 0.4 * sp).collect();
         let right: Vec<&Note> = notes.iter().filter(|b| same(b) && (0.7..1.5).contains(&((b.x - notes[i].x) / sp))).collect();
         if left.iter().any(|a| right.iter().any(|b| across(a, b))) {
-            notes[i].dots = right.iter().map(|b| b.dots).max().unwrap_or(0);
+            let dots = right.iter().map(|b| b.dots).max().unwrap_or(0);
+            if dots > 0 {
+                lent.push((notes[i].x, notes[i].y, notes[i].dir));
+            }
+            notes[i].dots = dots;
         }
     }
     // dos redondas iguales pegadas, una de cada voz: el puntillo, a la derecha de las dos, es de ambas
@@ -1292,6 +1297,10 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         rhy_src.retain(|_| !*k.next().unwrap());
     }
     share_chord_rhythm(&bin_line, &clean0, w, h, &staves, &rhy_src, &note_boxes, &mut notes, small_font);
+    // (si al final su plica era la del otro lado, es otra voz y el puntillo no es suyo)
+    for n in notes.iter_mut().filter(|n| lent.iter().any(|l| l.0 == n.x && l.1 == n.y && l.2 == -n.dir)) {
+        n.dots = 0;
+    }
     // una sola cabeza para dos voces (la guitarra: un bajo con puntillo y el arpegio que sale de él): lleva una plica barrada y otra,
     // hacia el otro lado, sin nada. El puntillo es de la larga, salvo que la barrada sea la primera de un ritmo con puntillo.
     for i in (0..notes.len()).filter(|&i| notes[i].dots > 0 && notes[i].beams > 0 && notes[i].dir != 0).collect::<Vec<_>>() {
@@ -1301,8 +1310,10 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let uneven = after.is_some_and(|m| m.x < n.x + 9.0 * sp && m.beams > n.beams);
         let edge = if n.dir == 1 { rhy_src[i].0 } else { rhy_src[i].1 };
         // (si la siguiente también lleva puntillo, 9/16, el puntillo es de las dos; en un acorde, por ese lado siguen las otras cabezas)
-        let dotted = after.is_some_and(|m| m.x < n.x + 9.0 * sp && m.beams == n.beams && m.dots == n.dots);
-        let chord = notes.iter().any(|m| m.staff == n.staff && !m.hollow && m.beams == n.beams && (m.x - n.x).abs() < 0.3 * sp && (0.8..=2.2).contains(&((m.y - n.y) * n.dir as f32 / sp)));
+        // (y el puntillo no es de la otra voz, apartada a la derecha)
+        let beside = notes.iter().any(|m| m.staff == n.staff && m.dir == -n.dir && m.dots > 0 && (0.7..1.7).contains(&((m.x - n.x) / sp)) && (m.y - n.y).abs() < 1.8 * sp);
+        let dotted = !beside && after.is_some_and(|m| m.x < n.x + 9.0 * sp && m.beams == n.beams && m.dots == n.dots);
+        let chord = !beside && notes.iter().any(|m| m.staff == n.staff && !m.hollow && m.beams == n.beams && (m.x - n.x).abs() < 0.3 * sp && (0.8..=2.2).contains(&((m.y - n.y) * n.dir as f32 / sp)));
         if !uneven && !dotted && !chord && plain_stem(&bin_line, w, h, edge, rhy_src[i].2, -n.dir, sp) {
             notes[i].dots = 0;
         }
@@ -1423,7 +1434,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         notes.retain(|n| !(n.hollow && n.y > staves[n.staff].bottom + 0.8 * staves[n.staff].sp && !below(n, staves[n.staff].sp) && inside_p(&bin, w, h, n, staves[n.staff].sp)));
         // (dos redondas a distancia de tercera también hacen un trazo grueso y alto a la derecha)
         let whites: Vec<(f32, f32)> = notes.iter().filter(|n| n.hollow).map(|n| (n.x, n.y)).collect();
-        let pair = |n: &Note, sp: f32| whites.iter().any(|q| (q.0 - n.x).abs() < 0.3 * sp && (0.8 * sp..1.3 * sp).contains(&(q.1 - n.y)));
+        let pair = |n: &Note, sp: f32| whites.iter().any(|q| (q.0 - n.x).abs() < 0.3 * sp && (0.8 * sp..1.3 * sp).contains(&(q.1 - n.y).abs()));
         notes.retain(|n| !inside(n.staff, n.x) && !(n.hollow && !pair(n, staves[n.staff].sp) && n.y > staves[n.staff].top && n.y < staves[n.staff].bottom && inside_four(&bin, w, h, n, staves[n.staff].sp)));
         // clave y armadura: sus signos (un sostenido tiene «plica») no son notas
         notes.retain(|n| header_ends[n.staff].map_or(true, |hx| n.x > hx as f32 + 0.3 * staves[n.staff].sp));
