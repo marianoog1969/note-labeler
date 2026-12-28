@@ -1421,7 +1421,10 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let heads: Vec<(f32, f32)> = notes.iter().map(|n| (n.x, n.y)).collect();
         let below = |n: &Note, sp: f32| heads.iter().any(|h| (h.0 - n.x).abs() < 1.5 * sp && (0.3 * sp..2.2 * sp).contains(&(h.1 - n.y)));
         notes.retain(|n| !(n.hollow && n.y > staves[n.staff].bottom + 0.8 * staves[n.staff].sp && !below(n, staves[n.staff].sp) && inside_p(&bin, w, h, n, staves[n.staff].sp)));
-        notes.retain(|n| !inside(n.staff, n.x) && !(n.hollow && n.y > staves[n.staff].top && n.y < staves[n.staff].bottom && inside_four(&bin, w, h, n, staves[n.staff].sp)));
+        // (dos redondas a distancia de tercera también hacen un trazo grueso y alto a la derecha)
+        let whites: Vec<(f32, f32)> = notes.iter().filter(|n| n.hollow).map(|n| (n.x, n.y)).collect();
+        let pair = |n: &Note, sp: f32| whites.iter().any(|q| (q.0 - n.x).abs() < 0.3 * sp && (0.8 * sp..1.3 * sp).contains(&(q.1 - n.y)));
+        notes.retain(|n| !inside(n.staff, n.x) && !(n.hollow && !pair(n, staves[n.staff].sp) && n.y > staves[n.staff].top && n.y < staves[n.staff].bottom && inside_four(&bin, w, h, n, staves[n.staff].sp)));
         // clave y armadura: sus signos (un sostenido tiene «plica») no son notas
         notes.retain(|n| header_ends[n.staff].map_or(true, |hx| n.x > hx as f32 + 0.3 * staves[n.staff].sp));
     }
@@ -4771,6 +4774,12 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                     }
                 }
                 if touches_edge {
+                    continue;
+                }
+                // (cada hueco lo mira el pentagrama más cercano, que es cuyas líneas pueden partirlo)
+                let (hx, hy) = (sx / area as f32, sy / area as f32);
+                let far = |q: &Staff| (q.top - hy).max(hy - q.bottom).max(0.0);
+                if staves.iter().any(|q| hx >= q.x0 && hx <= q.x1 && far(q) < far(s)) {
                     continue;
                 }
                 pix.iter().for_each(|&i| seen[i] = DONE);
