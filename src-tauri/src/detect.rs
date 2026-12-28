@@ -1090,8 +1090,9 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             if notes[k].step.rem_euclid(2) == 0 { at(-0.5 * sp) || at(0.5 * sp) } else { at(0.0) }
         };
         if notes[i].dots > 0 && (0..notes.len()).any(|j| rival(j) && !another(j)) {
-            let dots = another(i) as u8;
-            notes[i].dots = dots;
+            if !another(i) {
+                notes[i].dots = 0;
+            }
         }
     }
     // Blanca de la voz de abajo con la cabeza de la otra voz a su derecha, más baja: la plica que sube a su lado es de la otra
@@ -1278,7 +1279,10 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let after = notes.iter().filter(|m| m.staff == n.staff && m.dir == n.dir && m.beams > 0 && m.x > n.x + 0.8 * sp).min_by(|a, b| a.x.total_cmp(&b.x));
         let uneven = after.is_some_and(|m| m.x < n.x + 9.0 * sp && m.beams > n.beams);
         let edge = if n.dir == 1 { rhy_src[i].0 } else { rhy_src[i].1 };
-        if !uneven && plain_stem(&bin_line, w, h, edge, rhy_src[i].2, -n.dir, sp) {
+        // (si la siguiente también lleva puntillo, 9/16, el puntillo es de las dos; en un acorde, por ese lado siguen las otras cabezas)
+        let dotted = after.is_some_and(|m| m.x < n.x + 9.0 * sp && m.beams == n.beams && m.dots == n.dots);
+        let chord = notes.iter().any(|m| m.staff == n.staff && !m.hollow && (m.x - n.x).abs() < 0.3 * sp && (0.8..=2.2).contains(&((m.y - n.y) * n.dir as f32 / sp)));
+        if !uneven && !dotted && !chord && plain_stem(&bin_line, w, h, edge, rhy_src[i].2, -n.dir, sp) {
             notes[i].dots = 0;
         }
     }
@@ -8498,8 +8502,19 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             // (o más: negra y cuatro corcheas, dos corcheas y dos negras...)
             if inside.len() == n || n == 3 && (2..=8).contains(&inside.len()) && adds_three(inside[0]..inside[0] + inside.len()) {
                 (span, found) = (inside[0]..inside[0] + inside.len(), true);
-            } else if even {
-                continue;
+            } else {
+                // (o sólo las de la voz de ese lado: la otra tiene a la vez sus notas largas y sus silencios)
+                let dir = if notes.iter().filter(|q| q.staff == si && q.x > bl && q.x < br).all(|q| q.y > cy) { 1 } else { -1 };
+                let mut own: Vec<usize> = (0..notes.len()).filter(|&i| notes[i].staff == si && notes[i].dir == dir && notes[i].x > bl - 0.5 * sp && notes[i].x < br + 0.7 * sp).collect();
+                own.sort_by(|&a, &b| notes[a].x.total_cmp(&notes[b].x));
+                let columns = 1 + own.windows(2).filter(|p| notes[p[1]].x - notes[p[0]].x > 0.5 * sp).count();
+                if n >= 4 && !own.is_empty() && columns == n && own.iter().all(|&i| note_value(&notes[i]) == note_value(&notes[own[0]])) {
+                    own.into_iter().for_each(|i| notes[i].tuplet = n as u8);
+                    continue;
+                }
+                if even {
+                    continue;
+                }
             }
         }
         // un seisillo de corchea y cuatro semicorcheas son cinco notas: las que une la barra, y no la de al lado
@@ -8817,6 +8832,11 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                     continue;
                 }
             }
+            // quince iguales en el tiempo de doce («15»): es lo mismo que cinco en el de cuatro
+            if n == 15 && group.iter().all(|s| s.tuplet == 0 && s.value == group[0].value) && fifteen(comps, clean, w, (group[0].x + group[14].x) / 2.0, &staves[si], group.iter().flat_map(|s| &s.notes).map(|&i| notes[i].y)) {
+                hits.push((all(group), 5));
+                continue;
+            }
             if !matches!(n, 2..=9) {
                 continue;
             }
@@ -8834,11 +8854,44 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 }
                 continue;
             }
-            let Some(d) = digit(group) else { continue };
+            // (la de un grupo de 5, 6 o 7 iguales también puede ir por el lado de las cabezas)
+            let under = || {
+                let sp = staves[si].sp;
+                let mid = (group[0].x + group[n - 1].x) / 2.0;
+                let ns = || group.iter().flat_map(|s| &s.notes).map(|&i| &notes[i]);
+                let dir = ns().next().map_or(0, |n| n.dir);
+                if !(5..=7).contains(&n) || !equal || dir == 0 || !ns().all(|n| n.dir == dir) {
+                    return None;
+                }
+                let edge = if dir > 0 { ns().map(|n| n.y).fold(f32::MIN, f32::max) } else { ns().map(|n| n.y).fold(f32::MAX, f32::min) };
+                let read = |c: &&Comp| {
+                    let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
+                    let (cx, cy) = ((c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0);
+                    let off = (cy - edge) * dir as f32 / sp;
+                    (cx - mid).abs() < 0.5 * sp && (1.0..5.0).contains(&off) && (cy < staves[si].top || cy > staves[si].bottom) && (0.5..=1.3).contains(&cw) && (0.9..=1.7).contains(&ch)
+                        && [clean, bin].iter().any(|img| italic_digit(img, w, c) == Some(n as u8))
+                };
+                let beside = |c: &Comp| {
+                    comps.iter().any(|o| {
+                        let (oh, gap) = ((o.y1 - o.y0 + 1) as f32 / sp, (o.x0 as f32 - c.x1 as f32).max(c.x0 as f32 - o.x1 as f32) / sp);
+                        (0.4..3.0).contains(&oh) && ((o.x1 - o.x0 + 1) as f32) < 3.0 * sp && gap > 0.0 && gap < 1.3 && o.y1 >= c.y0 && o.y0 <= c.y1
+                    })
+                };
+                // (puede salir en dos trozos)
+                let mut parts = comps.iter().filter(|c| {
+                    let off = ((c.y0 + c.y1) as f32 / 2.0 - edge) * dir as f32 / sp;
+                    c.x0 as f32 > mid - 1.1 * sp && (c.x1 as f32) < mid + 1.1 * sp && (0.8..5.2).contains(&off) && ((c.y1 - c.y0 + 1) as f32) < 1.7 * sp
+                });
+                let first = *parts.next()?;
+                let whole = parts.fold(first, |f, c| Comp { x0: f.x0.min(c.x0), y0: f.y0.min(c.y0), x1: f.x1.max(c.x1), y1: f.y1.max(c.y1), area: f.area + c.area, ..f });
+                let found = [whole].iter().chain(comps).filter(read).any(|c| !beside(c));
+                found.then_some(n as u8)
+            };
+            let Some(d) = digit(group).or_else(under) else { continue };
             // con otro número de notas, un dosillo o un cuatrillo tienen que sumar tantas iguales (dos semicorcheas y corchea)
             let unit = (group.iter().map(|s| s.value).sum::<f32>() / d as f32).log2();
             let split = matches!(d, 2 | 4) && n > d as usize && n <= 2 * d as usize && !equal && (unit - unit.round()).abs() < 1e-3;
-            if d as usize == n && n != 6 && n != 8 || split {
+            if d as usize == n && n != 8 && (n != 6 || digit(group).is_none()) || split {
                 hits.push((all(group), d));
             }
         }
@@ -8848,6 +8901,23 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
             notes[i].tuplet = n;
         }
     }
+}
+
+/// ¿Hay un «15» centrado en `mid`, por encima o por debajo de unas notas a esas alturas?
+fn fifteen(comps: &[Comp], clean: &[u8], w: usize, mid: f32, s: &Staff, ys: impl Iterator<Item = f32>) -> bool {
+    let sp = s.sp;
+    let (top, low) = ys.fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)));
+    let size = |c: &Comp| ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
+    comps.iter().filter(|c| (c.x0 as f32 - mid).abs() < 1.4 * sp && (0.8..=1.7).contains(&size(c).1) && (0.5..=1.3).contains(&size(c).0)).any(|five| {
+        let cy = (five.y0 + five.y1) as f32 / 2.0;
+        let near = cy > top - 9.0 * sp && cy < top - 1.5 * sp || cy < low + 9.0 * sp && cy > low + 1.5 * sp;
+        near && italic_digit(clean, w, five) == Some(5)
+            && comps.iter().any(|one| {
+                let ((ow, oh), gap) = (size(one), five.x0 as f32 - one.x1 as f32);
+                ow <= 0.95 && ow < 0.72 * oh && (oh - size(five).1).abs() < 0.3 && one.x0 < five.x0 && gap > -0.3 * sp && gap < 0.5 * sp && one.y0.abs_diff(five.y0) as f32 <= 0.3 * sp
+                    && ((one.x0 + five.x1) as f32 / 2.0 - mid).abs() < 1.2 * sp
+            })
+    })
 }
 
 /// Tresillos sin su «3»: en piano y en partituras largas la cifra sólo se escribe en los primeros grupos y se sobrentiende
@@ -8954,7 +9024,8 @@ fn implied_tuplets(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
         notes[i].tuplet = 3;
     }
     let mut mark = |s: &Slot| {
-        for &i in &s.notes {
+        // (la blanca de otra voz que empieza a la vez no es del tresillo)
+        for &i in s.notes.iter().filter(|&&i| !notes[i].hollow || s.notes.iter().all(|&j| notes[j].hollow)).collect::<Vec<_>>() {
             notes[i].tuplet = 3;
         }
         for &i in &s.rests {
@@ -9664,7 +9735,17 @@ fn find_repeats(clean: &[u8], w: usize, h: usize, s: &Staff) -> Vec<(f32, String
             _ => groups.push((x, x)),
         }
     }
+    // junto a una sola barra fina no hay repetición: son los puntillos de un acorde
+    let (ya, yb) = (s.top.max(0.0) as usize, (s.bottom as usize).min(h - 1));
+    let single = |gl: f32, gr: f32| {
+        let (xa, xb) = ((gl - 1.3 * sp).max(0.0) as usize, ((gr + 1.3 * sp) as usize).min(w - 1));
+        let full = |x: usize| (ya..=yb).filter(|&y| clean[y * w + x] == 1).count() * 10 >= (yb - ya) * 7;
+        !s.wavy && !s.worn && gr - gl < 0.3 * sp && ((xa..=xb).filter(|&x| full(x)).count() as f32) < (0.3 * sp).max(3.5)
+    };
     for &(gl, gr) in &groups {
+        if single(gl, gr) {
+            continue;
+        }
         for (name, edge, dir) in [("start", gr, 1.0f32), ("end", gl, -1.0f32)] {
             let mut d = 0.3 * sp;
             let skip = if dir > 0.0 { -1 } else { 1 };
