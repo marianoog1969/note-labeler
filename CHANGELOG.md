@@ -4,6 +4,8 @@ Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) par
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
 ## Sin publicar
+- Tresillos con el «3» impreso que no se aplicaba: cuando una ligadura o un regulador cruza o toca la cifra, cuando está pegada a la letra de la canción o a su corchete, cuando el corchete abarca una corchea y una negra de una de las dos voces, y cuando el grupo lleva acordes con notas a distancia de segunda.
+- Banco nuevo en `bench_abc.py`: `sackpipa`, melodías para la gaita sueca (repositorio con licencia MIT; las partituras no se copian aquí).
 - Cambios de clave a mitad de línea (de sol a fa y al revés, como en la mano izquierda del piano): hasta ahora se quedaba la clave del comienzo y todas las notas que seguían salían con el nombre cambiado. Vale para los nombres, la reproducción y el MusicXML.
 - Claves de do en 3.ª (viola) y en 4.ª (tenor, violonchelo agudo, fagot), al comienzo y a mitad de línea, con sus armaduras: antes se leían con la clave del pentagrama de arriba. También se leen armaduras de siete sostenidos en LilyPond.
 - En 216 obras de Mozart, Joplin, lieder y cuartetos de cuerda (75.290 notas), nombres mal 4.918 → 11.
