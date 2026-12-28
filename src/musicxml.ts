@@ -1,6 +1,6 @@
 // Exportación a MusicXML (score-partwise 3.1): una parte, un compás por cada compás de la partitura.
 import { METERS, durOf, kindOf, restDur, tupRatio, type MeterId } from "./rhythm";
-import { keyAt, type Resolved, type StaffSetup } from "./names";
+import { clefAt, keyAt, type Clef, type Resolved, type StaffSetup } from "./names";
 import type { NoteState, Rest, Staff } from "./types";
 import { groupSystems } from "./systems";
 
@@ -18,6 +18,9 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const dotsXml = (d: number) => (d >= 2 ? "<dot/><dot/>" : d === 1 ? "<dot/>" : "");
 const tupXml = (t: number) => { if (!t) return ""; const q = tupRatio(t); return `<time-modification><actual-notes>${q.actual}</actual-notes><normal-notes>${q.normal}</normal-notes></time-modification>`; };
 const DIV = 24; // divisiones por negra (1 semicorchea = 6, 1 fusa = 3)
+
+const CLEF_SIGN: Record<Clef, [string, number]> = { treble: ["G", 2], bass: ["F", 4], alto: ["C", 3], tenor: ["C", 4] };
+const clefXml = (c: Clef) => `<clef><sign>${CLEF_SIGN[c][0]}</sign><line>${CLEF_SIGN[c][1]}</line></clef>`;
 
 interface Item {
   x: number;
@@ -82,7 +85,7 @@ export function buildMusicXml(pages: XmlPage[], title: string, bpm: number, mete
     out += `<part id="P${partIdx + 1}">\n`;
     let mnum = 0;
     let lastKey: number | null = null;
-    let lastClef: string | null = null;
+    let lastClef: Clef | null = null;
     const tiePendingL = [new Set<number>(), new Set<number>()]; // por voz: alturas MIDI que llegan ligadas desde la nota anterior
     pages.forEach((pg, pi) => {
       for (const grp of groupSystems(pg.staves)) {
@@ -93,20 +96,21 @@ export function buildMusicXml(pages: XmlPage[], title: string, bpm: number, mete
         for (let bi = 0; bi < nMeas; bi++) {
           mnum += 1;
           out += `<measure number="${mnum}">\n`;
-          // (la armadura puede cambiar dentro de la línea; un compás sin nada escrito sigue con la que hubiera)
+          // (la armadura y la clave pueden cambiar dentro de la línea; un compás sin nada escrito sigue con la que hubiera)
           const firstX = (own[bi] ?? []).flat().reduce((x, it) => Math.min(x, it.x), Infinity);
           const barKey = Number.isFinite(firstX) ? keyAt(setup, firstX) : bi === 0 || lastKey === null ? setup.key : lastKey;
           const needKey = lastKey !== barKey;
-          const needClef = lastClef !== setup.clef;
-          if (mnum === 1 || needKey || (bi === 0 && needClef)) {
+          const barClef = Number.isFinite(firstX) ? clefAt(setup, firstX) : bi === 0 || lastClef === null ? setup.clef : lastClef;
+          const needClef = lastClef !== barClef;
+          if (mnum === 1 || needKey || needClef) {
             out += `<attributes>`;
             if (mnum === 1) out += `<divisions>${DIV}</divisions>`;
             if (needKey) out += `<key><fifths>${barKey}</fifths></key>`;
             if (mnum === 1) out += `<time><beats>${m.num}</beats><beat-type>${m.den}</beat-type></time>`;
-            if (needClef) out += setup.clef === "treble" ? `<clef><sign>G</sign><line>2</line></clef>` : `<clef><sign>F</sign><line>4</line></clef>`;
+            if (needClef) out += clefXml(barClef);
             out += `</attributes>\n`;
             lastKey = barKey;
-            lastClef = setup.clef;
+            lastClef = barClef;
           }
           if (mnum === 1 && partIdx === 0) out += `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${bpm}</per-minute></metronome></direction-type><sound tempo="${bpm}"/></direction>\n`;
           const lanes = own[bi];
@@ -126,6 +130,11 @@ export function buildMusicXml(pages: XmlPage[], title: string, bpm: number, mete
               if (back > 0) out += `<backup><duration>${back}</duration></backup>\n`;
             }
             for (const it of items) {
+              const itClef = clefAt(setup, it.x);
+              if (lane === 0 && itClef !== lastClef) {
+                out += `<attributes>${clefXml(itClef)}</attributes>\n`;
+                lastClef = itClef;
+              }
               const ticks = Math.max(1, Math.round(it.dur * (DIV / 4)));
               if (it.rest) {
                 out += `<note><rest/><duration>${ticks}</duration>${voiceXml}<type>${TYPE[it.rest.kind]}</type>${dotsXml(it.rest.dots)}${tupXml(it.rest.tuplet)}</note>\n`;

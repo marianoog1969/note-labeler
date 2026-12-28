@@ -3,6 +3,24 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Cambios de clave a mitad de línea (de sol a fa y al revés, como en la mano izquierda del piano): hasta ahora se quedaba la clave del comienzo y todas las notas que seguían salían con el nombre cambiado. Vale para los nombres, la reproducción y el MusicXML.
+- Claves de do en 3.ª (viola) y en 4.ª (tenor, violonchelo agudo, fagot), al comienzo y a mitad de línea, con sus armaduras: antes se leían con la clave del pentagrama de arriba. También se leen armaduras de siete sostenidos en LilyPond.
+- En 216 obras de Mozart, Joplin, lieder y cuartetos de cuerda (75.290 notas), nombres mal 4.918 → 11.
+- En PDF reales (1.972 páginas), 62 pentagramas en clave de fa que se leían en clave de sol, y 8 notas falsas dentro de la clave de sol.
+- Banco nuevo `bench_claves.py`: mide el nombre de cada nota.
+- Partituras hechas con MuseScore, el programa de casi todos los PDF que circulan, también con su letra manuscrita de jazz (MuseJazz): sostenidos, bemoles, becuadros, blancas, claves, cifras de compás, corchetes y calderones de esa letra, y las alteraciones entre paréntesis cuando el paréntesis roza el signo. En 42 bancos (235.638 notas), duraciones mal 6.835 → 1.516, notas perdidas 2.726 → 1.321, alteraciones mal 1.273 → 477 y notas falsas 341 → 165; las perdidas que quedan son sobre todo percusión, que no se lee a propósito.
+- Partituras de las webs (abcjs y OpenSheetMusicDisplay): barras partidas muy cortas, puntillos junto a una plica o una ligadura, y última línea corta de la página. En 92.250 notas, duraciones mal 736 → 376, alteraciones mal 127 → 0 y notas falsas 146 → 40.
+- Bandas de gaitas escocesas: la ligadura de los adornos ya no se cuenta como otra barra o corchete ni se lee como un silencio, y las cifras de digitación dentro del pentagrama no hacen un grupo de cinco. En 93 obras (10.355 notas), silencios falsos 159 → 0, grupos falsos 40 → 0 y duraciones mal 130 → 27.
+- Bancos nuevos: `bench_musescore.py`, `bench_web.py` y, en `bench_abc.py`, `banda` (sin licencia, sólo en local).
+- Libros antiguos escaneados, impresos con tipos sueltos: se unen las líneas, plicas y barras que salen cortadas entre pieza y pieza antes de leer, y se reconocen las cabezas melladas, las plicas partidas y los puntillos que tocan la suciedad. En 44 páginas escaneadas de verdad (6.677 notas), las notas que se pueden cotejar con la solución pasan de 3.114 a 6.386; entre ellas, notas perdidas 787 → 73 y duraciones mal 491 → 73. Las notas de más suben de 6 a 20, casi todas porque la solución no es igual que lo impreso.
+- Guitarra española: digitaciones, números de cuerda en un círculo y letras de cejilla que se tomaban por la cifra de un tresillo; blancas y redondas graves sobre líneas adicionales; bajos que comparten cabeza con la melodía; puntillos de los bajos por debajo del pentagrama; tresillos que sólo se marcan en los primeros compases. En 90 obras de Tárrega, Sor, Aguado, Giuliani, Carcassi y Carulli (29.704 notas), notas perdidas 75 → 18 y duraciones mal 609 → 49. Las cabezas compartidas que se leen con el valor de la otra voz pasan de 23 a 76.
+- Dos gaitas en un pentagrama: la segunda voz con plicas muy cortas, encajada bajo la primera; la nota que roza la barra de la otra gaita, y el becuadro pegado a una barra.
+- Música popular: grupeto casi pegado a la plica, tresillo con el «3» dentro del pentagrama o pegado a la barra, letras y números de acorde («B♭», «Em6») leídos como notas o como la cifra de un grupo, redondas entre dos líneas, y páginas con varias canciones en las que los tresillos de una pasaban a otra de otro compás. En 231 obras de gaita y música popular (30.715 notas), 119 fallos → 0.
+- Tresillos con corchete que abarcan más de tres figuras (negra y cuatro corcheas; dos corcheas y dos negras), como en las polskas suecas: en 709 melodías (71.650 notas), duraciones mal 188 → 33.
+- En 565 PDF reales (162.567 notas), notas perdidas 813 → 765 y duraciones mal 635 → 558, sin ninguna nota falsa más.
+- Bancos nuevos: `bench_escaneos.py` (páginas escaneadas), `bench_guitarra.py` (guitarra, de Mutopia, y música popular en LilyPond) y, en `bench_abc.py`, `suecas` y `armenia`.
+
 ## 3.3.0
 - Fotos de móvil (guardadas como PDF): se aplana la hoja curvada, se corrige la perspectiva y se ponen derechas las plicas antes de leer; los nombres de las notas siguen la curva de cada pentagrama. En 38 páginas que imitan una foto (9.603 notas): notas perdidas 2.894 → 12, y en otras 38 peores (giradas, más curvadas y con la mesa alrededor), 16.
 - Letra pequeña y fotos: ya no aparece una blanca falsa entre la barra de compás y la nota que la sigue.
