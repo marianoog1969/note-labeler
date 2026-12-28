@@ -53,7 +53,7 @@ export interface Rest {
   staff: number;
   x: number;
   y: number;
-  kind: "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond";
+  kind: "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond" | "sixtyfourth";
   dots: number;
   tuplet: number;
   /** voz dentro del pentagrama */

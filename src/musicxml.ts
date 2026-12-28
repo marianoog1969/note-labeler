@@ -12,12 +12,12 @@ export interface XmlPage {
   setup: StaffSetup[];
 }
 
-const TYPE: Record<string, string> = { whole: "whole", half: "half", quarter: "quarter", eighth: "eighth", sixteenth: "16th", thirtysecond: "32nd" };
+const TYPE: Record<string, string> = { whole: "whole", half: "half", quarter: "quarter", eighth: "eighth", sixteenth: "16th", thirtysecond: "32nd", sixtyfourth: "64th" };
 const STEP = ["C", "D", "E", "F", "G", "A", "B"];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const dotsXml = (d: number) => (d >= 2 ? "<dot/><dot/>" : d === 1 ? "<dot/>" : "");
 const tupXml = (t: number) => { if (!t) return ""; const q = tupRatio(t); return `<time-modification><actual-notes>${q.actual}</actual-notes><normal-notes>${q.normal}</normal-notes></time-modification>`; };
-const DIV = 24; // divisiones por negra (1 semicorchea = 6, 1 fusa = 3)
+const DIV = 480; // divisiones por negra: enteras hasta la semifusa con puntillo y en tresillos y quintillos (1 semicorchea = 120)
 
 const CLEF_SIGN: Record<Clef, [string, number]> = { treble: ["G", 2], bass: ["F", 4], alto: ["C", 3], tenor: ["C", 4], soprano: ["C", 1], mezzo: ["C", 2], baritone: ["C", 5] };
 const clefXml = (c: Clef) => `<clef><sign>${CLEF_SIGN[c][0]}</sign><line>${CLEF_SIGN[c][1]}</line></clef>`;
