@@ -1398,6 +1398,14 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             s.clefs.iter().any(|(x, k)| !matches!(k.as_str(), "treble" | "bass") && (x - 2.7 * s.sp..x + 0.2 * s.sp).contains(&n.x))
         };
         notes.retain(|n| !(n.hollow && (c_clefs(n) || bass_loop(&comps0, &clean0, &bin, w, n, &staves[n.staff]))));
+        // ni el hueco entre dos cabezas negras de un acorde y el arpegio o la alteración de al lado
+        let black: Vec<(f32, f32)> = notes.iter().filter(|n| !n.hollow).map(|n| (n.x, n.y)).collect();
+        let gap = |n: &Note| {
+            let sp = staves[n.staff].sp;
+            let next = |k: f32| black.iter().any(|b| (0.5..1.05).contains(&((b.0 - n.x).abs() / sp)) && (0.3..0.7).contains(&(k * (b.1 - n.y) / sp)));
+            next(1.0) && next(-1.0)
+        };
+        notes.retain(|n| !(n.hollow && gap(n)));
         // (en un acorde hay otra cabeza debajo)
         let heads: Vec<(f32, f32)> = notes.iter().map(|n| (n.x, n.y)).collect();
         let below = |n: &Note, sp: f32| heads.iter().any(|h| (h.0 - n.x).abs() < 1.5 * sp && (0.3 * sp..2.2 * sp).contains(&(h.1 - n.y)));
