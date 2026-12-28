@@ -1544,10 +1544,16 @@ fn staves_from_rows(rows: &[(usize, usize, usize)]) -> Vec<Staff> {
     let mut i = 0;
     while i + 5 <= lines.len() {
         let found = five_lines(&lines, i);
-        // una barra larga a un espacio por encima parece la primera línea: gana el pentagrama que empieza debajo
+        // las barras largas a un espacio unas de otras por encima parecen las primeras líneas (las de cuatro fusas de la
+        // otra mano): gana el pentagrama que empieza debajo, si todas son más cortas que las suyas
         let beam_first = found.is_some_and(|f| {
             let len = |k: usize| (lines[k].2 - lines[k].1 + 1) as f32;
-            len(i) < 0.9 * f[1..].iter().map(|&k| len(k)).fold(f32::MAX, f32::min) && five_lines(&lines, i + 1).is_some()
+            (i + 1..f[4]).any(|n| {
+                five_lines(&lines, n).is_some_and(|g| {
+                    let least = g.iter().map(|&k| len(k)).fold(f32::MAX, f32::min);
+                    (i..n).all(|k| len(k) < 0.9 * least)
+                })
+            })
         });
         if let Some(five) = found.filter(|_| !beam_first) {
             let next = five[4] + 1;
@@ -3611,7 +3617,12 @@ fn clef_kind(clean: &[u8], w: usize, comps: &[Comp], c: &Comp, s: &Staff) -> Opt
 
 /// Los dos puntos de una clave de fa, uno encima del otro y a los lados de la 4.ª línea, que empiezan entre las columnas
 /// `xa` y `xb` (en algunas tipografías, encima de la barriga de la clave): su primera y su última columna.
-fn bass_dots(comps: &[Comp], s: &Staff, (xa, xb): (f32, f32)) -> Option<(usize, usize)> {
+fn bass_dots(comps: &[Comp], s: &Staff, span: (f32, f32)) -> Option<(usize, usize)> {
+    dots_around(comps, s, span, 1.0)
+}
+
+/// Lo mismo a los lados de la línea que está `line` espacios por debajo de la de arriba (2: la clave de fa en 3.ª).
+fn dots_around(comps: &[Comp], s: &Staff, (xa, xb): (f32, f32), line: f32) -> Option<(usize, usize)> {
     let sp = s.sp;
     let dots = |rel: std::ops::Range<f32>| {
         comps.iter().filter(move |d| {
@@ -3619,8 +3630,8 @@ fn bass_dots(comps: &[Comp], s: &Staff, (xa, xb): (f32, f32)) -> Option<(usize, 
             dw < 0.7 && dh < 0.7 && d.x0 as f32 > xa && (d.x0 as f32) < xb && rel.contains(&(((d.y0 + d.y1) as f32 / 2.0 - s.top) / sp))
         })
     };
-    let low: Vec<&Comp> = dots(1.05..1.8).collect();
-    dots(0.2..0.95).find_map(|a| low.iter().find(|b| a.x0.abs_diff(b.x0) as f32 <= 0.3 * sp).map(|b| (a.x0.min(b.x0), a.x1.max(b.x1))))
+    let low: Vec<&Comp> = dots(line + 0.05..line + 0.8).collect();
+    dots(line - 0.8..line - 0.05).find_map(|a| low.iter().find(|b| a.x0.abs_diff(b.x0) as f32 <= 0.3 * sp).map(|b| (a.x0.min(b.x0), a.x1.max(b.x1))))
 }
 
 /// Clave de do que empieza entre las columnas `xa` y `xb`: (nombre, primera y última columna). Es un palo grueso y otro fino de
@@ -4818,7 +4829,16 @@ fn detect_clef_key(bin: &[u8], clean: &[u8], w: usize, h: usize, comps: &[Comp],
     // (los dos puntos de la clave de fa bastan: el número del compás o lo que haya entre dos pentagramas puede alargar su
     // columna, y en un escaneo puede salir partida)
     let dots = bass_dots(comps, st, (cg.0 as f32 + 0.8 * sp, cg.0 as f32 + 3.2 * sp)).filter(|_| ch >= 1.5);
-    let clef = if let Some((_, x1)) = dots {
+    // (la de fa en 3.ª de los bajos antiguos: el mismo dibujo una línea más abajo, y se lee igual que la de do en 5.ª)
+    let third = || {
+        let low = (2.4..=3.9).contains(&ch) && (cg.1 - cg.0 + 1) as f32 >= 1.0 * sp && (0.6..=1.6).contains(&((cy0 as f32 - st.top) / sp));
+        dots_around(comps, st, (cg.0 as f32 + 0.8 * sp, cg.0 as f32 + 3.2 * sp), 2.0).filter(|_| low)
+    };
+    let clef = if let (None, Some((_, x1))) = (dots, third()) {
+        groups.retain(|g| g.0 > x1);
+        end = end.max(x1);
+        Some("baritone".to_string())
+    } else if let Some((_, x1)) = dots {
         groups.retain(|g| g.0 > x1);
         end = end.max(x1);
         Some("bass".to_string())
@@ -7843,6 +7863,22 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
     // dejan para el final los «3», mucho más frecuentes que los demás grupos
     cands.sort_by_key(|(c, digit)| (*digit == Some(3), c.x0, c.y0));
     let comps: &[Comp] = comps_all;
+    // digitación de la página: cifras sueltas que no son un «3», cada una encima o debajo de su nota (centro y alto)
+    let fingers: Vec<(f32, f32, f32)> = cands
+        .iter()
+        .filter(|(_, d)| *d != Some(3))
+        .map(|(o, _)| ((o.x0 + o.x1) as f32 / 2.0, (o.y0 + o.y1) as f32 / 2.0, (o.y1 - o.y0 + 1) as f32, (o.x1 - o.x0 + 1) as f32))
+        .filter(|&(ox, oy, oh, ow)| {
+            (0.35..1.1).contains(&(ow / sp0))
+                && (0.8..1.6).contains(&(oh / sp0))
+                && notes.iter().any(|n| (n.x - ox).abs() < 0.5 * sp0 && (0.9 * sp0..6.0 * sp0).contains(&(n.y - oy).abs()))
+                && !cands.iter().any(|(q, _)| {
+                    let (qx, qy) = ((q.x0 + q.x1) as f32 / 2.0, (q.y0 + q.y1) as f32 / 2.0);
+                    qx != ox && (qx - ox).abs() < 1.2 * sp0 && (qy - oy).abs() < 0.5 * oh
+                })
+        })
+        .map(|(ox, oy, oh, _)| (ox, oy, oh))
+        .collect();
     for (c, digit) in cands.iter() {
         let cw = (c.x1 - c.x0 + 1) as f32;
         let ch = (c.y1 - c.y0 + 1) as f32;
@@ -7940,6 +7976,22 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         };
         if bracket.is_none() && *digit == Some(3) && ![clean, bin].iter().any(|img| clear_three(img, w, c)) && over(cx) && cands.iter().any(mate) {
             continue;
+        }
+        // en una página con digitación, el «3» recto (el de un tresillo va en cursiva) que cae sobre una nota es otro dedo,
+        // salvo que haya pocos y vaya en medio de tres notas barradas sin otros dedos al lado
+        if bracket.is_none() && *digit == Some(3) && over(cx) && upright(clean, w, c) {
+            let alike = |f: &&(f32, f32, f32)| (f.2 / ch - 1.0).abs() < 0.16;
+            let beside = fingers.iter().filter(alike).any(|f| (f.0 - cx).abs() < 6.0 * sp && (f.1 - cy).abs() < 2.5 * sp);
+            let middle = || {
+                let mut own: Vec<&Note> = notes.iter().filter(|n| n.staff == si && n.beams >= 1 && (n.x - cx).abs() < 5.0 * sp).collect();
+                own.sort_by(|a, b| a.x.total_cmp(&b.x));
+                own.dedup_by(|a, b| (a.x - b.x).abs() < 0.5 * sp);
+                own.windows(3).any(|g| (g[1].x - cx).abs() < 0.5 * sp && ((g[0].x + g[2].x) / 2.0 - cx).abs() < 0.8 * sp)
+            };
+            let count = fingers.iter().filter(alike).count();
+            if count >= 8 || count >= 4 && (beside || !middle()) {
+                continue;
+            }
         }
         // el número de cuerda de la guitarra va metido en un círculo
         let circle = |o: &Comp| {
@@ -8234,6 +8286,13 @@ const DIGITS: [(u8, [u16; 14]); 27] = [
     (6, [0x01c, 0x023, 0x067, 0x0c7, 0x0c7, 0x1c0, 0x1dc, 0x3fe, 0x3c7, 0x387, 0x386, 0x38e, 0x18c, 0x0f8]),
 ];
 
+/// ¿Es un «3» recto, y no en cursiva? En cursiva, la barriga de arriba queda más a la derecha que la de abajo.
+fn upright(img: &[u8], w: usize, c: &Comp) -> bool {
+    let rows = digit_rows(img, w, c);
+    let edge = |r: std::ops::Range<usize>| rows[r].iter().map(|v| v.trailing_zeros()).min().unwrap_or(0);
+    edge(8..13) <= edge(1..6)
+}
+
 /// ¿Es un «3» en cursiva sin duda? Cerca de uno de los dibujos del 3 y lejos de las demás cifras.
 fn clear_three(img: &[u8], w: usize, c: &Comp) -> bool {
     let rows = digit_rows(img, w, c);
@@ -8352,7 +8411,15 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 let (ow, oh) = ((o.x1 - o.x0 + 1) as f32, (o.y1 - o.y0 + 1) as f32);
                 o.x0 < c.x0 && o.x1 > c.x1 && o.y0 < c.y0 && o.y1 > c.y1 && ow.max(oh) <= 3.2 * sp && ow.min(oh) >= 0.85 * ow.max(oh)
             });
-            if text || circle { None } else { Some(d) }
+            // (un «3» recto con otra cifra igual de alta encima de una de las otras notas: son dedos)
+            let finger = |o: &Comp| {
+                let (ow, oh, ox) = ((o.x1 - o.x0 + 1) as f32, (o.y1 - o.y0 + 1) as f32, (o.x0 + o.x1) as f32 / 2.0);
+                (0.35 * sp..1.1 * sp).contains(&ow) && (oh / ch - 1.0).abs() < 0.16
+                    && ((o.y0 + o.y1) as f32 - (c.y0 + c.y1) as f32).abs() < 4.0 * sp
+                    && (ox - first.x).abs().min((ox - last.x).abs()) < 0.5 * sp
+            };
+            let fingers = || d == 3 && upright(bin, w, &c) && tuplet_bracket(bin, w, &c, sp).is_none() && comps.iter().any(|o| finger(o));
+            if text || circle || fingers() { None } else { Some(d) }
         };
         let all = |g: &[Slot]| g.iter().flat_map(|s| s.notes.iter().copied()).collect::<Vec<usize>>();
         let mut a = 0;
