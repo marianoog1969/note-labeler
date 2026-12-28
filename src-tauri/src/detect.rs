@@ -8044,10 +8044,10 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
 fn chord_second(notes: &[Note], a: usize, b: usize, sp: f32) -> bool {
     let (l, r) = if notes[a].x < notes[b].x { (&notes[a], &notes[b]) } else { (&notes[b], &notes[a]) };
     let same = |n: &Note| n.staff == l.staff && n.dir == l.dir && n.beams == l.beams && n.hollow == l.hollow;
-    let touching = |dx: f32| (0.85 * sp..=1.3 * sp).contains(&dx);
+    let touching = |dx: f32, most: f32| (0.85 * sp..=most * sp).contains(&dx);
     // (en una carrera de notas pegadas sigue otra igual de cerca, por un lado o por el otro)
-    let run = || notes.iter().any(|n| same(n) && (touching(n.x - r.x) || touching(l.x - n.x)));
-    l.dir != 0 && same(r) && r.step == l.step + 1 && touching(r.x - l.x) && !run()
+    let run = || notes.iter().any(|n| same(n) && (touching(n.x - r.x, 1.7) || touching(l.x - n.x, 1.7)));
+    l.dir != 0 && same(r) && r.step == l.step + 1 && touching(r.x - l.x, 1.3) && !run()
 }
 
 /// Notas del tresillo de la voz de plicas `dir` que tiene la cifra (en `cx`) cuando a la vez suena otra voz con otro ritmo.
