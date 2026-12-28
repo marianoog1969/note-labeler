@@ -19,7 +19,7 @@ const dotsXml = (d: number) => (d >= 2 ? "<dot/><dot/>" : d === 1 ? "<dot/>" : "
 const tupXml = (t: number) => { if (!t) return ""; const q = tupRatio(t); return `<time-modification><actual-notes>${q.actual}</actual-notes><normal-notes>${q.normal}</normal-notes></time-modification>`; };
 const DIV = 24; // divisiones por negra (1 semicorchea = 6, 1 fusa = 3)
 
-const CLEF_SIGN: Record<Clef, [string, number]> = { treble: ["G", 2], bass: ["F", 4], alto: ["C", 3], tenor: ["C", 4] };
+const CLEF_SIGN: Record<Clef, [string, number]> = { treble: ["G", 2], bass: ["F", 4], alto: ["C", 3], tenor: ["C", 4], soprano: ["C", 1], mezzo: ["C", 2], baritone: ["C", 5] };
 const clefXml = (c: Clef) => `<clef><sign>${CLEF_SIGN[c][0]}</sign><line>${CLEF_SIGN[c][1]}</line></clef>`;
 
 interface Item {

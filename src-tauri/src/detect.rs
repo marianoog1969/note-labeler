@@ -21,7 +21,7 @@ pub struct Staff {
     pub barlines: Vec<f32>,
     /// grosor de las líneas del pentagrama, en píxeles
     pub line_px: f32,
-    /// clave detectada: "treble" (Sol), "bass" (Fa en 4.ª), "alto" (Do en 3.ª) o "tenor" (Do en 4.ª); None si no se reconoce
+    /// clave detectada: "treble" (Sol), "bass" (Fa en 4.ª), "soprano", "mezzo", "alto", "tenor" o "baritone" (Do en 1.ª a 5.ª); None si no se reconoce
     pub clef: Option<String>,
     /// armadura detectada: -7..-1 bemoles, 0 ninguna, 1..7 sostenidos; None si no se reconoce
     pub key: Option<i32>,
@@ -294,11 +294,16 @@ fn drop_fermatas(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], notes
 /// El 8 de un compás que no se ha reconocido (un 1/8, o el 6/8 que avisa al final de la línea): dos anillos, uno encima del otro,
 /// con el trazo grueso de otra cifra encima y nada debajo. A dos blancas de un acorde les asoma la plica.
 fn drop_eights(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut Vec<Note>) {
+    let hollows: Vec<(usize, f32, f32)> = notes.iter().filter(|n| n.hollow).map(|n| (n.staff, n.x, n.y)).collect();
     notes.retain(|n| {
         let sp = staves[n.staff].sp;
         let half = (0.85 * sp) as usize;
         let cx = n.x.round() as usize;
         if !n.hollow || cx < half || cx + half >= w || n.y < 3.0 * sp || n.y + 3.0 * sp >= h as f32 {
+            return true;
+        }
+        // (en un acorde de redondas hay otra encima o debajo)
+        if hollows.iter().any(|o| o.0 == n.staff && (o.1 - n.x).abs() < 0.5 * sp && (0.8 * sp..3.2 * sp).contains(&(o.2 - n.y).abs())) {
             return true;
         }
         let row = |y: f32| &clean[y.round() as usize * w + cx - half..=y.round() as usize * w + cx + half];
@@ -3619,10 +3624,10 @@ fn bass_dots(comps: &[Comp], s: &Staff, (xa, xb): (f32, f32)) -> Option<(usize, 
 }
 
 /// Clave de do que empieza entre las columnas `xa` y `xb`: (nombre, primera y última columna). Es un palo grueso y otro fino de
-/// la misma altura, con dos rizos iguales a la derecha, uno a cada lado de la línea del do: la 3.ª (viola) o la 4.ª (tenor).
+/// la misma altura, con dos rizos iguales a la derecha, uno a cada lado de la línea del do: la 3.ª (viola), la 4.ª (tenor) o las demás, de la música antigua.
 fn c_clef(bin: &[u8], clean: &[u8], w: usize, h: usize, s: &Staff, (xa, xb): (usize, usize)) -> Option<(&'static str, usize, usize)> {
     let sp = s.sp;
-    let (ya, yb) = ((s.top - 1.6 * sp).max(0.0) as usize, ((s.bottom + 1.6 * sp) as usize).min(h - 1));
+    let (ya, yb) = ((s.top - 2.4 * sp).max(0.0) as usize, ((s.bottom + 2.4 * sp) as usize).min(h - 1));
     // el trozo de tinta más alto de una columna, si es un palo
     let pole = |x: usize| runs_in(bin, w, x, ya, yb).into_iter().max_by_key(|r| r.1 - r.0).filter(|r| (2.4..=4.6).contains(&((r.1 - r.0) as f32 / sp)));
     let alike = |a: (usize, usize), b: (usize, usize)| a.0.abs_diff(b.0).max(a.1.abs_diff(b.1)) as f32 <= 0.25 * sp;
@@ -3640,7 +3645,7 @@ fn c_clef(bin: &[u8], clean: &[u8], w: usize, h: usize, s: &Staff, (xa, xb): (us
         }
         let p = pole(x0 + (x - x0) / 2).unwrap_or(p);
         let middle = ((p.0 + p.1) as f32 / 2.0 - s.top) / sp;
-        let kind = if (middle - 2.0).abs() <= 0.2 { "alto" } else if (middle - 1.0).abs() <= 0.2 { "tenor" } else { continue };
+        let kind = if (middle - 2.0).abs() <= 0.2 { "alto" } else if (middle - 1.0).abs() <= 0.2 { "tenor" } else if (middle - 3.0).abs() <= 0.2 { "mezzo" } else if (middle - 4.0).abs() <= 0.2 { "soprano" } else if middle.abs() <= 0.2 { "baritone" } else { continue };
         // el palo fino, después de un hueco
         let Some(t0) = (x + 1..x + (0.13 * tall) as usize + 2).find(|&t| pole(t).is_some_and(|q| alike(p, q))) else { continue };
         let Some(t1) = (t0..t0 + (0.12 * tall) as usize + 2).find(|&t| !pole(t).is_some_and(|q| alike(p, q))) else { continue };
@@ -3713,7 +3718,14 @@ fn key_line(clef: Option<&str>, sharp: bool, k: usize) -> f32 {
     const FLATS: [f32; 7] = [2.0, 0.5, 2.5, 1.0, 3.0, 1.5, 3.5];
     // (en la de do en 4.ª los sostenidos empiezan abajo, para no salirse del pentagrama)
     const TENOR: [f32; 7] = [3.0, 1.0, 2.5, 0.5, 2.0, 0.0, 1.5];
+    // (en las demás de do, cada una con su dibujo para que quepan en el pentagrama)
+    const SOPRANO: [[f32; 7]; 2] = [[1.0, 3.0, 1.5, 3.5, 2.0, 4.0, 2.5], [2.5, 4.0, 2.0, 3.5, 1.5, 3.0, 1.0]];
+    const MEZZO: [[f32; 7]; 2] = [[3.5, 2.0, 4.0, 2.5, 1.0, 3.0, 1.5], [1.5, 3.0, 1.0, 2.5, 0.5, 2.0, 0.0]];
+    const BARITONE: [[f32; 7]; 2] = [[0.5, 2.5, 1.0, 3.0, 1.5, 3.5, 2.0], [2.0, 3.5, 1.5, 3.0, 1.0, 2.5, 0.5]];
     let down = match clef {
+        Some("soprano") => return SOPRANO[sharp as usize][k],
+        Some("mezzo") => return MEZZO[sharp as usize][k],
+        Some("baritone") => return BARITONE[sharp as usize][k],
         Some("bass") => 1.0,
         Some("alto") => 0.5,
         Some("tenor") if sharp => return TENOR[k],

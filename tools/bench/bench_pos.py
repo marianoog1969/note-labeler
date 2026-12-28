@@ -35,11 +35,11 @@ def figuras(mei):
         t = local(e)
         if t == 'tuplet': grupo = float(e.get('numbase', 2)) / float(e.get('num', 3))
         if t == 'chord': acorde = e
-        if t in ('note', 'rest', 'mRest'):
+        if t in ('note', 'rest', 'mRest') and e.get('visible') != 'false':  # (los adornos escritos sólo para que suenen no se imprimen)
             de = lambda k: e.get(k) if e.get(k) is not None or acorde is None else acorde.get(k)
             d = de('dur')
             if t == 'mRest' or d is None or not d.isdigit(): out[e.get(XID)] = (t, None, False, None)
-            else: out[e.get(XID)] = (t, 4 / int(d) * puntos(int(de('dots') or 0)) * grupo, de('grace') is not None,
+            else: out[e.get(XID)] = (t, 4 / int(d) * puntos(int(de('dots') or 0)) * grupo, de('grace') is not None or de('cue') == 'true',
                                     next((h.get('accid') for h in e if local(h) == 'accid' and h.get('accid')), e.get('accid')))
         for h in e: baja(h, f, grupo, acorde)
     baja(ET.fromstring(mei), None, 1.0, None)
