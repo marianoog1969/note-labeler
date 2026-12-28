@@ -302,8 +302,19 @@ fn drop_eights(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut V
         if !n.hollow || cx < half || cx + half >= w || n.y < 3.0 * sp || n.y + 3.0 * sp >= h as f32 {
             return true;
         }
-        // (en un acorde de redondas hay otra encima o debajo)
-        if hollows.iter().any(|o| o.0 == n.staff && (o.1 - n.x).abs() < 0.5 * sp && (0.8 * sp..3.2 * sp).contains(&(o.2 - n.y).abs())) {
+        // (en un acorde de redondas hay otra encima o debajo, y son más anchas que los anillos de la cifra)
+        let reach = (1.1 * sp) as usize;
+        let wide = cx >= reach && cx + reach < w && (-3..=3).any(|k| {
+            let y = (n.y + k as f32 * 0.1 * sp).round() as usize;
+            // (del centro hacia fuera, hasta donde acaba el trazo: al lado puede haber una barra de compás)
+            let edge = |right: bool| {
+                let ink = |d: usize| clean[y * w + if right { cx + d } else { cx - d }] == 1;
+                let inner = (0..reach).find(|&d| ink(d))?;
+                (inner..=reach).take_while(|&d| ink(d)).last()
+            };
+            matches!((edge(false), edge(true)), (Some(l), Some(r)) if (l + r) as f32 >= 1.5 * sp)
+        });
+        if wide && hollows.iter().any(|o| o.0 == n.staff && (o.1 - n.x).abs() < 0.5 * sp && (0.8 * sp..3.2 * sp).contains(&(o.2 - n.y).abs())) {
             return true;
         }
         let row = |y: f32| &clean[y.round() as usize * w + cx - half..=y.round() as usize * w + cx + half];
@@ -8251,6 +8262,14 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
     let fingers: Vec<(f32, f32, f32)> = cands
         .iter()
         .filter(|(_, d)| *d != Some(3))
+        // (ni las letras de una palabra: la «a» de la letra de una canción se parece a un 6)
+        .filter(|(o, _)| {
+            !comps_all.iter().any(|q| {
+                let gap = q.x0.saturating_sub(o.x1).max(o.x0.saturating_sub(q.x1)) as f32;
+                let level = (q.y1 as f32 - o.y1 as f32).abs() < 0.2 * sp0 && (0.7..2.2).contains(&((q.y1 - q.y0 + 1) as f32 / sp0));
+                level && gap >= 1.0 && gap < 0.45 * sp0 && ((q.x1 - q.x0 + 1) as f32) < 2.0 * sp0
+            })
+        })
         .map(|(o, _)| ((o.x0 + o.x1) as f32 / 2.0, (o.y0 + o.y1) as f32 / 2.0, (o.y1 - o.y0 + 1) as f32, (o.x1 - o.x0 + 1) as f32))
         .filter(|&(ox, oy, oh, ow)| {
             (0.35..1.1).contains(&(ow / sp0))
