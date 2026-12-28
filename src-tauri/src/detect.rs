@@ -1398,12 +1398,12 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             s.clefs.iter().any(|(x, k)| !matches!(k.as_str(), "treble" | "bass") && (x - 2.7 * s.sp..x + 0.2 * s.sp).contains(&n.x))
         };
         notes.retain(|n| !(n.hollow && (c_clefs(n) || bass_loop(&comps0, &clean0, &bin, w, n, &staves[n.staff]))));
-        // ni el hueco entre dos cabezas de un acorde (alguna negra) y el arpegio o la alteración de al lado
-        let around: Vec<(f32, f32, bool)> = notes.iter().map(|n| (n.x, n.y, n.hollow)).collect();
+        // ni el hueco entre dos cabezas de un acorde y el arpegio o la alteración de al lado (la de una segunda va más separada)
+        let around: Vec<(f32, f32)> = notes.iter().map(|n| (n.x, n.y)).collect();
         let gap = |n: &Note| {
             let sp = staves[n.staff].sp;
-            let next = |k: f32| around.iter().find(|b| (0.5..1.05).contains(&((b.0 - n.x).abs() / sp)) && (0.3..0.7).contains(&(k * (b.1 - n.y) / sp)));
-            next(1.0).zip(next(-1.0)).is_some_and(|(a, b)| !a.2 || !b.2)
+            let next = |k: f32| around.iter().any(|b| (0.5..1.05).contains(&((b.0 - n.x).abs() / sp)) && (0.3..0.7).contains(&(k * (b.1 - n.y) / sp)));
+            next(1.0) && next(-1.0)
         };
         notes.retain(|n| !(n.hollow && gap(n)));
         // (en un acorde hay otra cabeza debajo)
@@ -6174,6 +6174,21 @@ fn outer_beams(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool
         // (la de la otra mano pasa igual de cerca, pero ninguna plica del grupo llega a ella)
         let Some((p, q)) = at(from).zip(at(a - 1)) else { break };
         if ![true, false].iter().any(|&right| bridged(dark, w, h, col, (p.min(q), p.max(q)), right, sp)) {
+            break;
+        }
+        // (con dos voces enredadas, la barra de la otra acaba antes que la de dentro; la principal nunca es más corta)
+        let tilt = (r - l) / (2.0 * d as f32);
+        let length = |out: f32, right: bool| {
+            let dark_at = |k: usize| {
+                let x = if right { col + k } else { col.wrapping_sub(k) };
+                let y = out + if right { tilt } else { -tilt } * k as f32;
+                let y = if up { tip as f32 - y } else { tip as f32 + y };
+                x < w && y >= 0.0 && (y as usize) < h && dark[y as usize * w + x] == 1
+            };
+            (0..(16.0 * sp) as usize).take_while(|&k| dark_at(k) || dark_at(k + 1)).count() as f32
+        };
+        let (inner, outer) = (from as f32 - 1.0 - 0.2 * sp, a as f32 + t as f32 / 2.0);
+        if [true, false].iter().any(|&right| length(inner, right) > length(outer, right) + 0.5 * sp) {
             break;
         }
         n += 1;
