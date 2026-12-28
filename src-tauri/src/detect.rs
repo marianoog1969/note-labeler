@@ -8022,13 +8022,13 @@ fn covered_twins(cands: &[(Comp, Option<u8>)], comps: &[Comp], bin: &[u8], w: us
         let mid = (y0 + ch / 2) as f32;
         staves.iter().any(|s| mid > s.top && mid < s.bottom + 0.3 * s.sp)
     };
-    // un modelo por tamaño
+    // dos modelos por tamaño (el borde cambia según dónde caiga la cifra)
     let mut models: Vec<&Comp> = Vec::new();
     for (c, d) in cands {
         let size = |c: &Comp| (c.x1 - c.x0, c.y1 - c.y0);
         let (cw, ch) = size(c);
         let fits = (0.7..=1.6).contains(&((ch + 1) as f32 / sp)) && (0.4..=1.35).contains(&((cw + 1) as f32 / sp));
-        if *d == Some(3) && fits && !in_staff(c.y0, ch + 1) && models.len() < 3 && clear_three(bin, w, c) && !models.iter().any(|m| size(m).0.abs_diff(cw) + size(m).1.abs_diff(ch) <= 2) {
+        if *d == Some(3) && fits && !in_staff(c.y0, ch + 1) && models.len() < 4 && clear_three(bin, w, c) && models.iter().filter(|m| size(m).0.abs_diff(cw) + size(m).1.abs_diff(ch) <= 2).count() < 2 {
             models.push(c);
         }
     }
@@ -8252,7 +8252,8 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             }
         }
     }
-    let mut merged: std::collections::HashMap<usize, Comp> = std::collections::HashMap::new();
+    // (ordenado: con un HashMap el modelo de «3» de covered_twins cambiaba en cada lectura de la misma página)
+    let mut merged: std::collections::BTreeMap<usize, Comp> = std::collections::BTreeMap::new();
     for i in 0..small.len() {
         let r = find(&mut parent, i);
         let c = small[i];
@@ -8301,7 +8302,7 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
     cands.extend(threes_on_slurs(comps_all, clean, w, sp0).into_iter().map(|c| (c, Some(3))));
     let twins = covered_twins(&cands, comps_all, bin, w, staves, sp0);
     cands.extend(twins.into_iter().map(|c| (c, Some(3))));
-    // orden fijo (el del HashMap cambia en cada ejecución): si dos cifras se disputan una nota gana la última, y se
+    // orden fijo: si dos cifras se disputan una nota gana la última, y se
     // dejan para el final los «3», mucho más frecuentes que los demás grupos
     cands.sort_by_key(|(c, digit)| (*digit == Some(3), c.x0, c.y0));
     let comps: &[Comp] = comps_all;
@@ -8359,7 +8360,7 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             let step = d1 - near[0].1;
             // (más lejos, sólo si tiene pegada una barra del otro: un grupo de notas agudas la lleva muy por encima de su pentagrama)
             let distant = step >= 3.0 * sp0;
-            if (!distant || *digit == Some(3) && step < 9.0 * sp0) && (cy < staves[si].top) != (cy < staves[other].top) {
+            if (!distant || *digit == Some(3) && step < 9.0 * sp0 && cy < staves[other].top) && (cy < staves[si].top) != (cy < staves[other].top) {
                 let h = bin.len() / w;
                 // (tinta de grosor de barra: no cuentan las líneas ni la ligadura que rodea la cifra)
                 let thick = (0.4 * sp0).ceil() as usize;
