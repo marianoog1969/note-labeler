@@ -1,7 +1,9 @@
+mod autosave;
 mod detect;
 mod export;
 mod folkoteca;
 mod instruments;
+mod source;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use std::time::{Duration, Instant};
@@ -12,6 +14,45 @@ use tauri::{AppHandle, Manager, State};
 async fn read_file_b64(path: String) -> Result<String, String> {
     let bytes = std::fs::read(&path).map_err(|e| format!("Could not read {path}: {e}"))?;
     Ok(STANDARD.encode(bytes))
+}
+
+/// Una partitura lista para pdf.js, con la huella de su contenido (para el autoguardado).
+#[derive(serde::Serialize)]
+struct Score {
+    b64: String,
+    key: String,
+}
+
+/// Lee una partitura en PDF o en foto (JPG, PNG) y la devuelve como PDF.
+#[tauri::command]
+async fn read_score(path: String) -> Result<Score, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let raw = std::fs::read(&path).map_err(|e| format!("Could not read {path}: {e}"))?;
+        let key = source::fingerprint(&raw);
+        Ok(Score { b64: STANDARD.encode(source::to_pdf(raw)?), key })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn autosave_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("autosave"))
+}
+
+/// Correcciones autoguardadas de una partitura (None si no hay).
+#[tauri::command]
+async fn autosave_read(app: AppHandle, key: String) -> Result<Option<String>, String> {
+    autosave::read(&autosave_dir(&app)?, &key)
+}
+
+#[tauri::command]
+async fn autosave_write(app: AppHandle, key: String, data: String) -> Result<(), String> {
+    autosave::write(&autosave_dir(&app)?, &key, &data)
+}
+
+#[tauri::command]
+async fn autosave_delete(app: AppHandle, key: String) -> Result<(), String> {
+    autosave::delete(&autosave_dir(&app)?, &key)
 }
 
 /// Guarda bytes (base64) en un fichero (para exportar MIDI).
@@ -122,7 +163,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_ready, read_file_b64, write_file_b64, analyze_page, export_pdf, load_remote_instrument, cached_instruments, folkoteca_open, folkoteca_saved])
+        .invoke_handler(tauri::generate_handler![app_ready, read_file_b64, read_score, autosave_read, autosave_write, autosave_delete, write_file_b64, analyze_page, export_pdf, load_remote_instrument, cached_instruments, folkoteca_open, folkoteca_saved])
         .run(tauri::generate_context!())
         .expect("error al iniciar la aplicación");
 }

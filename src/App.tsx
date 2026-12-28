@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { analyzePage, exportPdf, pickMidiPath, pickAudioPath, pickProjectPath, pickPdfs, pickXmlPath, pickPdf, pickSavePath, readFileB64, writeFileB64, type PageLabels } from "./api";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { analyzePage, ask, exportPdf, isScoreFile, readScore, stem, pickMidiPath, pickAudioPath, pickProjectPath, pickPdfs, pickXmlPath, pickPdf, pickSavePath, readFileB64, writeFileB64, type PageLabels } from "./api";
+import { Autosaver } from "./autosave";
 import { DUR_KINDS, METERS, MIDI_PROGRAM, TUPLETS, barSums, buildMidi, durOf, guessMeter, kindOf, restDur, withKind, type DurKind, type MeterId } from "./rhythm";
 import { buildMusicXml, type XmlPage } from "./musicxml";
 import type { Slot } from "./player";
@@ -144,6 +146,10 @@ export default function App() {
   const [pos, setPos] = useState(0);
   const [playIds, setPlayIds] = useState<number[]>([]);
   const [warnIdx, setWarnIdx] = useState(-1);
+  const [stand, setStand] = useState(false);
+  const [standFit, setStandFit] = useState<"page" | "width">("page");
+  const [standW, setStandW] = useState(BASE_WIDTH);
+  const [idle, setIdle] = useState(false);
   const savedView = useRef<{ page: number; pageW: number } | null>(null);
 
   const { key, clef, notation, showKey, scale, color, lang, instrument, tempo, meter, voices } = cfg;
@@ -162,7 +168,11 @@ export default function App() {
   const undoStack = useRef<Snapshot[]>([]);
   const redoStack = useRef<Snapshot[]>([]);
   const nextId = useRef(1);
-  const pendingProj = useRef<{ pages: Record<number, PageData> } | null>(null);
+  const pendingProj = useRef<{ pages: Record<number, PageData>; file: string; savedAt: number } | null>(null);
+  const saver = useRef<Autosaver | null>(null);
+  /** giro añadido a cada página, y lo que había en ella con cada giro («página|grados») */
+  const turns = useRef<Record<number, number>>({});
+  const turned = useRef(new Map<string, PageData>());
   const toastTimer = useRef<number | undefined>(undefined);
 
   const data: PageData | undefined = pages[page];
@@ -187,7 +197,7 @@ export default function App() {
     if (!p && cached) {
       // página cargada desde un proyecto: solo falta dibujarla
       p = (async () => {
-        const r = await renderPage(d, n);
+        const r = await renderPage(d, n, cached.turn);
         rendered.current.set(n, r.canvas);
         const pd: PageData = { ...pagesRef.current[n] };
         pagesRef.current = { ...pagesRef.current, [n]: pd };
@@ -198,10 +208,8 @@ export default function App() {
     }
     if (!p) {
       p = (async () => {
-        const r = await renderPage(d, n);
-        if (r.rotate !== 0) {
-          throw new Error(L.rotated(n, r.rotate));
-        }
+        const turn = turns.current[n] ?? 0;
+        const r = await renderPage(d, n, turn);
         rendered.current.set(n, r.canvas);
         const analysis = await analyzePage(canvasToPngB64(r.canvas));
         const notes: NoteState[] = analysis.notes.map((rn) => ({
@@ -209,7 +217,7 @@ export default function App() {
           id: nextId.current++,
           acc: (rn.acc ?? "auto") as Acc,
         }));
-        const pd: PageData = { analysis, notes, view: r.view };
+        const pd: PageData = { analysis, notes, view: r.view, rotate: r.rotate, turn };
         pagesRef.current = { ...pagesRef.current, [n]: pd };
         setPages(pagesRef.current);
         return pd;
@@ -217,7 +225,7 @@ export default function App() {
       pending.current.set(n, p);
     }
     return p;
-  }, [L]);
+  }, []);
 
   const fitWidth = useCallback(() => {
     const el = viewRef.current;
@@ -229,11 +237,23 @@ export default function App() {
       try {
         setBusy(true);
         setBusyText(L.openingPdf);
-        const b64 = await readFileB64(p);
-        const d = await loadPdf(b64);
+        const score = await readScore(p);
+        const d = await loadPdf(score.b64);
+        await saver.current?.flush();
+        const saved = await Autosaver.read(score.key);
+        const proj = pendingProj.current;
+        // un proyecto manda sobre lo autoguardado, salvo que sean cambios suyos posteriores a guardarlo
+        const restore = !!saved && (!proj || (saved.project === proj.file && saved.savedAt > proj.savedAt));
+        const start: Record<number, PageData> = { ...proj?.pages, ...(restore ? saved.pages : {}) };
+        void saver.current?.flush();
+        saver.current = new Autosaver(score.key, () => pagesRef.current, (e) => notify(L.autosaveFail(String(e)), "error"));
+        saver.current.project = proj?.file ?? saved?.project ?? null;
+        Object.values(start).forEach((pg) => pg.notes.forEach((n) => { nextId.current = Math.max(nextId.current, n.id + 1); }));
+        turns.current = Object.fromEntries(Object.entries(start).map(([n, pg]) => [n, pg.turn ?? 0]));
+        turned.current.clear();
         rendered.current.clear();
         pending.current.clear();
-        pagesRef.current = pendingProj.current?.pages ?? {};
+        pagesRef.current = start;
         undoStack.current = [];
         redoStack.current = [];
         setUndoCount(0);
@@ -248,6 +268,7 @@ export default function App() {
         setPage(sv && sv.page >= 1 && sv.page <= d.numPages ? sv.page : 1);
         setWarnIdx(-1);
         setToast(null);
+        if (restore) notify(L.restored, "ok");
         setRecent((r) => {
           const nr = [p, ...r.filter((x) => x !== p)].slice(0, 5);
           try { localStorage.setItem(RECENT_KEY, JSON.stringify(nr)); } catch { /* ignorar */ }
@@ -280,10 +301,11 @@ export default function App() {
   const saveProject = async () => {
     if (!doc || !path) return;
     try {
-      const dst = await pickProjectPath(path.replace(/\.pdf$/i, "") + ".nlproj", true);
+      const dst = await pickProjectPath(stem(path) + ".nlproj", true);
       if (!dst) return;
-      const proj = { format: "note-labeler-project", v: 1, pdf: path, cfg, page, pages: pagesRef.current };
+      const proj = { format: "note-labeler-project", v: 1, savedAt: Date.now(), pdf: path, cfg, page, pages: pagesRef.current };
       await writeFileB64(dst, bytesToB64(new TextEncoder().encode(JSON.stringify(proj))));
+      if (saver.current) { saver.current.project = dst; saver.current.write(); }
       notify(L.projSaved(baseName(dst)), "ok");
     } catch (e) { notify(String(e), "error"); }
   };
@@ -294,11 +316,8 @@ export default function App() {
       if (proj.format !== "note-labeler-project") throw new Error("?");
       let pdf: string = proj.pdf;
       try { await readFileB64(pdf); } catch { const q = await pickPdf(); if (!q) return; pdf = q; }
-      const pages = proj.pages as Record<number, PageData>;
-      let mx = 0;
-      Object.values(pages).forEach((pg) => pg.notes.forEach((n) => { mx = Math.max(mx, n.id); }));
-      nextId.current = mx + 1;
-      pendingProj.current = { pages };
+      const pages = Object.fromEntries(Object.entries(proj.pages as Record<number, PageData>).map(([n, pg]) => [n, { ...pg, edited: true }]));
+      pendingProj.current = { pages, file, savedAt: proj.savedAt ?? 0 };
       setCfg((c) => ({ ...c, ...proj.cfg, open: c.open }));
       await openPath(pdf);
       pendingProj.current = null;
@@ -316,22 +335,26 @@ export default function App() {
       setBusy(true);
       let done = 0;
       const failed: string[] = [];
+      const written = new Set<string>();
       for (const f of files) {
         try {
           setBusyText(L.batchFile(baseName(f), done + 1, files.length));
           setBusyFrac(done / files.length);
-          const d = await loadPdf(await readFileB64(f));
+          const d = await loadPdf((await readScore(f)).b64);
           const out: PageLabels[] = [];
           for (let n = 1; n <= d.numPages; n++) {
             const r = await renderPage(d, n);
-            if (r.rotate !== 0) continue;
             const an = await analyzePage(canvasToPngB64(r.canvas));
             const notes: NoteState[] = an.notes.map((rn, i) => ({ ...rn, id: i + 1, acc: (rn.acc ?? "auto") as Acc }));
             const res = resolveNames(notes, an.staves, { key, clef, notation, showKey });
             const lb = styleLabels(buildLabels(res, an.staves), notes, an.staves);
-            out.push({ page: n, view: r.view, dpi: DPI, font_px: 1.2 * (an.staves[0]?.sp ?? 16.6) * scale, labels: lb });
+            out.push({ page: n, view: r.view, rotate: r.rotate, dpi: DPI, font_px: 1.2 * (an.staves[0]?.sp ?? 16.6) * scale, labels: lb });
           }
-          await exportPdf(f, f.replace(/\.pdf$/i, "") + L.suffix, out, COLORS[color].rgb);
+          // «foto.jpg» y «foto.pdf» en el mismo lote no pueden acabar en el mismo fichero
+          let dst = stem(f) + L.suffix;
+          for (let k = 2; written.has(dst.toLowerCase()); k++) dst = `${stem(f)} (${k})${L.suffix}`;
+          written.add(dst.toLowerCase());
+          await exportPdf(f, dst, out, COLORS[color].rgb);
         } catch { failed.push(baseName(f)); }
         done++;
       }
@@ -367,7 +390,7 @@ export default function App() {
           else if (t === "drop") {
             setDragOver(false);
             const pj = e.payload.paths.find((x) => /\.nlproj$/i.test(x));
-            const f = e.payload.paths.find((x) => /\.pdf$/i.test(x));
+            const f = e.payload.paths.find((x) => isScoreFile(x));
             if (pj) void openProjectFile(pj);
             else if (f) void openPath(f);
             else notify(L.onlyPdf, "error");
@@ -378,6 +401,61 @@ export default function App() {
     } catch { /* fuera de Tauri */ }
     return () => { un?.(); };
   }, [openPath, openProjectFile, notify, L]);
+
+  // Girar la página 90° a la derecha. Cuatro giros la dejan como estaba, con sus correcciones.
+  const rotatePage = async () => {
+    const cur = pagesRef.current[page];
+    if (!doc || busy) return;
+    const from = turns.current[page] ?? 0;
+    const to = (from + 90) % 360;
+    const back = turned.current.get(`${page}|${to}`);
+    if (cur?.edited && !back && !(await ask(L.rotateAsk, L.rotate, L.cancel))) return;
+    if (cur) turned.current.set(`${page}|${from}`, cur);
+    turns.current[page] = to;
+    await reload(back ? { ...pagesRef.current, [page]: back } : withoutPage(page), (s) => s.page !== page);
+    saver.current?.touch();
+  };
+  const withoutPage = (n: number) => {
+    const rest = { ...pagesRef.current };
+    delete rest[n];
+    return rest;
+  };
+  /** Cambia las páginas por otras y vuelve a dibujar (y analizar, si hace falta) la que se ve. */
+  const reload = async (next: Record<number, PageData>, keepUndo: (s: Snapshot) => boolean) => {
+    stopPlay();
+    undoStack.current = undoStack.current.filter(keepUndo);
+    redoStack.current = redoStack.current.filter(keepUndo);
+    setUndoCount(undoStack.current.length);
+    setRedoCount(redoStack.current.length);
+    setSelected(null);
+    setSelRest(null);
+    rendered.current.delete(page);
+    pagesRef.current = next;
+    setPages(next);
+    try {
+      setBusy(true);
+      setBusyText(L.analyzingPage(page));
+      await ensurePage(doc!, page);
+    } catch (e) {
+      notify(String(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const hasFixes = useMemo(() => Object.values(pages).some((p) => p.edited || p.turn), [pages]);
+  const discardFixes = async () => {
+    if (!doc || busy || !(await ask(L.discardAsk, L.discard, L.cancel))) return;
+    turns.current = {};
+    turned.current.clear();
+    rendered.current.clear();
+    saver.current?.clear();
+    await reload({}, () => false);
+  };
+  useEffect(() => {
+    const save = () => void saver.current?.flush();
+    window.addEventListener("pagehide", save);
+    return () => window.removeEventListener("pagehide", save);
+  }, []);
 
   // Al cambiar de página: analizar si hace falta
   useEffect(() => {
@@ -434,6 +512,7 @@ export default function App() {
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
+      if (standRef.current) return;
       setPageW((w) => Math.max(400, Math.min(2800, w * (e.deltaY < 0 ? 1.1 : 1 / 1.1))));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -518,6 +597,13 @@ export default function App() {
   const loopRef = useRef(loop);
   loopRef.current = loop;
   const seekRef = useRef(0);
+  const standRef = useRef(stand);
+  standRef.current = stand;
+  /** página que se ve y total, para el final de la reproducción */
+  const where = useRef({ page, numPages });
+  where.current = { page, numPages };
+  /** la reproducción sigue en cuanto esté lista la página a la que se ha pasado */
+  const carryOn = useRef(false);
   useEffect(() => {
     vinst.forEach((id) => {
       if (id) void loadInstrument(id).then(() => { if (isRemote(id)) markCached(id); }).catch(() => notify(isRemote(id) ? L.instDownloadError : L.instError, "error"));
@@ -526,7 +612,7 @@ export default function App() {
   }, [vinst]);
   const totalT = useMemo(() => endOf(slots), [slots]);
 
-  const playFrom = useCallback((t: number) => {
+  const playFrom = useCallback((t: number, countInBars = countRef.current ? 1 : 0) => {
     const sl = slotsRef.current;
     if (!sl.length) return;
     let from = sl.findIndex((s) => s.t >= t - 1e-6);
@@ -540,10 +626,14 @@ export default function App() {
       () => {
         setPlaying(false);
         setPlayIds([]);
-        if (loopRef.current) loopTimer.current = window.setTimeout(() => playFromRef.current(startT), 150);
-        else setPos(0);
+        const { page: p, numPages: total } = where.current;
+        if (standRef.current && total > 1 && (p < total || loopRef.current)) {
+          carryOn.current = true;
+          setPage(p < total ? p + 1 : 1);
+        } else if (loopRef.current) loopTimer.current = window.setTimeout(() => playFromRef.current(startT), 150);
+        else { setPos(0); if (standRef.current) setSelected(null); }
       },
-      { vol: volRef.current, inst: vinstRef.current, metronome: metroRef.current, countIn: countRef.current ? 1 : 0, beat: beatU.current, beats: beatsRef.current }
+      { vol: volRef.current, inst: vinstRef.current, metronome: metroRef.current, countIn: countInBars, beat: beatU.current, beats: beatsRef.current }
     );
     setPlaying(ok);
   }, []);
@@ -567,7 +657,8 @@ export default function App() {
   }, [playFrom]);
 
   const togglePlay = useCallback(() => {
-    if (player.current!.playing) stopPlay();
+    if (carryOn.current) carryOn.current = false;
+    else if (player.current!.playing) stopPlay();
     else startPlay();
   }, [startPlay, stopPlay]);
 
@@ -588,6 +679,83 @@ export default function App() {
   useEffect(() => { stopPlay(); seekRef.current = 0; setPos(0); }, [page, stopPlay]);
   useEffect(() => () => player.current?.stop(), []);
 
+  // ---------------------------------------------------------------- atril
+  // seguir tocando al pasar de página (las que no tienen música se saltan)
+  useEffect(() => {
+    if (!carryOn.current || !data) return;
+    if (!slots.length) {
+      if (page < numPages) setPage(page + 1); else carryOn.current = false;
+      return;
+    }
+    carryOn.current = false;
+    playFrom(0, 0);
+  }, [data, slots, page, numPages, playFrom]);
+
+  // la página siguiente se analiza antes de llegar a ella
+  useEffect(() => {
+    if (stand && doc && data && page < numPages) void ensurePage(doc, page + 1).catch(() => { /* se avisará al llegar */ });
+  }, [stand, doc, data, page, numPages, ensurePage]);
+
+  const toggleStand = useCallback((on: boolean) => {
+    carryOn.current = false;
+    (document.activeElement as HTMLElement | null)?.blur();
+    setStand(on);
+    if (on) { setMode("select"); setSelRest(null); setIdle(false); }
+    try { void getCurrentWindow().setFullscreen(on).catch(() => { /* se queda en la ventana */ }); } catch { /* fuera de Tauri */ }
+  }, []);
+
+  const standGo = useCallback((dir: 1 | -1) => {
+    const v = viewRef.current;
+    // a lo ancho, primero se baja por la página
+    if (dir === 1 && v && v.scrollTop + v.clientHeight < v.scrollHeight - 8) {
+      v.scrollBy({ top: v.clientHeight * 0.85, behavior: "smooth" });
+      return;
+    }
+    const to = page + dir;
+    if (to < 1 || to > numPages) return;
+    carryOn.current = player.current!.playing;
+    setPage(to);
+  }, [page, numPages]);
+
+  // tamaño de la hoja en la pantalla
+  useEffect(() => {
+    if (!stand) return;
+    const size = () => {
+      const cv = canvasRef.current;
+      if (!cv || !cv.height) return;
+      const w = window.innerWidth;
+      setStandW(standFit === "width" ? w : Math.min(w, (window.innerHeight * cv.width) / cv.height));
+    };
+    size();
+    window.addEventListener("resize", size);
+    return () => window.removeEventListener("resize", size);
+  }, [stand, standFit, data, page]);
+  useEffect(() => { if (stand) viewRef.current?.scrollTo({ top: 0 }); }, [stand, standFit, page]);
+
+  // los mandos se esconden si no se mueve el ratón, y la pantalla no se apaga
+  useEffect(() => {
+    if (!stand) return;
+    let timer = 0;
+    const wake = () => {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), 3000);
+    };
+    wake();
+    window.addEventListener("mousemove", wake);
+    window.addEventListener("touchstart", wake);
+    let lock: WakeLockSentinel | null = null;
+    let gone = false;
+    navigator.wakeLock?.request("screen").then((l) => { if (gone) void l.release(); else lock = l; }).catch(() => { /* no disponible */ });
+    return () => {
+      gone = true;
+      void lock?.release();
+      window.clearTimeout(timer);
+      window.removeEventListener("mousemove", wake);
+      window.removeEventListener("touchstart", wake);
+    };
+  }, [stand]);
+
   // ---------------------------------------------------------------- edición
   const updateNotes = useCallback(
     (fn: (n: NoteState[]) => NoteState[]) => {
@@ -598,8 +766,9 @@ export default function App() {
       redoStack.current = [];
       setUndoCount(undoStack.current.length);
       setRedoCount(0);
-      pagesRef.current = { ...pagesRef.current, [page]: { ...cur, notes: fn(cur.notes) } };
+      pagesRef.current = { ...pagesRef.current, [page]: { ...cur, notes: fn(cur.notes), edited: true } };
       setPages(pagesRef.current);
+      saver.current?.touch();
     },
     [page]
   );
@@ -610,8 +779,9 @@ export default function App() {
     const cur = pagesRef.current[snap.page];
     if (!cur) return;
     to.push({ page: snap.page, notes: cur.notes, rests: cur.analysis.rests });
-    pagesRef.current = { ...pagesRef.current, [snap.page]: { ...cur, notes: snap.notes, analysis: { ...cur.analysis, rests: snap.rests } } };
+    pagesRef.current = { ...pagesRef.current, [snap.page]: { ...cur, notes: snap.notes, analysis: { ...cur.analysis, rests: snap.rests }, edited: true } };
     setPages(pagesRef.current);
+    saver.current?.touch();
     setPage(snap.page);
     setSelected(null);
     setUndoCount(undoStack.current.length);
@@ -650,8 +820,9 @@ export default function App() {
       redoStack.current = [];
       setUndoCount(undoStack.current.length);
       setRedoCount(0);
-      pagesRef.current = { ...pagesRef.current, [page]: { ...cur, analysis: { ...cur.analysis, rests: fn(cur.analysis.rests) } } };
+      pagesRef.current = { ...pagesRef.current, [page]: { ...cur, analysis: { ...cur.analysis, rests: fn(cur.analysis.rests) }, edited: true } };
       setPages(pagesRef.current);
+      saver.current?.touch();
     },
     [page]
   );
@@ -836,6 +1007,18 @@ export default function App() {
       const t = e.target as HTMLElement;
       if (t && (t.tagName === "SELECT" || t.tagName === "INPUT")) return;
       const mod = e.ctrlKey || e.metaKey;
+      if (stand) {
+        // en el atril no se edita: sólo tocar y pasar página (también con un pedal, que manda estas teclas)
+        if (mod || e.altKey) return;
+        const act: Record<string, () => void> = {
+          " ": togglePlay, Escape: () => toggleStand(false), f: () => toggleStand(false), F11: () => toggleStand(false),
+          l: () => setLoop((v) => !v),
+          ArrowRight: () => standGo(1), ArrowDown: () => standGo(1), PageDown: () => standGo(1),
+          ArrowLeft: () => standGo(-1), ArrowUp: () => standGo(-1), PageUp: () => standGo(-1),
+        };
+        if (act[e.key]) { e.preventDefault(); act[e.key](); }
+        return;
+      }
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
       if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
       if (mod || e.altKey) return;
@@ -855,6 +1038,7 @@ export default function App() {
         case "ArrowDown": e.preventDefault(); moveSelection(1, true); break;
         case "ArrowUp": e.preventDefault(); moveSelection(-1, true); break;
         case " ": e.preventDefault(); togglePlay(); break;
+        case "f": case "F11": e.preventDefault(); if (data) toggleStand(true); break;
         case "l": setLoop((v) => !v); break;
         case ",": goWarn(-1); break;
         case ".": goWarn(1); break;
@@ -872,7 +1056,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [setAcc, shiftPitch, togglePlay, deleteSelected, moveSelection, undo, redo, numPages, goWarn, busy]);
+  }, [setAcc, shiftPitch, togglePlay, deleteSelected, moveSelection, undo, redo, numPages, goWarn, busy, data, stand, standGo, toggleStand]);
 
   const onSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
     if (!data || !svgRef.current) return;
@@ -953,7 +1137,7 @@ export default function App() {
   const doAudio = async (mp3: boolean) => {
     if (!doc || !path) return;
     try {
-      const dst = await pickAudioPath(path.replace(/\.pdf$/i, "") + (mp3 ? ".mp3" : ".wav"), mp3);
+      const dst = await pickAudioPath(stem(path) + (mp3 ? ".mp3" : ".wav"), mp3);
       if (!dst) return;
       setBusy(true);
       const tl = await gatherTimeline();
@@ -975,7 +1159,7 @@ export default function App() {
   const doMidi = async () => {
     if (!doc || !path) return;
     try {
-      const dst = await pickMidiPath(path.replace(/\.pdf$/i, "") + ".mid");
+      const dst = await pickMidiPath(stem(path) + ".mid");
       if (!dst) return;
       setBusy(true);
       const tl = await gatherTimeline();
@@ -996,12 +1180,12 @@ export default function App() {
   const doXml = async () => {
     if (!doc || !path) return;
     try {
-      const dst = await pickXmlPath(path.replace(/\.pdf$/i, "") + ".musicxml");
+      const dst = await pickXmlPath(stem(path) + ".musicxml");
       if (!dst) return;
       setBusy(true);
       const tl = await gatherTimeline();
       if (!tl || !tl.all.some((s) => s.notes.length)) { notify(L.noNotes, "info"); return; }
-      const xml = buildMusicXml(tl.xmlPages, baseName(path).replace(/\.pdf$/i, ""), tempo, tl.m, voices);
+      const xml = buildMusicXml(tl.xmlPages, baseName(stem(path)), tempo, tl.m, voices);
       const bytes = new TextEncoder().encode(xml);
       let bin = "";
       bytes.forEach((b) => (bin += String.fromCharCode(b)));
@@ -1018,7 +1202,7 @@ export default function App() {
   const doExport = async () => {
     if (!doc || !path) return;
     try {
-      const def = path.replace(/\.pdf$/i, "") + L.suffix;
+      const def = stem(path) + L.suffix;
       const dst = await pickSavePath(def);
       if (!dst) return;
       setBusy(true);
@@ -1030,7 +1214,7 @@ export default function App() {
         const res = resolveNames(pd.notes, pd.analysis.staves, { key, clef, notation, showKey });
         const lb = styleLabels(buildLabels(res, pd.analysis.staves), pd.notes, pd.analysis.staves);
         const fsp = pd.analysis.staves[0]?.sp ?? 16.6;
-        out.push({ page: n, view: pd.view, dpi: DPI, font_px: 1.2 * fsp * scale, labels: lb });
+        out.push({ page: n, view: pd.view, rotate: pd.rotate ?? 0, dpi: DPI, font_px: 1.2 * fsp * scale, labels: lb });
       }
       setBusyText(L.writing);
       await exportPdf(path, dst, out, COLORS[color].rgb);
@@ -1108,7 +1292,7 @@ export default function App() {
   const sym = (r: { text: string; shown: "b" | "n" | "#" | null }) => r.text + (r.shown ? ACC_SYMBOL[r.shown] : "");
 
   return (
-    <div className="shell">
+    <div className={"shell" + (stand ? " stand" : "") + (stand && idle ? " idle" : "")}>
       {/* ---------------------------------------------------------- cabecera */}
       <header className="top">
         <div className="brand">
@@ -1272,6 +1456,11 @@ export default function App() {
               <div className="card-row"><Icon name="file" size={16} /> <b>{baseName(path ?? "")}</b></div>
               <div className="muted">{numPages} {L.page(numPages)}</div>
               <div className="muted">{L.analyzedOnExport(numPages)}</div>
+              {hasFixes && (
+                <div className="muted">
+                  {L.autosaved} <button className="link" onClick={discardFixes} disabled={busy}>{L.discard}</button>
+                </div>
+              )}
               {path && isFolkPath(path) && (
                 <div className="muted">
                   {L.galCredit} <button className="link" onClick={() => openWeb(FOLKOTECA_URL)}>Folkoteca Galega</button> (CC BY-NC 4.0)
@@ -1283,7 +1472,7 @@ export default function App() {
 
         {/* ---------------------------------------------------------- partitura */}
         <section className="center">
-          <div className="view" ref={viewRef}>
+          <div className="view" ref={viewRef} onClick={stand ? (e) => standGo(e.clientX > window.innerWidth / 2 ? 1 : -1) : undefined}>
             {!doc && (
               <div className={"drop" + (dragOver ? " over" : "")}>
                 <Icon name="upload" size={40} />
@@ -1308,7 +1497,7 @@ export default function App() {
               </div>
             )}
             {doc && (
-              <div className="page" style={{ width: pageW }}>
+              <div className="page" style={{ width: stand ? standW : pageW }}>
                 <canvas ref={canvasRef} />
                 {!data && busy && (
                   <div className="loading"><Icon name="spinner" size={28} /> {busyText || L.analyzing}</div>
@@ -1397,6 +1586,28 @@ export default function App() {
               <span className="zoom">{Math.round((pageW / BASE_WIDTH) * 100)} %</span>
               <button className="ic" onClick={() => setPageW((w) => Math.min(2800, w * 1.2))} title={L.zoomIn}><Icon name="zoomIn" /></button>
               <button className="ic" onClick={fitWidth} title={L.fit}><Icon name="fit" /></button>
+              <span className="vsep" />
+              <button className="ic" onClick={rotatePage} disabled={busy} title={L.rotateTip}><Icon name="rotate" /></button>
+              <button className="ic" onClick={() => toggleStand(true)} disabled={!data} title={L.standTip}><Icon name="stand" /></button>
+            </div>
+          )}
+
+          {/* mandos del atril */}
+          {stand && (
+            <div className="float standbar">
+              <button className="ic" onClick={() => standGo(-1)} disabled={page <= 1} title={L.prevPage}><Icon name="left" /></button>
+              <button className={"play-btn" + (playing ? " on" : "")} onClick={togglePlay} disabled={!data || !slots.length || instLoading} title={playing ? L.stopTip : L.playTip}>
+                <Icon name={playing ? "stop" : "play"} size={20} />
+              </button>
+              <button className="ic" onClick={() => standGo(1)} disabled={page >= numPages && standFit === "page"} title={L.nextPage}><Icon name="right" /></button>
+              <span className="standpos">{page} / {numPages}</span>
+              <span className="vsep" />
+              <button className="ic" onClick={() => patchCfg({ tempo: Math.max(40, tempo - 5) })} disabled={tempo <= 40} title={L.slower}><Icon name="minus" /></button>
+              <span className="standpos" title={L.tempo}>{tempo} {L.bpm}</span>
+              <button className="ic" onClick={() => patchCfg({ tempo: Math.min(240, tempo + 5) })} disabled={tempo >= 240} title={L.faster}><Icon name="plus" /></button>
+              <span className="vsep" />
+              <button className="btn" onClick={() => setStandFit((f) => (f === "page" ? "width" : "page"))}>{standFit === "page" ? L.fitWidthBtn : L.fitPageBtn}</button>
+              <button className="btn" onClick={() => toggleStand(false)} title={L.standExitTip}><Icon name="x" /> {L.standExit}</button>
             </div>
           )}
 
