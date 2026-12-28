@@ -7502,6 +7502,114 @@ fn threes_on_slurs(comps: &[Comp], clean: &[u8], w: usize, sp: f32) -> Vec<Comp>
     out
 }
 
+/// «3» que una ligadura cruza o roza, en una página donde hay otros limpios: son el mismo dibujo, así que se busca esa
+/// tinta exacta con algo más encima. Sólo dentro de una mancha grande: una cifra suelta ya se lee por su forma.
+fn covered_twins(cands: &[(Comp, Option<u8>)], comps: &[Comp], bin: &[u8], w: usize, staves: &[Staff], sp: f32) -> Vec<Comp> {
+    let h = bin.len() / w;
+    let overlap = |a: &Comp, b: &Comp| {
+        let (x0, x1, y0, y1) = (a.x0.max(b.x0), a.x1.min(b.x1), a.y0.max(b.y0), a.y1.min(b.y1));
+        if x0 > x1 || y0 > y1 { 0.0 } else { ((x1 - x0 + 1) * (y1 - y0 + 1)) as f32 / ((b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1)) as f32 }
+    };
+    // (dentro del pentagrama se le parecen los silencios y los corchetes cruzados por una línea)
+    let in_staff = |y0: usize, ch: usize| {
+        let mid = (y0 + ch / 2) as f32;
+        staves.iter().any(|s| mid > s.top && mid < s.bottom + 0.3 * s.sp)
+    };
+    // un modelo por tamaño
+    let mut models: Vec<&Comp> = Vec::new();
+    for (c, d) in cands {
+        let size = |c: &Comp| (c.x1 - c.x0, c.y1 - c.y0);
+        let (cw, ch) = size(c);
+        let fits = (0.7..=1.6).contains(&((ch + 1) as f32 / sp)) && (0.4..=1.35).contains(&((cw + 1) as f32 / sp));
+        if *d == Some(3) && fits && !in_staff(c.y0, ch + 1) && models.len() < 3 && clear_three(bin, w, c) && !models.iter().any(|m| size(m).0.abs_diff(cw) + size(m).1.abs_diff(ch) <= 2) {
+            models.push(c);
+        }
+    }
+    let large = |c: &Comp| (c.x1 - c.x0 + 1).max(c.y1 - c.y0 + 1) as f32 > 1.6 * sp;
+    let (big, little): (Vec<&Comp>, Vec<&Comp>) = comps.iter().partition(|c| large(c));
+    let mut hits: Vec<(f32, Comp)> = Vec::new();
+    for m in models {
+        let (mw, mh) = (m.x1 - m.x0 + 1, m.y1 - m.y0 + 1);
+        let on = |x: i32, y: i32| x >= 0 && y >= 0 && (x as usize) < mw && (y as usize) < mh && bin[(m.y0 + y as usize) * w + m.x0 + x as usize] == 1;
+        // tinta del modelo, y blanco que no la toca (el borde puede variar un píxel)
+        let (mut ink, mut blank) = (Vec::new(), Vec::new());
+        for y in 0..mh as i32 {
+            for x in 0..mw as i32 {
+                let at = y as usize * w + x as usize;
+                if on(x, y) {
+                    ink.push(at);
+                } else if ![(0, 1), (1, 0), (0, -1), (-1, 0)].iter().any(|d| on(x + d.0, y + d.1)) {
+                    blank.push(at);
+                }
+            }
+        }
+        if ink.len() < 30 || blank.len() < 20 {
+            continue;
+        }
+        let probes: Vec<usize> = (0..12).map(|k| ink[k * (ink.len() - 1) / 11]).collect();
+        for y in 0..h.saturating_sub(mh) {
+            if in_staff(y, mh) {
+                continue;
+            }
+            for x in 0..w.saturating_sub(mw) {
+                let at = y * w + x;
+                let mut miss = 0;
+                if probes.iter().any(|p| { miss += (bin[at + p] == 0) as usize; miss > 2 }) {
+                    continue;
+                }
+                let own = ink.iter().filter(|&&p| bin[at + p] == 1).count() as f32 / ink.len() as f32;
+                let extra = blank.iter().filter(|&&p| bin[at + p] == 1).count() as f32 / blank.len() as f32;
+                if own < 0.88 || own - extra < 0.66 {
+                    continue;
+                }
+                let c = Comp { x0: x, y0: y, x1: x + mw - 1, y1: y + mh - 1, area: ink.len(), ..*m };
+                // (una cifra suelta parecida, un 8, es toda la tinta que hay ahí)
+                let all = (c.y0..=c.y1).map(|y| (c.x0..=c.x1).filter(|x| bin[y * w + x] == 1).count()).sum::<usize>();
+                let mut near = little.iter().filter(|o| overlap(o, &c) > 0.6).peekable();
+                let inside = near.peek().is_some() || big.iter().any(|o| overlap(o, &c) > 0.9 && (o.x1 - o.x0 + 1) as f32 > 2.5 * sp);
+                // (los corchetes de una nota de adorno también se parecen a un 3, pero cuelgan de su plica)
+                let reach = (0.4 * sp) as usize;
+                let stem = (c.x0.saturating_sub(2)..=(c.x1 + 2).min(w - 1)).any(|x| (c.y0..=(c.y1 + reach).min(h - 1)).all(|y| bin[y * w + x] == 1) || (c.y0.saturating_sub(reach)..=c.y1).all(|y| bin[y * w + x] == 1));
+                if inside && !stem && curve_beside(bin, w, &c, sp) && !near.any(|o| o.area * 10 > all * 9) && !cands.iter().any(|(o, d)| d.is_some() && overlap(o, &c) > 0.3) {
+                    hits.push((own - 0.5 * extra, c));
+                }
+            }
+        }
+    }
+    hits.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut out: Vec<Comp> = Vec::new();
+    for (_, c) in hits {
+        if !out.iter().any(|o| overlap(o, &c) > 0.0) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// ¿Sigue hacia un lado de la cifra la línea fina que la cruza o la roza (una ligadura, un regulador)? Las letras no la tienen.
+fn curve_beside(bin: &[u8], w: usize, c: &Comp, sp: f32) -> bool {
+    let h = bin.len() / w;
+    let (thin, long) = ((0.4 * sp).ceil() as usize, (1.2 * sp) as usize);
+    let ink = |x: usize, y: usize| x < w && y < h && bin[y * w + x] == 1;
+    // tramo vertical de tinta que pasa por (x, y), si es fino
+    let run = |x: usize, y: usize| {
+        let a = (0..=thin).take_while(|&k| y >= k && ink(x, y - k)).count();
+        let b = (0..=thin).take_while(|&k| ink(x, y + k)).count();
+        (a > 0 && a + b - 1 <= thin).then(|| y + 1 - a..=y + b - 1)
+    };
+    [false, true].iter().any(|&right| {
+        let at = |k: usize| if right { c.x1 + k } else { c.x0.wrapping_sub(k) };
+        (c.y0.saturating_sub(2)..=c.y1 + 2).filter(|&y| ink(at(2), y)).any(|y0| {
+            let mut y = y0;
+            (2..2 + long).all(|k| {
+                let Some(r) = (y.saturating_sub(1)..=y + 1).find_map(|q| run(at(k), q)) else { return false };
+                y = (r.start() + r.end()) / 2;
+                true
+            })
+        })
+    })
+}
+
 /// Duración escrita, en negras, sin contar grupos especiales.
 fn note_value(n: &Note) -> f32 {
     let base = if n.hollow { if n.stem { 2.0 } else { 4.0 } } else { 0.5f32.powi(n.beams as i32) };
@@ -7635,7 +7743,24 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             }
         })
         .collect();
+    // un «3» con corchete que se ha unido a lo que tiene al lado (la letra de la canción, un trozo del corchete): se mira él solo
+    let alone: Vec<(Comp, Option<u8>)> = small
+        .iter()
+        .filter(|c| {
+            let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp0, (c.y1 - c.y0 + 1) as f32 / sp0);
+            (0.4..=1.35).contains(&cw)
+                && (0.7..=1.6).contains(&ch)
+                && !cands.iter().any(|(o, d)| d.is_some() && o.x0 <= c.x1 && o.x1 >= c.x0 && o.y0 <= c.y1 && o.y1 >= c.y0)
+                && (tuplet_digit(clean, bin, w, c) == Some(3) || clear_three(clean, w, c))
+                // (el corchete, centrado y más ancho que las letras de una palabra en cursiva)
+                && tuplet_bracket(bin, w, c, sp0).is_some_and(|(l, r, _)| r - l >= 3.0 * sp0 && ((l + r) - (c.x0 + c.x1) as f32).abs() <= 1.2 * sp0)
+        })
+        .map(|c| (**c, Some(3)))
+        .collect();
+    cands.extend(alone);
     cands.extend(threes_on_slurs(comps_all, clean, w, sp0).into_iter().map(|c| (c, Some(3))));
+    let twins = covered_twins(&cands, comps_all, bin, w, staves, sp0);
+    cands.extend(twins.into_iter().map(|c| (c, Some(3))));
     // orden fijo (el del HashMap cambia en cada ejecución): si dos cifras se disputan una nota gana la última, y se
     // dejan para el final los «3», mucho más frecuentes que los demás grupos
     cands.sort_by_key(|(c, digit)| (*digit == Some(3), c.x0, c.y0));
@@ -7810,7 +7935,7 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         order.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         for (x, is_note, i) in order {
             match items.last_mut() {
-                Some(last) if (x - last.0).abs() < 0.5 * sp => {
+                Some(last) if (x - last.0).abs() < 0.5 * sp || is_note && last.1.iter().any(|&j| chord_second(notes, j, i, sp)) => {
                     if is_note { last.1.push(i) } else { last.2.push(i) }
                 }
                 _ => items.push((x, if is_note { vec![i] } else { vec![] }, if is_note { vec![] } else { vec![i] })),
@@ -7915,6 +8040,16 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
     }
 }
 
+/// ¿Son dos notas del mismo acorde a distancia de segunda, una a cada lado de la plica? La de la derecha es la más alta.
+fn chord_second(notes: &[Note], a: usize, b: usize, sp: f32) -> bool {
+    let (l, r) = if notes[a].x < notes[b].x { (&notes[a], &notes[b]) } else { (&notes[b], &notes[a]) };
+    let same = |n: &Note| n.staff == l.staff && n.dir == l.dir && n.beams == l.beams && n.hollow == l.hollow;
+    let touching = |dx: f32, most: f32| (0.85 * sp..=most * sp).contains(&dx);
+    // (en una carrera de notas pegadas sigue otra igual de cerca, por un lado o por el otro)
+    let run = || notes.iter().any(|n| same(n) && (touching(n.x - r.x, 1.7) || touching(l.x - n.x, 1.7)));
+    l.dir != 0 && same(r) && r.step == l.step + 1 && touching(r.x - l.x, 1.3) && !run()
+}
+
 /// Notas del tresillo de la voz de plicas `dir` que tiene la cifra (en `cx`) cuando a la vez suena otra voz con otro ritmo.
 /// `None` si no hay otra voz o las dos hacen el mismo grupo: entonces la cifra vale para todo lo que tiene debajo.
 fn voice_triplet(notes: &[Note], rests: &[Rest], si: usize, cx: f32, dir: i8, bracket: Option<(f32, f32)>, bars: &[f32], sp: f32) -> Option<Vec<usize>> {
@@ -7924,14 +8059,15 @@ fn voice_triplet(notes: &[Note], rests: &[Rest], si: usize, cx: f32, dir: i8, br
         let mut out: Vec<(f32, Vec<usize>)> = Vec::new();
         for i in own {
             match out.last_mut() {
-                Some(c) if notes[i].x - c.0 < 0.5 * sp => c.1.push(i),
+                Some(c) if notes[i].x - c.0 < 0.5 * sp || c.1.iter().any(|&j| chord_second(notes, j, i, sp)) => c.1.push(i),
                 _ => out.push((notes[i].x, vec![i])),
             }
         }
         out
     };
     let own = chords(dir);
-    let group = own
+    let silent = |a: f32, b: f32| !rests.iter().any(|r| r.staff == si && r.x > a && r.x < b);
+    let equal = own
         .windows(3)
         .filter(|g| {
             let (a, b) = (g[0].0, g[2].0);
@@ -7944,13 +8080,30 @@ fn voice_triplet(notes: &[Note], rests: &[Rest], si: usize, cx: f32, dir: i8, br
                 && value(&g[0]) == value(&g[1])
                 && value(&g[1]) == value(&g[2])
                 && !bars.iter().any(|&x| x > a && x < b)
-                && !rests.iter().any(|r| r.staff == si && r.x > a && r.x < b)
+                && silent(a, b)
         })
-        .min_by(|p, q| (cx - (p[0].0 + p[2].0) / 2.0).abs().total_cmp(&(cx - (q[0].0 + q[2].0) / 2.0).abs()))?;
-    let (a, b) = (group[0].0 - sp, group[2].0 + sp);
-    let other: Vec<f32> = chords(-dir).iter().filter(|c| c.0 > a && c.0 < b).map(|c| note_value(&notes[c.1[0]])).collect();
-    let whole = 3.0 * note_value(&notes[group[0].1[0]]);
-    if other.is_empty() || (other.iter().sum::<f32>() - whole).abs() < 1e-3 {
+        .min_by(|p, q| (cx - (p[0].0 + p[2].0) / 2.0).abs().total_cmp(&(cx - (q[0].0 + q[2].0) / 2.0).abs()));
+    // (o, con corchete, las figuras de esa voz que abarca, si suman tres iguales: corchea y negra)
+    let uneven = || {
+        let (l, r) = bracket?;
+        let from = own.partition_point(|c| c.0 <= l - 0.5 * sp);
+        let g = &own[from..own.partition_point(|c| c.0 < r + 0.7 * sp).max(from)];
+        let unit = (g.iter().map(|c| note_value(&notes[c.1[0]])).sum::<f32>() / 3.0).log2();
+        ((2..=6).contains(&g.len()) && (unit - unit.round()).abs() < 1e-3 && silent(l - 0.5 * sp, r + 0.7 * sp)).then_some(g)
+    };
+    let group = match equal {
+        Some(g) => g,
+        None => uneven()?,
+    };
+    let (a, b) = (group[0].0 - sp, group[group.len() - 1].0 + sp);
+    let value = |c: &(f32, Vec<usize>)| note_value(&notes[c.1[0]]);
+    let other: Vec<(f32, Vec<usize>)> = chords(-dir).into_iter().filter(|c| c.0 > a && c.0 < b).collect();
+    let whole: f32 = group.iter().map(value).sum();
+    // las dos voces van a la vez, nota contra nota: el tresillo es de las dos (aunque sus cabezas no queden en la misma columna)
+    if other.len() == group.len() && other.iter().zip(group).all(|(o, g)| value(o) == value(g)) {
+        return Some(group.iter().chain(&other).flat_map(|c| c.1.clone()).collect());
+    }
+    if other.is_empty() || (other.iter().map(value).sum::<f32>() - whole).abs() < 1e-3 {
         return None;
     }
     Some(group.iter().flat_map(|c| c.1.clone()).collect())
