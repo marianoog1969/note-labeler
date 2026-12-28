@@ -1318,6 +1318,22 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             notes[i].dots = 0;
         }
     }
+    // Dos voces a distancia de tercera, las dos en una línea: MuseScore les pone un solo puntillo, en el espacio de en medio. Es de
+    // las dos si duran lo mismo: la nota siguiente de cada una va a la vez.
+    for i in (0..notes.len()).filter(|&i| notes[i].dots == 0 && notes[i].stem && notes[i].dir != 0 && notes[i].step.rem_euclid(2) == 0).collect::<Vec<_>>() {
+        let (a, sp) = (&notes[i], staves[notes[i].staff].sp);
+        let next = |n: &Note| notes.iter().filter(|m| m.staff == n.staff && m.stem && m.dir == n.dir && m.x > n.x + 1.7 * sp).map(|m| m.x).min_by(f32::total_cmp);
+        let bar = |x: f32| staves[a.staff].barlines.iter().any(|&b| b > a.x && b < x);
+        let shared = notes.iter().any(|b| {
+            b.staff == a.staff && b.stem && b.dots == 1 && b.dir == -a.dir && b.hollow == a.hollow && b.beams == a.beams
+                && b.step.abs_diff(a.step) == 2
+                && (0.25..1.4).contains(&((b.x - a.x).abs() / sp))
+                && next(a).zip(next(b)).is_some_and(|(p, q)| (p - q).abs() < 1.4 * sp && p < a.x + 12.0 * sp && !bar(p.max(q)))
+        });
+        if shared {
+            notes[i].dots = 1;
+        }
+    }
     // Hueco entre los corchetes o las barras y la plica de una nota: parece una blanca, pero está pegado a la plica, entre
     // la cabeza y la punta. (El centro de una blanca de otra voz queda a más de 0,8 espacios de una plica que no es suya.)
     {
@@ -8313,7 +8329,9 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         let mut near: Vec<(bool, f32, usize)> = (0..staves.len())
             .filter(|&i| {
                 let s = &staves[i];
-                cx >= s.x0 && cx <= s.x1 && (cy > s.top - 6.0 * s.sp && cy < s.bottom + 6.0 * s.sp)
+                // (el de debajo, más lejos: un grupo de notas agudas lleva el «3» muy por encima)
+                let above = if *digit == Some(3) { 11.0 } else { 6.0 };
+                cx >= s.x0 && cx <= s.x1 && (cy > s.top - above * s.sp && cy < s.bottom + 6.0 * s.sp)
             })
             .map(|i| {
                 let (dt, db) = ((cy - staves[i].top).abs(), (cy - staves[i].bottom).abs());
@@ -8321,11 +8339,16 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             })
             .collect();
         near.sort_by(|a, b| (a.0, a.1).partial_cmp(&(b.0, b.1)).unwrap());
-        let Some(&(_, _, mut si)) = near.first() else { continue };
+        let Some(&(_, reach, mut si)) = near.first() else { continue };
+        if reach >= 6.0 * staves[si].sp {
+            continue;
+        }
         // a media distancia de dos pentagramas (sistema de piano), es del que tiene más cerca una nota, plica o barra
         if let (None, Some(&(_, d1, other))) = (bracket, near.get(1)) {
             let step = d1 - near[0].1;
-            if step < 3.0 * sp0 && (cy < staves[si].top) != (cy < staves[other].top) {
+            // (más lejos, sólo si tiene pegada una barra del otro: un grupo de notas agudas la lleva muy por encima de su pentagrama)
+            let distant = step >= 3.0 * sp0;
+            if (!distant || *digit == Some(3) && step < 9.0 * sp0) && (cy < staves[si].top) != (cy < staves[other].top) {
                 let h = bin.len() / w;
                 // (tinta de grosor de barra: no cuentan las líneas ni la ligadura que rodea la cifra)
                 let thick = (0.4 * sp0).ceil() as usize;
@@ -8341,14 +8364,16 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
                 let clear = if near_step { 0.5 } else { 1.0 };
                 if up.abs_diff(down) as f32 > clear * sp0 && (near_step || up.min(down) as f32 <= 2.0 * sp0) {
                     let below = down < up;
-                    si = if (cy < staves[si].top) == below { si } else { other };
+                    if !distant || up.min(down) as f32 <= sp0 {
+                        si = if (cy < staves[si].top) == below { si } else { other };
+                    }
                 }
             }
         }
         // la voz de ese lado ya llena su compás y a la del otro pentagrama le sobra justo lo que quita el tresillo
-        if let (Some(3), None, Some(&(_, _, second))) = (digit, bracket, near.get(1)) {
+        if let (Some(3), None, Some(&(_, d1, second))) = (digit, bracket, near.get(1)) {
             let other = if si == second { near[0].2 } else { second };
-            if (cy < staves[si].top) != (cy < staves[other].top) {
+            if d1 < 6.0 * sp0 && (cy < staves[si].top) != (cy < staves[other].top) {
                 let sum = |k: usize| facing_voice(notes, &staves[k], k, cx, if cy < staves[k].top { 1 } else { -1 });
                 if let (Some((own, _)), Some((theirs, third))) = (sum(si), sum(other)) {
                     let full = *usual.get_or_init(|| usual_sum(notes, staves));
