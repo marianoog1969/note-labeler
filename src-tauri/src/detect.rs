@@ -365,8 +365,18 @@ fn same_meters(clean: &[u8], w: usize, h: usize, staves: &mut [Staff]) {
 }
 
 /// ¿Es el blanco de dentro de una clave de fa? A su derecha pasa la curva de la clave, gruesa y alta, y detrás están los dos puntos.
-fn bass_loop(comps: &[Comp], clean: &[u8], w: usize, n: &Note, s: &Staff) -> bool {
+fn bass_loop(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, n: &Note, s: &Staff) -> bool {
     let sp = s.sp;
+    // (un acorde de blancas con puntillo también tiene dos puntos detrás, pero lleva plica: un trazo recto más largo que la curva)
+    let stem = |x: usize| {
+        let y = n.y.max(0.0) as usize;
+        let ink = |y: usize| x < w && (x.saturating_sub(1)..=(x + 1).min(w - 1)).any(|q| bin.get(y * w + q) == Some(&1));
+        let long = |y: usize| (0..y).rev().take_while(|&y| ink(y)).count() + (y..).take_while(|&y| ink(y)).count() >= (2.8 * sp) as usize;
+        (y.saturating_sub((0.6 * sp) as usize)..=y + (0.6 * sp) as usize).any(|y| ink(y) && long(y))
+    };
+    if ((n.x - 0.9 * sp).max(0.0) as usize..(n.x + 0.9 * sp) as usize).any(stem) {
+        return false;
+    }
     if !(-0.2..=1.4).contains(&((n.y - s.top) / sp)) || bass_dots(comps, s, (n.x + 0.9 * sp, n.x + 2.6 * sp)).is_none() {
         return false;
     }
@@ -1387,7 +1397,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             let s = &staves[n.staff];
             s.clefs.iter().any(|(x, k)| !matches!(k.as_str(), "treble" | "bass") && (x - 2.7 * s.sp..x + 0.2 * s.sp).contains(&n.x))
         };
-        notes.retain(|n| !(n.hollow && (c_clefs(n) || bass_loop(&comps0, &clean0, w, n, &staves[n.staff]))));
+        notes.retain(|n| !(n.hollow && (c_clefs(n) || bass_loop(&comps0, &clean0, &bin, w, n, &staves[n.staff]))));
         // (en un acorde hay otra cabeza debajo)
         let heads: Vec<(f32, f32)> = notes.iter().map(|n| (n.x, n.y)).collect();
         let below = |n: &Note, sp: f32| heads.iter().any(|h| (h.0 - n.x).abs() < 1.5 * sp && (0.3 * sp..2.2 * sp).contains(&(h.1 - n.y)));

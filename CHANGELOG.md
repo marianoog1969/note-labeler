@@ -3,6 +3,18 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Nuevo: **semifusas** (cuatro barras o corchetes): se leen en la partitura, se eligen a mano, suenan y van al MusicXML.
+- Repeticiones falsas: los dos puntillos de un acorde, un becuadro o un silencio junto a una barra de compás sencilla se tomaban por los dos puntos de una repetición, y al reproducir se repetía sin deber.
+- Claves de do en 1.ª, 2.ª y 5.ª línea y de fa en 3.ª, como en la música antigua, y claves de do o de fa a mitad de línea que dejaban una blanca falsa dentro.
+- Piano: tresillos que ya no llevan escrito el «3» o que pasan de una mano a otra bajo la misma barra (Claro de luna de Beethoven), cuatrillos con el «4» sin corchete, grupos de 5 a dos voces y de 15 notas, acordes de las dos manos con una sola plica, y barras de la otra mano que pasan cerca y se contaban como propias.
+- Digitación de piano: el «3» de un dedo ya no hace un tresillo.
+- Notas a más de seis espacios del pentagrama, con muchas líneas adicionales.
+- Dos gaitas en un pentagrama: el «3» impreso entre dos líneas se da a la que le corresponde, por lo que dura el compás.
+- Puntillos en acordes junto a la barra de compás, doble puntillo, y puntillos de silencio que eran el picado de la nota siguiente.
+- Ligaduras que cruzan las barras o bajan junto a la plica y se contaban como otra barra o como un corchete; la «s» de «sf» leída como un 3.
+@@CIFRAS@@
+
 ## 3.5.0
 - Nuevo: **atril**. La partitura a pantalla completa (botón de la barra flotante o tecla F), con la nota que suena marcada. Al reproducir pasa sola a la página siguiente y sigue tocando. También se pasa página con las flechas, Re Pág / Av Pág (o un pedal que mande esas teclas) o con un clic.
 - Nuevo: **abrir fotos JPG y PNG** directamente, sin convertirlas antes a PDF. Se respeta el giro que guarda el móvil y se exportan a PDF. También en «Exportar varias a PDF».
