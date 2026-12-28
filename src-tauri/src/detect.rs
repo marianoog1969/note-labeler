@@ -1291,7 +1291,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let edge = if n.dir == 1 { rhy_src[i].0 } else { rhy_src[i].1 };
         // (si la siguiente también lleva puntillo, 9/16, el puntillo es de las dos; en un acorde, por ese lado siguen las otras cabezas)
         let dotted = after.is_some_and(|m| m.x < n.x + 9.0 * sp && m.beams == n.beams && m.dots == n.dots);
-        let chord = notes.iter().any(|m| m.staff == n.staff && !m.hollow && (m.x - n.x).abs() < 0.3 * sp && (0.8..=2.2).contains(&((m.y - n.y) * n.dir as f32 / sp)));
+        let chord = notes.iter().any(|m| m.staff == n.staff && !m.hollow && m.beams == n.beams && (m.x - n.x).abs() < 0.3 * sp && (0.8..=2.2).contains(&((m.y - n.y) * n.dir as f32 / sp)));
         if !uneven && !dotted && !chord && plain_stem(&bin_line, w, h, edge, rhy_src[i].2, -n.dir, sp) {
             notes[i].dots = 0;
         }
@@ -1398,12 +1398,12 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             s.clefs.iter().any(|(x, k)| !matches!(k.as_str(), "treble" | "bass") && (x - 2.7 * s.sp..x + 0.2 * s.sp).contains(&n.x))
         };
         notes.retain(|n| !(n.hollow && (c_clefs(n) || bass_loop(&comps0, &clean0, &bin, w, n, &staves[n.staff]))));
-        // ni el hueco entre dos cabezas negras de un acorde y el arpegio o la alteración de al lado
-        let black: Vec<(f32, f32)> = notes.iter().filter(|n| !n.hollow).map(|n| (n.x, n.y)).collect();
+        // ni el hueco entre dos cabezas de un acorde (alguna negra) y el arpegio o la alteración de al lado
+        let around: Vec<(f32, f32, bool)> = notes.iter().map(|n| (n.x, n.y, n.hollow)).collect();
         let gap = |n: &Note| {
             let sp = staves[n.staff].sp;
-            let next = |k: f32| black.iter().any(|b| (0.5..1.05).contains(&((b.0 - n.x).abs() / sp)) && (0.3..0.7).contains(&(k * (b.1 - n.y) / sp)));
-            next(1.0) && next(-1.0)
+            let next = |k: f32| around.iter().find(|b| (0.5..1.05).contains(&((b.0 - n.x).abs() / sp)) && (0.3..0.7).contains(&(k * (b.1 - n.y) / sp)));
+            next(1.0).zip(next(-1.0)).is_some_and(|(a, b)| !a.2 || !b.2)
         };
         notes.retain(|n| !(n.hollow && gap(n)));
         // (en un acorde hay otra cabeza debajo)
