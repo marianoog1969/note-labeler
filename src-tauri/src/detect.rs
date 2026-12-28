@@ -1215,7 +1215,9 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let left: Vec<&Note> = notes.iter().filter(|b| same(b) && (b.x - notes[i].x).abs() < 0.4 * sp).collect();
         let right: Vec<&Note> = notes.iter().filter(|b| same(b) && (0.7..1.5).contains(&((b.x - notes[i].x) / sp))).collect();
         if left.iter().any(|a| right.iter().any(|b| across(a, b))) {
-            let dots = right.iter().map(|b| b.dots).max().unwrap_or(0);
+            // (si no lo tienen la mayoría de las de la derecha, lo que hay detrás de una es el arranque de una ligadura)
+            let dotted = right.iter().filter(|b| b.dots > 0).count();
+            let dots = if 2 * dotted > right.len() { right.iter().map(|b| b.dots).max().unwrap_or(0) } else { 0 };
             if dots > 0 {
                 lent.push((notes[i].x, notes[i].y, notes[i].dir));
             }
@@ -6216,6 +6218,15 @@ fn outer_beams(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool
         };
         let (Some(l), Some(r)) = (side(col - d), side(col + d)) else { break };
         if (l + r).abs() > 0.15 * sp + 1.0 {
+            break;
+        }
+        // (más fina que la de dentro: una ligadura pegada a una línea del pentagrama)
+        let inner = [col - d, col + d].map(|x| {
+            let ink = |k: usize| tip.checked_add_signed(if up { k as isize - from as isize } else { from as isize - k as isize }).is_some_and(|y| y < h && dark[y * w + x] == 1);
+            let first = (0..from + sp as usize).find(|&k| ink(k)).unwrap_or(0);
+            (first..first + 2 * sp as usize).take_while(|&k| ink(k)).count()
+        });
+        if (t as f32) < 0.74 * inner[0].min(inner[1]) as f32 {
             break;
         }
         // (la de la otra mano pasa igual de cerca, pero ninguna plica del grupo llega a ella)

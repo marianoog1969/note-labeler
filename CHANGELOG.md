@@ -10,11 +10,11 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Piano: tresillos que ya no llevan escrito el «3» o que pasan de una mano a otra bajo la misma barra (Claro de luna de Beethoven), cuatrillos con el «4» sin corchete, grupos de 5 a dos voces y de 15 notas, acordes de las dos manos con una sola plica, y barras de la otra mano que pasan cerca y se contaban como propias.
 - Digitación de piano: el «3» de un dedo ya no hace un tresillo.
 - Notas a más de seis espacios del pentagrama, con muchas líneas adicionales.
-- Dos gaitas en un pentagrama: el «3» impreso entre dos líneas se da a la que le corresponde, por lo que dura el compás.
+- Dos gaitas en un pentagrama: el «3» impreso entre dos líneas se da a la que le corresponde, por lo que dura el compás. El «3» de un grupo agudo de la línea de abajo ya no hace tresillos arriba, y el puntillo que comparten dos voces a distancia de tercera cuenta para las dos.
 - Puntillos en acordes junto a la barra de compás, doble puntillo, y puntillos de silencio que eran el picado de la nota siguiente.
 - Ligaduras que cruzan las barras o bajan junto a la plica y se contaban como otra barra o como un corchete; la «s» de «sf» leída como un 3.
 - Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
-- Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 8; gaitas a dúo con LilyPond (9.897 notas) 89 → 40.
+- Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40.
 - En 565 PDF reales (162.567 notas) hay 17 errores menos y ninguno nuevo. En fotos simuladas de móvil (9.603 notas), duraciones mal 26 → 21.
 
 ## 3.5.0
