@@ -8566,6 +8566,10 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         if n == 3 && bracket.is_none() && away > 3.0 * sp && !adds_three(span.clone()) {
             continue;
         }
+        // (una nota sola entre dos silencios lleva corchete: sin él, la cifra es del grupo del pentagrama de al lado)
+        if n == 3 && bracket.is_none() && items[span.clone()].iter().filter(|it| !it.1.is_empty()).count() < 2 {
+            continue;
+        }
         for it in &items[span] {
             let rest = it.2.iter().map(|&i| rest_value(&rests[i])).fold(f32::MAX, f32::min);
             for &i in &it.1 {
