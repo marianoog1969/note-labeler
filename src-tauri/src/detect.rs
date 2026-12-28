@@ -5762,6 +5762,18 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     if most == 2 && !hollow && !thin && steep_slur(dark, w, h, col, if up { s } else { e }, up, sp) {
         most = 1;
     }
+    // (y las barras que siguen por fuera cuando la plica sólo llega a la de dentro)
+    if (1..3).contains(&most) && !hollow && !thin {
+        let tip = if up { s } else { e };
+        let beyond = outer_beams(dark, w, h, col, tip, up, sp);
+        // (una línea del pentagrama pegada a la barra la hace parecer dos: por dentro de la punta no hay tinta para tantas)
+        let d = (0.6 * sp).round() as usize;
+        let thick = |x: usize| (0..(1.6 * sp) as usize).filter(|&k| dark[if up { tip + k } else { tip - k } * w + x] == 1).count() as f32;
+        if beyond > 0 && most == 2 && thick(col - d) + thick(col + d) < 1.5 * sp {
+            most = 1;
+        }
+        most = (most + beyond).min(3);
+    }
     if !hollow {
         if most >= 1 && tremolo(dark, w, h, col, (s, e), up, cy, sp, most) {
             most = 0;
@@ -5787,6 +5799,60 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         }
     }
     (true, most, if up { 1 } else { -1 })
+}
+
+/// Barras que pasan por fuera de la punta de la plica. La principal es siempre la de fuera, así que quien llega a la de dentro
+/// las lleva todas, aunque su plica no las toque (verovio, y muchas ediciones antiguas, cortan las plicas de en medio).
+fn outer_beams(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, sp: f32) -> u8 {
+    let d = (0.6 * sp).round() as usize;
+    if col < d || col + d >= w {
+        return 0;
+    }
+    // altura a `k` píxeles hacia fuera de la punta
+    let at = |k: usize| if up { tip.checked_sub(k) } else { Some(tip + k).filter(|&y| y < h) };
+    // (hueco, grosor) de la primera mancha que hay hacia fuera en una columna, desde `from`
+    let band = |x: usize, from: usize| -> Option<(usize, usize)> {
+        let ink = |k: usize| at(k).is_some_and(|y| dark[y * w + x] == 1);
+        let a = (from..from + (0.75 * sp) as usize).find(|&k| ink(k))?;
+        let b = (a..a + (1.2 * sp) as usize).find(|&k| !ink(k))?;
+        Some((a, b - a))
+    };
+    let mut from = 1;
+    let mut n = 0;
+    while n < 2 {
+        // el hueco se ve en la propia plica y la barra sigue a los dos lados, con el mismo grosor y en línea recta
+        let Some((mut a, mut t)) = band(col, from) else { break };
+        let clear = a > from;
+        // (una línea del pentagrama cruza el hueco)
+        if t as f32 <= 0.15 * sp + 1.0 {
+            let Some(next) = band(col, a + t) else { break };
+            (a, t) = next;
+        }
+        if !clear || (a - from) as f32 > 0.5 * sp || !(0.36 * sp..=0.75 * sp).contains(&(t as f32)) {
+            break;
+        }
+        let side = |x: usize| {
+            // (inclinada, la de dentro asoma por un lado: se mira la racha que queda a la altura que toca)
+            let mut k = 1;
+            while let Some((b, u)) = band(x, k) {
+                if b.abs_diff(a) as f32 <= 0.35 * sp && u.abs_diff(t) as f32 <= 0.2 * sp {
+                    return Some(b as f32 - a as f32);
+                }
+                k = b + u;
+                if k > a + sp as usize {
+                    break;
+                }
+            }
+            None
+        };
+        let (Some(l), Some(r)) = (side(col - d), side(col + d)) else { break };
+        if (l + r).abs() > 0.15 * sp + 1.0 {
+            break;
+        }
+        n += 1;
+        from = a + t;
+    }
+    n
 }
 
 /// Una barra en la punta de la plica y, más adentro, la ligadura de un adorno que la cruza: es fina a la izquierda y a la

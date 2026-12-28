@@ -7,7 +7,7 @@ También sirve para música popular con nitomartinez/gaita, JamesBarwell/lilypon
 los .ly que se compilan solos, todos en una carpeta (231 obras, 30.715 notas). No se suben: sólo se usan para medir.
 PIEZAS tiene que ser un clon de Mutopia distinto del de bench_mutopia.py, que quita del suyo todo lo que no usa.
 """
-import collections, glob, hashlib, json, os, re, subprocess, sys
+import collections, glob, hashlib, json, os, re, struct, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 S = os.path.dirname(os.path.abspath(__file__))
 BIN = S + '/coretest/target/release/coretest'
@@ -90,6 +90,8 @@ def measure(png):
     if not j['staves']:
         c['sin_pentagramas'] += 1
         return c, []
+    if max(p[1] for p in pos) > struct.unpack('>I', open(png, 'rb').read(20)[16:])[0]:  # (un sistema más ancho que la hoja)
+        return collections.Counter(fuera=1), []
     sp = sorted(s['sp'] for s in j['staves'])[len(j['staves']) // 2]
     left = list(j['notes'])
     # (la referencia de una cabeza está en su borde izquierdo)

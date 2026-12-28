@@ -136,7 +136,7 @@ def medir(t):
     # unísonos: la misma cabeza para dos voces
     juntas = []
     for cl, x, y, d, ad, al in g:
-        if cl != 'note': continue
+        if cl != 'note' or not 0 < x < PAG[0] - 10 or y > PAG[1] - 15: continue  # (una orquesta que no cabe en la hoja)
         q = next((q for q in juntas if abs(q[0] - x) < 0.3 * sp and abs(q[1] - y) < 0.2 * sp and q[3] == ad), None)
         if q: q[2].append(d); q[4] = q[4] or al
         else: juntas.append([x, y, [d], ad, al])
