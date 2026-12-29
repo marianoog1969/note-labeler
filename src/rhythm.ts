@@ -22,10 +22,10 @@ export function tupRatio(t: number): { actual: number; normal: number } {
 const tupFactor = (t: number) => { const q = tupRatio(t); return q.normal / q.actual; };
 const dotFactor = (d: number) => (d >= 2 ? 1.75 : d === 1 ? 1.5 : 1);
 
-/** Duración en semicorcheas: redonda 16, blanca 8, negra 4, corchea 2, semicorchea 1, fusa 0,5, semifusa 0,25; el puntillo suma la mitad (el doble, tres cuartos más). */
+/** Duración en semicorcheas: cuadrada 32 (hueca, sin plica y con `beams` 1), redonda 16, blanca 8, negra 4, corchea 2, semicorchea 1, fusa 0,5, semifusa 0,25; el puntillo suma la mitad (el doble, tres cuartos más). */
 export function durOf(n: Pick<NoteState, "hollow" | "stem" | "beams" | "dots" | "tuplet">): number {
   let base: number;
-  if (n.hollow) base = n.stem ? 8 : 16;
+  if (n.hollow) base = n.stem ? 8 : n.beams ? 32 : 16;
   else base = [4, 2, 1, 0.5, 0.25][Math.min(Math.max(n.beams, 0), 4)]; // 3 barras: fusa; 4: semifusa
   return base * dotFactor(n.dots) * tupFactor(n.tuplet);
 }
@@ -35,16 +35,17 @@ export function restDur(r: { kind: string; dots: number; tuplet: number }): numb
   return REST_BASE[r.kind] * dotFactor(r.dots) * tupFactor(r.tuplet);
 }
 
-export type DurKind = "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond" | "sixtyfourth";
-export const DUR_KINDS: DurKind[] = ["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond", "sixtyfourth"];
+export type DurKind = "breve" | "whole" | "half" | "quarter" | "eighth" | "sixteenth" | "thirtysecond" | "sixtyfourth";
+export const DUR_KINDS: DurKind[] = ["breve", "whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond", "sixtyfourth"];
 
 export function kindOf(n: Pick<NoteState, "hollow" | "stem" | "beams">): DurKind {
-  if (n.hollow) return n.stem ? "half" : "whole";
+  if (n.hollow) return n.stem ? "half" : n.beams ? "breve" : "whole";
   return n.beams >= 4 ? "sixtyfourth" : n.beams === 3 ? "thirtysecond" : n.beams === 2 ? "sixteenth" : n.beams === 1 ? "eighth" : "quarter";
 }
 
 export function withKind(k: DurKind): Pick<NoteState, "hollow" | "stem" | "beams"> {
   switch (k) {
+    case "breve": return { hollow: true, stem: false, beams: 1 };
     case "whole": return { hollow: true, stem: false, beams: 0 };
     case "half": return { hollow: true, stem: true, beams: 0 };
     case "quarter": return { hollow: false, stem: true, beams: 0 };

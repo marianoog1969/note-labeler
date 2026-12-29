@@ -19,7 +19,7 @@ def dots(d):
 
 
 def value(n):
-    b = (2 if n['stem'] else 4) if n['hollow'] else [1, .5, .25, .125][min(max(n['beams'], 0), 3)]
+    b = (2 if n['stem'] else 8 if n['beams'] else 4) if n['hollow'] else [1, .5, .25, .125][min(max(n['beams'], 0), 3)]
     return b * dots(n['dots']) * TF.get(n['tuplet'], 1)
 
 

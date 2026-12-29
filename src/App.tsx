@@ -29,7 +29,7 @@ const COLORS = {
 type ColorKey = keyof typeof COLORS;
 
 const BASE_WIDTH = 900;
-const DUR_SYM: Record<string, string> = { whole: "𝅝", half: "𝅗𝅥", quarter: "♩", eighth: "♪", sixteenth: "𝅘𝅥𝅯", thirtysecond: "𝅘𝅥𝅰", sixtyfourth: "𝅘𝅥𝅱" };
+const DUR_SYM: Record<string, string> = { breve: "𝅜", whole: "𝅝", half: "𝅗𝅥", quarter: "♩", eighth: "♪", sixteenth: "𝅘𝅥𝅯", thirtysecond: "𝅘𝅥𝅰", sixtyfourth: "𝅘𝅥𝅱" };
 const SETTINGS_KEY = "note-labeler.ajustes";
 const RECENT_KEY = "note-labeler.recientes";
 const VIEW_KEY = "note-labeler.vista";

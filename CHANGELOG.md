@@ -31,10 +31,17 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Letra manuscrita: el corchete de una corchea sobre una línea contado dos veces, el bemol que toca una barra contado como otra barra, y el doble puntillo.
 - Parejas cortas de semicorchea y corchea con puntillo, como las de las muiñeiras, con la barra muy inclinada: la corchea ya no se lee como negra.
 - Ligaduras largas de fraseo: ya no se toman por un corchete cuando cruzan la punta de una plica, ni por una segunda barra cuando pasan junto a la primera, y no tapan el «3» de un tresillo ni un cambio de compás.
+- Dos voces: la blanca que cae junto a la barra de la otra voz ya no se pierde, y la corchea cuya barra toca la otra cabeza ya no se lee como semicorchea.
+- El «3» de un tresillo tapado en parte por una ligadura, y los trémolos entre dos notas dibujados dentro del pentagrama.
+- Puntillos medio tapados por el arranque de una ligadura, en la voz de abajo o en ligaduras cortas, y los dos puntillos de una blanca pegados a la suya.
 - Dos voces en la misma nota, una al lado de la otra, con los dos puntillos en columna: los dos cuentan. En un acorde, la nota con el puntillo tapado por su ligadura también lo toma.
 - Letra manuscrita: los acordes de corchea ya no se leen como semicorcheas, y las fusas sueltas se leen con sus tres corchetes.
 - Dos ligaduras que se cruzan ya no se toman por el «3» de un tresillo.
 - Nuevo: **trémolo entre dos notas** (dos blancas o dos negras unidas por barras sueltas, como en los cuartetos de cuerda). Cada nota cuenta la mitad de lo que está escrito; se lee en la partitura y también se pone a mano.
+- Nuevo: **cuadradas** (el doble de una redonda, con uno o dos palos a cada lado), como en la música antigua y los corales: se leen solas o en acorde, se eligen a mano, suenan y van al MusicXML.
+- Piano: tresillos con la barra entre las dos manos y el «3» escrito en cualquiera de los dos pentagramas, y «3» en cursiva pegado al centro de su barra aunque tenga una palabra al lado.
+- Sostenidos, bemoles y becuadros entre paréntesis junto a una ligadura o a una plica: ya no se pierden, ni el bemol sale como becuadro, ni aparece una blanca falsa dentro del signo.
+- Grupos de una sola nota: un «3» o un «4» con el corchete muy corto, o un «3» justo sobre una negra con puntillo (pasodoble «Arxentino»). Cuatrillos con corchete de figuras distintas (dos corcheas y una negra).
 - Letra manuscrita: las blancas de los acordes apretados ya no se pierden, y se leen los sostenidos, bemoles y becuadros que se tocan entre sí o con una barra.
 - Dosillos de una corchea y dos semicorcheas, tresillos de corchea y negra con el «3» sin corchete, y seisillos con el corchete inclinado.
 - Notas sueltas con rayas de redoble en la plica: las rayas ya no se cuentan como corchetes.

@@ -76,7 +76,7 @@ def positions(svg):
 
 
 def value(n):
-    b = (2 if n['stem'] else 4) if n['hollow'] else [1, .5, .25, .125, .0625][min(max(n['beams'], 0), 4)]
+    b = (2 if n['stem'] else 8 if n['beams'] else 4) if n['hollow'] else [1, .5, .25, .125, .0625][min(max(n['beams'], 0), 4)]
     return b * (1.75 if n['dots'] >= 2 else 1.5 if n['dots'] else 1) * TF.get(n['tuplet'], 1)
 
 

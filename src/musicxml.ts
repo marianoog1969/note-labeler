@@ -12,7 +12,7 @@ export interface XmlPage {
   setup: StaffSetup[];
 }
 
-const TYPE: Record<string, string> = { whole: "whole", half: "half", quarter: "quarter", eighth: "eighth", sixteenth: "16th", thirtysecond: "32nd", sixtyfourth: "64th" };
+const TYPE: Record<string, string> = { breve: "breve", whole: "whole", half: "half", quarter: "quarter", eighth: "eighth", sixteenth: "16th", thirtysecond: "32nd", sixtyfourth: "64th" };
 const STEP = ["C", "D", "E", "F", "G", "A", "B"];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const dotsXml = (d: number) => (d >= 2 ? "<dot/><dot/>" : d === 1 ? "<dot/>" : "");

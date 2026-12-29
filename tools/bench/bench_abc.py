@@ -114,7 +114,7 @@ def solucion(abc):
     return [(p, float(d * f), f != 1) for p, d, f in out]
 
 def ndur(n):
-    b = (8 if n['stem'] else 16) if n['hollow'] else [4, 2, 1, 0.5][min(max(n['beams'], 0), 3)]
+    b = (8 if n['stem'] else 32 if n['beams'] else 16) if n['hollow'] else [4, 2, 1, 0.5][min(max(n['beams'], 0), 3)]
     return b * (1.75 if n['dots'] >= 2 else 1.5 if n['dots'] == 1 else 1) * float(TF.get(n['tuplet'], 1)) / 4
 
 def grabar(abc, base):
