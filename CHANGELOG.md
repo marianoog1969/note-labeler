@@ -59,6 +59,9 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - En una segunda a dos voces, el bemol va a la nota que está a la altura de su panza, y un becuadro ya no se pone también a la nota de la otra voz.
 - El cruce del corchete de una corchea con el arranque de su ligadura ya no se lee como un puntillo.
 - Se quitan blancas falsas en el hueco entre dos barras, entre un sostenido y la nota hueca que lleva, y junto al signo de arpegio.
+- Se leen las redondas y las cuadradas que toca una ligadura u otra cabeza, y las cuadradas de dobles palos con la plica de otra voz al lado.
+- En letra manuscrita (MuseJazz) ya no se pierden algunas blancas y redondas entre dos líneas.
+- A dos voces, la plica de una negra que roza la cabeza de una blanca ya no la convierte en semicorchea.
 - `bench_pdf.py` distingue lo que está mal leído de lo que en la solución es otra versión de la pieza u otra manera de escribir la misma nota.
 - Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
 - Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 162, y notas perdidas 42 → 20.
