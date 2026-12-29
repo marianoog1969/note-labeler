@@ -418,7 +418,51 @@ fn beams_of_other(bin: &[u8], clean: &[u8], w: usize, h: usize, staves: &[Staff]
             runs_in(clean, w, x, a as usize, (b as usize).min(h - 1)).iter().all(|r| ((r.1 - r.0 + 1) as f32) < 0.2 * sp || beside.iter().any(|y| r.0 as f32 >= y - 0.8 * sp && r.1 as f32 <= y + 0.8 * sp))
         })
     }).collect();
-    for i in fixed {
+    // (y la plica que pasa junto a otras cabezas negras, de su acorde o de la otra voz: no hay nada grueso a sus lados más que
+    // ellas, y la punta asoma limpia más allá de la última)
+    let bare: Vec<usize> = (0..notes.len()).filter(|&i| {
+        let (n, sp) = (&notes[i], staves[notes[i].staff].sp);
+        if n.hollow || !n.stem || n.beams == 0 || fixed.contains(&i) {
+            return false;
+        }
+        let edge = |d: f32| (n.x + d * sp).round().max(0.0) as usize;
+        // (la de su lado, si la hay: por el otro puede pasar la de la otra voz)
+        let own = edge(if n.dir < 0 { -0.65 } else { 0.65 });
+        let Some((col, s, e)) = stem_run(bin, w, h, own, own, n.y, sp).or_else(|| stem_run(bin, w, h, edge(-0.65), edge(0.65), n.y, sp)) else { return false };
+        let on: Vec<(f32, f32)> = notes.iter().filter(|m| (m.x - col as f32).abs() < 1.0 * sp && m.y > s as f32 - 0.6 * sp && m.y < e as f32 + 0.6 * sp).map(|m| (m.x, m.y)).collect();
+        let (first, last) = (on.iter().map(|q| q.1).fold(f32::MAX, f32::min), on.iter().map(|q| q.1).fold(f32::MIN, f32::max));
+        let (over, under) = (first - s as f32, e as f32 - last);
+        if on.len() < 2 || last - first < 0.8 * sp || over.max(under) < 0.9 * sp || over.min(under) > 0.7 * sp {
+            return false;
+        }
+        let near = (0.25 * sp).round() as usize;
+        // (ni lleva a uno de sus lados otra plica que siga más allá de esas cabezas: ésa es la suya)
+        let longer = [(edge(0.65), 1.0f32, first.min(n.y)), (edge(-0.65), -1.0, last.max(n.y))].iter().any(|&(side, dir, far)| {
+            (side.saturating_sub(3)..=(side + 3).min(w - 1)).filter(|x| x.abs_diff(col) > 1 || (dir > 0.0) != (over > under)).any(|x| {
+                (9..=20).all(|k| {
+                    let y = far - dir * k as f32 * 0.1 * sp;
+                    y >= 0.0 && (y as usize) < h && bin[y as usize * w + x] == 1
+                })
+            })
+        });
+        // (ni es el corchete de la otra voz, que se tuerce: la plica acaba en seco)
+        let past = (1..=(0.35 * sp) as usize).filter_map(|k| if over > under { s.checked_sub(k) } else { Some((e + k).min(h - 1)) });
+        let bent = past.into_iter().any(|y| (col.saturating_sub(near)..=(col + near).min(w - 1)).any(|x| clean[y * w + x] == 1));
+        if longer || bent {
+            return false;
+        }
+        let d = (0.5 * sp).round() as usize;
+        if col <= d || col + d >= w {
+            return false;
+        }
+        // (cada cabeza sólo tapa lo que queda de su lado)
+        let clean_at = |x: usize, y0: f32, y1: f32| {
+            runs_in(clean, w, x, y0.max(0.0) as usize, (y1 as usize).min(h - 1)).iter().all(|r| ((r.1 - r.0 + 1) as f32) < 0.27 * sp || (r.0..=r.1).all(|q| on.iter().any(|p| (q as f32 - p.1).abs() <= 0.65 * sp && (x as f32 - p.0).abs() <= 0.75 * sp)))
+        };
+        let tip = if over > under { (s as f32 - 0.2 * sp, s as f32 + 0.8 * sp) } else { (e as f32 - 0.8 * sp, e as f32 + 0.2 * sp) };
+        [col - d, col + d].iter().all(|&x| clean_at(x, s as f32 - 0.3 * sp, e as f32 + 0.3 * sp)) && [col - near, col + near].iter().all(|&x| clean_at(x, tip.0, tip.1))
+    }).collect();
+    for i in fixed.into_iter().chain(bare) {
         notes[i].beams = 0;
     }
 }
@@ -1312,6 +1356,11 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             let near = |x: f32| x >= edges[i].0 as f32 - 1.7 * sp && x <= edges[i].0 as f32;
             o.is_some() && near(g.x1 as f32) && (g.center - center).abs() < 1.5 * sp
         });
+        // (ni el hueco entre dos sostenidos, uno encima del otro, que son de otras notas del acorde)
+        let taken = taken || kind == "n" && [-1.0f32, 1.0].iter().all(|d| signs.iter().zip(&owners).any(|(g, o)| {
+            let gap = edges[i].0 as f32 - g.x1 as f32;
+            o.is_some() && g.kind != "n" && (-0.8 * sp..=1.7 * sp).contains(&gap) && (1.2 * sp..2.2 * sp).contains(&(d * (g.center - center)))
+        }));
         if notes[i].acc.is_some() || taken || in_key(edges[i].0 as f32 - 1.7 * sp, &staves[notes[i].staff]) {
             continue;
         }
@@ -5358,8 +5407,10 @@ fn beside_arpeggio(comps: &[Comp], clean: &[u8], w: usize, hh: &Hollow, sp: f32)
 /// ¿El hueco queda entre un ♯ o un ♮ y la cabeza hueca que lleva, cerrado por una ligadura? Su pared izquierda es el palo del
 /// signo, y al lado, a la misma altura, está la cabeza. `all`: (x, y, cuña) de todos los huecos.
 fn after_sign(bin: &[u8], w: usize, h: usize, hh: &Hollow, all: &[(f32, f32, bool)], sp: f32) -> bool {
-    let head = |o: &(f32, f32, bool)| !o.2 && (0.85 * sp..=1.7 * sp).contains(&(o.0 - hh.cx)) && (o.1 - hh.cy).abs() < 0.3 * sp;
-    if !hh.wedge || !all.iter().any(head) {
+    let head = |o: &(f32, f32, bool)| !o.2 && (0.75 * sp..=1.7 * sp).contains(&(o.0 - hh.cx)) && (o.1 - hh.cy).abs() < 0.3 * sp;
+    // (dos cabezas a la misma altura no caben tan juntas)
+    let close = |o: &(f32, f32, bool)| (0.7 * sp..=0.92 * sp).contains(&(o.0 - hh.cx)) && (o.1 - hh.cy).abs() < 0.2 * sp;
+    if !(hh.wedge && all.iter().any(head)) && !all.iter().any(close) {
         return false;
     }
     let y = (hh.cy.round() as usize).min(h - 1);
@@ -8344,7 +8395,9 @@ fn lone_flag(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, 
         seen.push(((b - a + 1) as f32, if up { a - ya } else { yb - b } as f32));
     }
     let (first, last) = (seen[0], seen[seen.len() - 1]);
-    first.0 >= 0.8 * sp && seen.iter().all(|r| r.0 <= 1.5 * first.0) && last.1 - first.1 >= 0.45 * sp
+    // (hacia la punta baja más empinado, y con una línea del pentagrama pegada parece más grueso)
+    let steep = seen.len() * 6 / 10;
+    first.0 >= 0.8 * sp && seen.iter().enumerate().all(|(k, r)| r.0 <= if k >= steep { 1.8 } else { 1.5 } * first.0) && last.1 - first.1 >= 0.45 * sp
 }
 
 /// El palo de un ♭ manuscrito colgado de las barras, justo a la derecha de la plica, se cuenta como otra barra: es una racha larga y
