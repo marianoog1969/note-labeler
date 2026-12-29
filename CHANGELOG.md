@@ -45,6 +45,9 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Letra manuscrita: las blancas de los acordes apretados ya no se pierden, y se leen los sostenidos, bemoles y becuadros que se tocan entre sí o con una barra.
 - Dosillos de una corchea y dos semicorcheas, tresillos de corchea y negra con el «3» sin corchete, y seisillos con el corchete inclinado.
 - Notas sueltas con rayas de redoble en la plica: las rayas ya no se cuentan como corchetes.
+- Dos voces en las mismas cabezas: los quintillos se leen (pasodoble «Déixame subir») y el silencio impreso una vez para cada voz cuenta una sola.
+- Acordes con dos notas pegadas: la que queda al otro lado de la plica ya no pierde su corchete. Puntillos en columna algo separados de sus notas.
+- Mordentes tachados: ya no salen como un bemol de la nota siguiente.
 - `bench_pdf.py` distingue lo que está mal leído de lo que en la solución es otra versión de la pieza u otra manera de escribir la misma nota.
 - Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
 - Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 162, y notas perdidas 42 → 20.

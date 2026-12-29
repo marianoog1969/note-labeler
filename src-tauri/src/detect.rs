@@ -1129,17 +1129,40 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             // la plica del adorno, con su cabeza a la izquierda, al pie
             let grace = |x: usize, foot: usize| {
                 let (xa, xb) = (x.saturating_sub((0.65 * sp) as usize), x.saturating_sub((0.2 * sp) as usize));
-                let rows = foot.saturating_sub((0.25 * sp) as usize)..=foot;
+                // (más alta que una línea adicional)
+                let rows = foot.saturating_sub((0.5 * sp) as usize)..=foot;
                 let ink: usize = rows.clone().map(|y| clean0[y * w + xa..=y * w + xb].iter().filter(|&&p| p == 1).count()).sum();
                 ink * 2 > rows.count() * (xb - xa + 1)
             };
-            clef || (c.x1 - c.x0 + 1) as f32 <= 2.1 * sp && (c.x0..=c.x0 + (0.9 * sp) as usize).any(|x| runs_in(&clean0, w, x, c.y0, c.y1).iter().any(|&(a, b)| (b - a + 1) as f32 >= 2.6 * sp && grace(x, b)))
+            clef || (c.x1 - c.x0 + 1) as f32 <= 2.1 * sp && (c.x0..=c.x0 + (0.9 * sp) as usize).any(|x| [&clean0[..], &bin[..]].iter().any(|img| runs_in(img, w, x, c.y0, c.y1).iter().any(|&(a, b)| (b - a + 1) as f32 >= 1.9 * sp && grace(x, b) && !(c.x0..x.saturating_sub((0.3 * sp) as usize)).any(|q| runs_in(img, w, q, a, b).iter().any(|r| (r.1 - r.0 + 1) as f32 >= 1.0 * sp)))))
         })
         .collect();
     let found: Vec<Option<(String, f32)>> = found
         .into_iter()
         .enumerate()
         .map(|(i, f)| f.filter(|&(_, y)| !not_sign.iter().any(|c| c.x1 < edges[i].0 && (edges[i].0 - c.x1) as f32 <= 1.6 * sp && y >= c.y0 as f32 && y <= c.y1 as f32)))
+        .collect();
+    // (ni el adorno tachado cuya ligadura toca la nota: el palo del supuesto bemol acaba en una cabeza, pegada a su izquierda)
+    let found: Vec<Option<(String, f32)>> = found
+        .into_iter()
+        .enumerate()
+        .map(|(i, f)| {
+            f.filter(|(kind, y)| {
+                let (e, sp, y) = (edges[i].0, staves[notes[i].staff].sp, *y as usize);
+                let from = |k: f32| e.saturating_sub((k * sp) as usize);
+                let headed = |x: usize| {
+                    let (a, b) = (y.saturating_sub((2.5 * sp) as usize), (y + (1.8 * sp) as usize).min(h - 1));
+                    runs_in(&bin, w, x, a, b).iter().any(|&(a, b)| {
+                        let n = (0.25 * sp) as usize;
+                        // (un doble bemol tiene otro palo a la izquierda)
+                        let twin = (x - (1.0 * sp) as usize..x - (0.3 * sp) as usize).any(|x| runs_in(&bin, w, x, a, b).iter().any(|r| (r.1 - r.0 + 1) as f32 >= 1.4 * sp));
+                        !twin &&
+                        (b - a + 1) as f32 >= 1.9 * sp && a <= y && b >= y && b > n && (b - n..b).all(|q| (x - (0.65 * sp) as usize..x).all(|x| clean0[q * w + x] == 1) && clean0[q * w + x - (1.0 * sp) as usize] == 0)
+                    })
+                };
+                kind != "b" || !(from(1.9).max((1.1 * sp) as usize)..from(0.2)).any(headed)
+            })
+        })
         .collect();
     // (ni la punta del corchete de la nota de antes, un bemol: es del mismo trazo que su plica y su cabeza)
     let found: Vec<Option<(String, f32)>> = found
@@ -1520,6 +1543,27 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         };
     }
 
+    // Acorde con una segunda: la nota apartada al otro lado de la plica la toca por el lado contrario, pero la plica no sigue más allá de
+    // las demás notas por ahí. Es del acorde, con su sentido y sus barras.
+    for i in (0..notes.len()).filter(|&i| notes[i].stem && !notes[i].hollow && notes[i].beams == 0).collect::<Vec<_>>() {
+        let (sp, d) = (staves[notes[i].staff].sp, notes[i].dir as i32);
+        let mate = |j: &usize| {
+            let (a, b) = (&notes[i], &notes[*j]);
+            b.staff == a.staff && b.stem && !b.hollow && b.dir as i32 == -d && b.beams > 0 && (b.step - a.step) as i32 == d && (0.75..1.45).contains(&((b.x - a.x) * d as f32 / sp))
+        };
+        let Some(j) = (0..notes.len()).find(mate) else { continue };
+        let Some((_, s, e)) = stem_run(&bin_line, w, h, rhy_src[i].0, rhy_src[i].1, note_boxes[i].1, sp) else { continue };
+        // la cabeza más alejada de ese lado que está en la misma plica
+        let far = (0..notes.len())
+            .filter(|&k| notes[k].staff == notes[i].staff && (notes[k].x - notes[j].x).abs() < 0.3 * sp && (s as f32 - 0.6 * sp..=e as f32 + 0.6 * sp).contains(&note_boxes[k].1))
+            .map(|k| note_boxes[k].1)
+            .fold(note_boxes[i].1, |m, y| if d == 1 { m.min(y) } else { m.max(y) });
+        let past = if d == 1 { far - s as f32 } else { e as f32 - far };
+        if past < 0.8 * sp {
+            (notes[i].dir, notes[i].beams) = (notes[j].dir, notes[j].beams);
+        }
+    }
+
     // Acorde de las dos manos con una sola plica, que va de un pentagrama al otro: dura lo que diga la punta que queda libre,
     // más allá de todas sus cabezas
     let mut spread: Vec<(Vec<usize>, u8, i8)> = Vec::new();
@@ -1717,6 +1761,38 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             notes[i].dots = 1;
         }
     }
+    // Puntillos algo separados de sus notas (los de dos voces o un acorde ancho van todos en la misma columna): cada uno a la altura de
+    // la suya, al menos dos en columna, y sin nada en medio
+    let mut spaced: Vec<usize> = Vec::new();
+    for i in (0..notes.len()).filter(|&i| notes[i].dots == 0 && notes[i].stem).collect::<Vec<_>>() {
+        let s = &staves[notes[i].staff];
+        let sp = s.sp;
+        let dot = |j: usize| -> Option<(f32, f32)> {
+            let to = note_boxes[j].1;
+            let from = edges[i].1 as f32;
+            let bad = |d: &Comp| {
+                let dx = (d.x0 + d.x1) as f32 / 2.0;
+                s.barlines.iter().any(|&b| b > notes[i].x && b < dx + 1.5 * sp) || notes.iter().any(|n| n.staff == notes[i].staff && n.x > notes[i].x + 1.4 * sp && n.x < dx + 0.7 * sp && (n.y - to).abs() < 2.0 * sp)
+            };
+            let at = |dy: f32| {
+                let y = to + dy * sp;
+                let off = |d: &Comp| bad(d) || ((d.y0 + d.y1) as f32 / 2.0 - y).abs() > 0.25 * sp;
+                find_dot(&clean0, w, h, (from + 1.3 * sp) as usize, (from + 2.6 * sp) as usize, y.max(0.0) as usize, (y as usize + 1).min(h - 1), sp, &off).map(|d| ((d.x0 + d.x1) as f32 / 2.0, (d.y0 + d.y1) as f32 / 2.0))
+            };
+            if notes[j].step.rem_euclid(2) == 0 { at(-0.5).or_else(|| at(0.5)) } else { at(0.0) }
+        };
+        let Some(own) = dot(i) else { continue };
+        let mate = |j: usize| j != i && notes[j].staff == notes[i].staff && notes[j].stem && notes[j].step.abs_diff(notes[i].step) >= 2 && (-0.3..1.4).contains(&((notes[j].x - notes[i].x) / sp)) && dot(j).is_some_and(|d| (d.0 - own.0).abs() <= 0.2 * sp && (d.1 - own.1).abs() >= 0.8 * sp);
+        if (0..notes.len()).any(mate) {
+            spaced.push(i);
+        }
+    }
+    // (y no es el de la blanca de la otra voz, uno o dos pasos más arriba o más abajo)
+    let white = |i: usize| notes.iter().enumerate().any(|(k, n)| {
+        n.staff == notes[i].staff && n.hollow && (n.dots > 0 || spaced.contains(&k)) && n.step.abs_diff(notes[i].step) <= 2 && (n.x - notes[i].x).abs() < 1.4 * staves[n.staff].sp
+    });
+    let own: Vec<usize> = spaced.iter().copied().filter(|&i| notes[i].hollow || !white(i)).collect();
+    own.into_iter().for_each(|i| notes[i].dots = 1);
     // Acorde con dos notas seguidas, una a cada lado de la plica: los puntillos van todos en columna detrás de las de la
     // derecha, y los de las cabezas de la izquierda quedan lejos de ellas. Las de una misma plica duran todas lo mismo.
     let mut lent: Vec<(f32, f32, i8)> = Vec::new();
@@ -2005,6 +2081,36 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         rhy_src.retain(|_| !*k.next().unwrap());
     }
 
+    // Dos voces en las mismas cabezas, cada una con su plica y sus barras: todas las del grupo cuentan con la plica hacia el mismo lado
+    {
+        let mut order: Vec<usize> = (0..notes.len()).filter(|&i| !notes[i].hollow && notes[i].stem && notes[i].beams > 0).collect();
+        order.sort_by(|&a, &b| notes[a].staff.cmp(&notes[b].staff).then(notes[a].x.total_cmp(&notes[b].x)));
+        let both = |notes: &[Note], i: usize| {
+            let sp = staves[notes[i].staff].sp;
+            let (x, y) = (notes[i].x, notes[i].y);
+            // (la de arriba a la derecha y la de abajo a la izquierda)
+            let up = stem_run(&bin_line, w, h, (x + 0.3 * sp) as usize, (x + 0.8 * sp) as usize, y, sp).is_some_and(|s| y - s.1 as f32 >= 2.0 * sp);
+            let down = stem_run(&bin_line, w, h, (x - 0.8 * sp).max(0.0) as usize, (x - 0.3 * sp).max(0.0) as usize, y, sp).is_some_and(|s| s.2 as f32 - y >= 2.0 * sp);
+            up && down && [1, -1].iter().all(|&want| {
+                let q = stem_and_beams(&bin_line, &clean0, w, h, rhy_src[i].0, rhy_src[i].1, note_boxes[i].1, sp, want, false, small_font, &[]);
+                q.0 && q.1 == notes[i].beams && q.2 == want
+            })
+        };
+        let near = |notes: &[Note], i: usize, j: usize| {
+            notes[i].staff == notes[j].staff && notes[i].beams == notes[j].beams && (1.6..5.0).contains(&((notes[j].x - notes[i].x) / staves[notes[i].staff].sp))
+        };
+        for p in 1..order.len() {
+            if !near(&notes, order[p - 1], order[p]) || notes[order[p - 1]].dir * notes[order[p]].dir != -1 || !both(&notes, order[p - 1]) || !both(&notes, order[p]) {
+                continue;
+            }
+            // (hacia arriba, y las de antes y las de después también)
+            let (mut a, mut b) = (p - 1, p);
+            while a > 0 && near(&notes, order[a - 1], order[a]) && both(&notes, order[a - 1]) { a -= 1; }
+            while b + 1 < order.len() && near(&notes, order[b], order[b + 1]) && both(&notes, order[b + 1]) { b += 1; }
+            order[a..=b].iter().for_each(|&k| notes[k].dir = 1);
+        }
+    }
+
     notes.sort_by(|a, b| {
         a.staff
             .cmp(&b.staff)
@@ -2021,16 +2127,17 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 hn.hollow
                     && notes.iter().any(|f| {
                         let sp_f = staves[f.staff].sp;
+                        // (si cuenta la plica de la otra voz, hacia arriba, la de abajo tiene que seguir más allá del hueco)
+                        let down = if f.dir == -1 { hn.y } else { hn.y + sp_f };
                         f.staff == hn.staff
                             && !f.hollow
-                            && f.dir == -1
                             && f.beams >= 1
                             && (f.x - hn.x).abs() < 0.5 * sp_f
                             && hn.y - f.y > 1.2 * sp_f
                             && hn.y - f.y < 4.0 * sp_f
                             // (la plica baja hasta el hueco: si acaba antes, en su barra, es la blanca de la otra voz)
                             && (((f.x - 0.95 * sp_f).max(0.0) as usize)..=(f.x - 0.3 * sp_f).max(0.0) as usize)
-                                .any(|x| ((f.y + 0.4 * sp_f) as usize..=(hn.y as usize).min(h - 1)).filter(|&y| bin_line[y * w + x] == 0).count() <= 2)
+                                .any(|x| ((f.y + 0.4 * sp_f) as usize..=(down as usize).min(h - 1)).filter(|&y| bin_line[y * w + x] == 0).count() <= 2)
                             // (y con su propia plica, que sube por la derecha de la corchea hasta pasarla, es la blanca de la otra voz)
                             && !(((hn.x + 0.3 * sp_f).max(f.x + 0.6 * sp_f) as usize)..=((hn.x + 0.8 * sp_f) as usize).min(w - 1))
                                 .any(|x| ((f.y - 0.8 * sp_f).max(0.0) as usize..=(hn.y - 0.5 * sp_f) as usize).all(|y| bin_line[y * w + x] == 1))
@@ -7955,7 +8062,9 @@ fn tremolo(dark: &[u8], w: usize, h: usize, col: usize, (s, e): (usize, usize), 
     let short = |d: f32| (0.4 * sp..=1.35 * sp).contains(&d);
     let tip = if up { s } else { e } as f32;
     // (una sola raya podría ser un trozo de barra: tiene que quedar más lejos de la punta)
-    let clear = if left.len() == 1 { 0.8 * sp } else { 0.3 * sp };
+    // (menos en una plica corta, si asoma exactamente igual por los dos lados, muy poco y subiendo hacia la derecha)
+    let even = |l: &(f32, f32), r: &(f32, f32)| l.1.max(r.1) <= 0.95 * sp && (l.1 - r.1).abs() <= 0.2 * sp && (0.12 * sp..=0.6 * sp).contains(&(l.0 - r.0)) && (cy - tip).abs() < 4.6 * sp;
+    let clear = if left.len() == 1 && even(&left[0], &right[0]) { 0.0 } else if left.len() == 1 { 0.8 * sp } else { 0.3 * sp };
     left.iter().zip(&right).all(|(l, r)| short(l.1) && short(r.1) && (l.1 - r.1).abs() <= 0.5 * sp && (l.0 - r.0).abs() <= 0.6 * sp && ((l.0 + r.0) / 2.0 - tip).abs() >= clear)
 }
 
@@ -9984,9 +10093,34 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
             continue;
         }
         let Some(down) = hooks_beside(bin, w, c, sp0) else { continue };
-        let n = if tuplet_digit(clean, bin, w, c) == Some(3) || clear_three(bin, w, c) {
+        let clear = tuplet_digit(clean, bin, w, c) == Some(3) || clear_three(bin, w, c);
+        let four = italic_digit(bin, w, c) == Some(4);
+        // (la cifra puede salir partida: con los trozos que hay justo encima o debajo)
+        let mut whole = **c;
+        for o in comps_all.iter().filter(|o| ((o.y1 - o.y0) as f32) < 1.6 * sp0 && o.x0 as f32 >= c.x0 as f32 - 0.45 * sp0 && o.x1 as f32 <= c.x1 as f32 + 0.4 * sp0 && o.y0 as f32 <= c.y1 as f32 + 0.35 * sp0 && o.y1 as f32 >= c.y0 as f32 - 0.35 * sp0) {
+            whole = Comp { x0: whole.x0.min(o.x0), x1: whole.x1.max(o.x1), y0: whole.y0.min(o.y0), y1: whole.y1.max(o.y1), area: whole.area + if o.y0 == c.y0 { 0 } else { o.area }, ..whole };
+        }
+        // (y con el pie, si se ha borrado de la página limpia)
+        let m = |k: f32| (k * sp0) as usize;
+        if let Some((x0, y0, x1, y1)) = trim(bin, w, (whole.x0.saturating_sub(m(0.4)), whole.y0.saturating_sub(m(0.2)), (whole.x1 + m(0.2)).min(w - 1), (whole.y1 + m(0.3)).min(bin.len() / w - 1))) {
+            if ((y1 - y0 + 1) as f32) <= 1.6 * sp0 {
+                whole = Comp { x0, y0, x1, y1, ..whole };
+            }
+        }
+        let c = if clear || four { *c } else { &whole };
+        // (las letras de una palabra tienen más letras a los lados)
+        let word = small.iter().any(|o| {
+            let gap = (c.x0 as f32 - o.x1 as f32).max(o.x0 as f32 - c.x1 as f32) / sp0;
+            (0.25..1.9).contains(&gap) && (o.x1 - o.x0 + 1) as f32 > 0.35 * sp0 && ((o.y0 + o.y1) as f32 - (c.y0 + c.y1) as f32).abs() < 1.2 * sp0
+        });
+        let mut lax = false;
+        let n = if clear {
             3
-        } else if italic_digit(bin, w, c) == Some(4) {
+        } else if !word && !four && [clean, bin].iter().any(|img| italic_digit_within(img, w, c, 40) == Some(3)) {
+            // (rota o borrosa sólo vale sobre una figura con puntillo, que es la que llena ella sola un tresillo)
+            lax = true;
+            3
+        } else if four && !word {
             4
         } else {
             continue;
@@ -9995,11 +10129,14 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         let far = |n: &Note| if down { n.y - cy } else { cy - n.y };
         let near = |n: &Note| (n.x - cx).abs() <= 0.95 * sp0 && (0.8 * sp0..9.0 * sp0).contains(&far(n));
         let Some(first) = notes.iter().filter(|n| near(n)).min_by(|a, b| far(a).total_cmp(&far(b))).cloned() else { continue };
+        if lax && first.dots == 0 {
+            continue;
+        }
         // (la nota tiene su plica hacia ese lado o es la única; las demás del acorde van con ella)
         for m in notes.iter_mut().filter(|m| near(m) && m.staff == first.staff && m.dir == first.dir && m.tuplet == 0 && note_value(m) == note_value(&first)) {
             m.tuplet = n;
         }
-        single.push(**c);
+        single.push(*c);
     }
     let taken = |c: &Comp| single.iter().any(|o| o.x0 <= c.x1 && o.x1 >= c.x0 && o.y0 <= c.y1 && o.y1 >= c.y0);
     let usual = std::cell::OnceCell::new();
@@ -10404,12 +10541,16 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         }
         let ys: Vec<f32> = items[span.clone()].iter().flat_map(|it| &it.1).map(|&i| notes[i].y).collect();
         let up = if cy < ys.iter().sum::<f32>() / ys.len().max(1) as f32 { 1 } else { -1 };
+        // (las figuras de la voz de ese lado: una nota de la otra, mucho más larga, no es de un tresillo de dos o tres notas cortas)
+        let own: Vec<f32> = items[span.clone()].iter().flat_map(|it| &it.1).filter(|&&i| notes[i].dir == up).map(|&i| note_value(&notes[i])).collect();
+        let least = own.iter().copied().fold(f32::MAX, f32::min);
         for it in &items[span] {
             let rest = it.2.iter().map(|&i| rest_value(&rests[i])).fold(f32::MAX, f32::min);
             for &i in &it.1 {
                 // (la nota de la otra voz que cae en la misma columna, con otra figura, no es del grupo)
                 let other = n != 3 && notes[i].dir == -up && it.1.iter().any(|&j| notes[j].dir == up && note_value(&notes[j]) != note_value(&notes[i]));
-                if !other && (n != 3 || note_value(&notes[i]) < 1.9 * rest) {
+                let long = n == 3 && notes[i].dir == -up && own.len() >= 2 && note_value(&notes[i]) >= 3.9 * least;
+                if !other && !long && (n != 3 || note_value(&notes[i]) < 1.9 * rest) {
                     notes[i].tuplet = n as u8;
                 }
             }
@@ -10619,8 +10760,7 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
             // puntas de las plicas de los extremos
             let tip = |s: &Slot| {
                 let i = s.notes.iter().copied().find(|&i| notes[i].dir != 0 && notes[i].beams >= 1)?;
-                let half = 0.65 * sp;
-                let (x, ya, yb) = stem_run(bin, w, h, (notes[i].x - half).max(0.0) as usize, (notes[i].x + half) as usize, notes[i].y, sp)?;
+                let (x, ya, yb) = voice_stem(bin, w, h, &notes[i], sp)?;
                 Some((x as f32, if notes[i].dir > 0 { ya } else { yb } as f32, notes[i].dir > 0))
             };
             let (first, last) = (group.first()?, group.last()?);
@@ -10750,11 +10890,15 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                     return None;
                 }
                 let edge = if dir > 0 { ns().map(|n| n.y).fold(f32::MIN, f32::max) } else { ns().map(|n| n.y).fold(f32::MAX, f32::min) };
+                // (o más lejos, pasadas las barras de la otra voz, que usa las mismas cabezas: junto al pentagrama)
+                let level = |cy: f32, from: f32| {
+                    let off = (cy - edge) * dir as f32 / sp;
+                    (from..5.0 + 1.0 - from).contains(&off) || (5.0..9.0).contains(&off) && (staves[si].top - cy).max(cy - staves[si].bottom) < 3.0 * sp
+                };
                 let read = |c: &&Comp| {
                     let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
                     let (cx, cy) = ((c.x0 + c.x1) as f32 / 2.0, (c.y0 + c.y1) as f32 / 2.0);
-                    let off = (cy - edge) * dir as f32 / sp;
-                    (cx - mid).abs() < 0.5 * sp && (1.0..5.0).contains(&off) && (cy < staves[si].top || cy > staves[si].bottom) && (0.5..=1.3).contains(&cw) && (0.9..=1.7).contains(&ch)
+                    (cx - mid).abs() < 0.5 * sp && level(cy, 1.0) && (cy < staves[si].top || cy > staves[si].bottom) && (0.5..=1.3).contains(&cw) && (0.9..=1.7).contains(&ch)
                         && [clean, bin].iter().any(|img| italic_digit(img, w, c) == Some(n as u8))
                 };
                 let beside = |c: &Comp| {
@@ -10765,8 +10909,7 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 };
                 // (puede salir en dos trozos)
                 let mut parts = comps.iter().filter(|c| {
-                    let off = ((c.y0 + c.y1) as f32 / 2.0 - edge) * dir as f32 / sp;
-                    c.x0 as f32 > mid - 1.1 * sp && (c.x1 as f32) < mid + 1.1 * sp && (0.8..5.2).contains(&off) && ((c.y1 - c.y0 + 1) as f32) < 1.7 * sp
+                    c.x0 as f32 > mid - 1.1 * sp && (c.x1 as f32) < mid + 1.1 * sp && level((c.y0 + c.y1) as f32 / 2.0, 0.8) && ((c.y1 - c.y0 + 1) as f32) < 1.7 * sp
                 });
                 let first = *parts.next()?;
                 let whole = parts.fold(first, |f, c| Comp { x0: f.x0.min(c.x0), y0: f.y0.min(c.y0), x1: f.x1.max(c.x1), y1: f.y1.max(c.y1), area: f.area + c.area, ..f });
@@ -11509,9 +11652,7 @@ fn bar_slots(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], r
     let stems: Vec<Option<(usize, usize, usize)>> = notes
         .iter()
         .map(|n| {
-            // (la cabeza mide unos 1,3 espacios de ancho)
-            let half = 0.65 * staves[n.staff].sp;
-            if n.stem { stem_run(bin, w, h, (n.x - half).max(0.0) as usize, (n.x + half) as usize, n.y, staves[n.staff].sp) } else { None }
+            if n.stem { voice_stem(bin, w, h, n, staves[n.staff].sp) } else { None }
         })
         .collect();
     let same_stem = |i: usize, j: usize| matches!((stems[i], stems[j]), (Some(a), Some(b)) if a.0.abs_diff(b.0) <= 3 && notes[i].dir == notes[j].dir);
@@ -11529,6 +11670,8 @@ fn bar_slots(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], r
                 last.notes.push(i);
                 last.value = last.value.min(value);
             }
+            // (el mismo silencio, impreso una vez para cada voz)
+            Some(last) if !is_note && last.notes.is_empty() && x - last.x < 0.5 * staves[si].sp && (last.value - value).abs() < 1e-3 => last.rests.push(i),
             _ => slots.push(Slot { x, value, tuplet, notes: if is_note { vec![i] } else { vec![] }, rests: if is_note { vec![] } else { vec![i] }, joined: false }),
         }
     }
@@ -11581,6 +11724,20 @@ fn bar_slots(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], r
         }
     }
     out.into_iter().collect()
+}
+
+/// Plica de una nota: (columna, arriba, abajo). Con dos voces en la misma cabeza hay una a cada lado, y vale la de su sentido.
+fn voice_stem(bin: &[u8], w: usize, h: usize, n: &Note, sp: f32) -> Option<(usize, usize, usize)> {
+    // (la cabeza mide unos 1,3 espacios de ancho)
+    let half = 0.65 * sp;
+    let run = |a: f32, b: f32| stem_run(bin, w, h, a.max(0.0) as usize, b as usize, n.y, sp);
+    let right_way = |s: &(usize, usize, usize)| if n.dir > 0 { n.y - s.1 as f32 >= 2.0 * sp } else { s.2 as f32 - n.y >= 2.0 * sp };
+    let any = run(n.x - half, n.x + half);
+    if n.dir == 0 || any.as_ref().is_some_and(right_way) {
+        return any;
+    }
+    let own = if n.dir > 0 { run(n.x + 0.3 * sp, n.x + half + 0.15 * sp) } else { run(n.x - half - 0.15 * sp, n.x - 0.3 * sp) };
+    own.filter(right_way).or(any)
 }
 
 /// ¿Une una barra las puntas de dos plicas? Tiene que haber tinta gruesa todo a lo largo de la recta que va de una a otra.
