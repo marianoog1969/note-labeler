@@ -50,6 +50,9 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Mordentes tachados: ya no salen como un bemol de la nota siguiente.
 - Dos voces: el puntillo que comparten dos notas a distancia de tercera también vale si la siguiente es una sola cabeza, se lee el que tapa a medias una barra o una ligadura, y ya no se pierden las cabezas impresas encima de la barra de la otra voz.
 - Sostenidos, bemoles y becuadros entre paréntesis que las líneas del pentagrama parten o pegan entre sí, sobre todo en letra manuscrita, y varios signos en columna delante de un acorde.
+- El «3» de un tresillo cruzado por una ligadura muy inclinada, o por una que además toca su corchete, y los tresillos de semicorcheas unidos por la barra a una corchea.
+- Trémolos entre dos blancas con una sola raya, con las rayas lejos de las plicas o tapadas por una ligadura: cada nota contaba el doble.
+- Signos falsos: el becuadro de una nota de adorno o un silencio de semicorchea manuscrito leídos como un sostenido, y el bemol cruzado por una ligadura leído como una blanca. La clave de sol manuscrita en mitad de una línea ya no deja dos notas falsas.
 - `bench_pdf.py` distingue lo que está mal leído de lo que en la solución es otra versión de la pieza u otra manera de escribir la misma nota.
 - Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
 - Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 162, y notas perdidas 42 → 20.
