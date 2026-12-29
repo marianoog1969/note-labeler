@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 S = os.path.dirname(os.path.abspath(__file__))
 BIN = S + '/coretest/target/release/coretest'
 DPI = 200
-TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 53: 3/5, 56: 6/5, 76: 6/7}
+TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 34: 4/3, 46: 3/2, 53: 3/5, 56: 6/5, 76: 6/7}
 HEAD = r'''
 #(define (bench-mark kind)
   (lambda (grob)

@@ -69,7 +69,7 @@ pub struct Note {
     pub dots: u8,
     /// ligada con la siguiente nota de la misma altura
     pub tied: bool,
-    /// número del grupo especial al que pertenece (2, 3, 4, 5, 6, 7 o 9; 53 = 5:3, 56 = 5:6 y 76 = 7:6), o 0
+    /// número del grupo especial al que pertenece (2, 3, 4, 5, 6, 7 o 9; 34 = 3:4, 46 = 4:6, 53 = 5:3, 56 = 5:6 y 76 = 7:6), o 0
     pub tuplet: u8,
     /// plica hacia arriba (1), hacia abajo (-1) o sin plica (0)
     pub dir: i8,
@@ -247,6 +247,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
     assign_lanes(&staves, &mut notes, &mut rests);
     beamed_groups(&comps0, &clean0, &bin_line, w, h, &staves, &mut notes, &rests);
     split_voices(&bin_line, w, h, &staves, &mut notes, &mut rests);
+    stretched_groups(&bin_line, w, h, &staves, &mut notes, &mut rests);
     implied_tuplets(&bin_line, w, h, &staves, &mut notes, &mut rests);
     bars_like_marked(&bin_line, w, h, &staves, &mut notes, &rests);
     needless_fours(&bin_line, w, h, &staves, &mut notes, &mut rests);
@@ -9023,16 +9024,31 @@ fn beamed_groups(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
                 Some((c, d))
             };
             // todos los trozos juntos o, si encima asoma el pie de un texto, el mayor o el más pegado a la barra
-            let whole = parts.iter().fold(None, |f: Option<Comp>, c| Some(f.map_or(**c, |f| join(f, c))))?;
-            let (c, d) = read(whole).or_else(|| read(**parts.iter().max_by_key(|c| c.area)?)).or_else(|| read(**parts.iter().max_by_key(|c| if l.2 { c.y1 } else { h - c.y0 })?))?;
+            let whole = parts.iter().fold(None, |f: Option<Comp>, c| Some(f.map_or(**c, |f| join(f, c))));
+            // (con un adorno delante, LilyPond centra la cifra contándolo a él: queda más a la izquierda, y tiene que verse clara)
+            let shifted = || {
+                let heads = (first.x + last.x) / 2.0;
+                let spot = |c: &&Comp| {
+                    let (cw, ch, cx) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp, (c.x0 + c.x1) as f32 / 2.0);
+                    (0.4..=1.3).contains(&cw) && (0.7..=1.7).contains(&ch) && c.y0 as f32 >= ya && c.y1 as f32 <= yb && cx < mid.min(heads) && cx > mid.min(heads) - 0.9 * sp
+                };
+                let n = group.len();
+                (n >= 4).then_some(())?;
+                // (un «3» al que el borrado de líneas le quita un trazo se parece a un 4: se mira también en la página sin borrar)
+                let alike = |c: &&Comp| [clean, bin].iter().all(|img| italic_digit_within(img, w, c, 46) == Some(n as u8)) && !clear_three(bin, w, c);
+                comps.iter().filter(spot).find(alike).map(|c| (*c, n as u8))
+            };
+            let (c, d) = whole.and_then(read).or_else(|| read(**parts.iter().max_by_key(|c| c.area)?)).or_else(|| read(**parts.iter().max_by_key(|c| if l.2 { c.y1 } else { h - c.y0 })?)).or_else(shifted)?;
             // (lejos de la barra, sólo si lleva corchete: allí empieza la letra de la canción)
-            if (if l.2 { edge - c.y0 as f32 } else { c.y1 as f32 - edge }) > 3.0 * sp && tuplet_bracket(bin, w, &c, sp).is_none() {
+            // (o si es sin duda el número de notas de un grupo de cuatro o más: con notas graves o un adorno delante queda más alta)
+            let sure = || d >= 4 && d as usize == group.len() && [clean, bin].iter().any(|img| italic_digit_within(img, w, &c, 30) == Some(d));
+            if (if l.2 { edge - c.y0 as f32 } else { c.y1 as f32 - edge }) > 3.0 * sp && !sure() && tuplet_bracket(bin, w, &c, sp).is_none() {
                 return None;
             }
             let ch = (c.y1 - c.y0 + 1) as f32;
             // con otra letra o cifra al lado es texto: un tempo («= 120»), un título, la letra de la canción. Si es justo el
             // número de notas de un grupo largo, sólo si va pegada («D.S. al Coda» puede acabar cerca del «7»)
-            let reach = if d >= 5 && d as usize == group.len() { 0.4 } else { 1.3 };
+            let reach = if d >= 4 && d as usize == group.len() { 0.4 } else { 1.3 };
             // (la «s» de «sf» se parece a un 3, y la «f», en cursiva y más alta, se le echa encima)
             let slanted = |o: &Comp| {
                 (d == 3 || d == 8) && o.x0 > c.x0 + (c.x1 - c.x0) / 4 && o.x0 <= c.x1 && o.x1 as f32 > c.x1 as f32 + 0.4 * sp && o.y0 < c.y0 && o.y1 > c.y1
@@ -9223,11 +9239,16 @@ fn implied_tuplets(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
     let total = |slots: &[Slot]| slots.iter().map(|s| s.value).sum::<f32>();
     // lo que dura un compás: la suma más repetida. Un compás con grupos de tres vota a medias por cada lectura
     let mut votes: std::collections::BTreeMap<i32, f32> = std::collections::BTreeMap::new();
+    let mut parts = vec![votes.clone(); changes.len() + 1];
+    let part_of = |b: &Bar| section((system[b.0 .0], b.1.first().map_or(0.0, |s| s.x)));
     let key = length_key;
-    for ((_, slots), gs) in bars.iter().zip(&groups) {
+    for (bar, gs) in bars.iter().zip(&groups) {
+        let slots = &bar.1;
         let sum = total(slots);
+        let own = &mut parts[part_of(bar)];
         if gs.is_empty() {
             *votes.entry(key(sum)).or_default() += 1.0;
+            *own.entry(key(sum)).or_default() += 1.0;
         } else {
             let (mut less, mut end) = (0.0, 0);
             // (una nota con puntillo suelta no dice nada del compás)
@@ -9236,10 +9257,14 @@ fn implied_tuplets(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
             }
             *votes.entry(key(sum)).or_default() += 0.5;
             *votes.entry(key(sum - less)).or_default() += 0.5;
+            *own.entry(key(sum)).or_default() += 0.5;
+            *own.entry(key(sum - less)).or_default() += 0.5;
         }
     }
     let Some(voted) = votes.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(&k, _)| k) else { return };
     let usual = if whole_page { length_key(4.0) } else { voted };
+    // (y entre dos cambios de compás, la suya, si al menos dos compases la dicen: una entrada en 6/8 antes de un pasodoble en 2/4)
+    let lengths: Vec<i32> = parts.iter().map(|v| v.iter().max_by(|a, b| a.1.total_cmp(b.1)).filter(|v| !whole_page && *v.1 >= 2.0).map_or(usual, |v| *v.0)).collect();
     let mut hits: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
     for (bi, ((_, slots), gs)) in bars.iter().zip(&groups).enumerate() {
         // un compás partido por una repetición no dura lo de siempre: vale lo que dura en otro pentagrama del sistema, si
@@ -9253,6 +9278,7 @@ fn implied_tuplets(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
             (covered && first % 48 == 0 && first * 3 == own * 2 && want.iter().all(|&k| k == first)).then_some(first)
         };
         let sum = key(total(slots));
+        let usual = lengths[part_of(&bars[bi])];
         let want = if sum > usual { usual } else if let (true, Some(k)) = (sum < usual, short()) { k } else { continue };
         if let Some(chosen) = fit_triplets(slots, gs, want, &key) {
             hits.extend(chosen.into_iter().map(|g| (bi, g)));
@@ -9633,6 +9659,55 @@ fn needless_fours(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut 
     }
 }
 
+/// Marchas procesionales gallegas en 6/8: tres semicorcheas con su «3» y una corchea llenan ellas solas una parte de negra con
+/// puntillo, y también la llenan cuatro o cinco semicorcheas con su cifra. Son grupos que alargan las figuras en vez de acortarlas:
+/// 3 en el tiempo de 4 (34), 4 en el de 6 (46), 5 en el de 6 (56). Sólo se admiten si los compases sin cifras de la página se ponen
+/// de acuerdo en lo que dura uno, y los que las llevan salen justos así y no con el valor corriente.
+fn stretched_groups(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &mut [Rest]) {
+    if !notes.iter().any(|n| n.beams >= 2 && matches!(n.tuplet, 3 | 4 | 5)) {
+        return;
+    }
+    let bars = bar_slots(bin, w, h, staves, notes, rests);
+    let plain: Vec<usize> = (0..bars.len()).filter(|&i| bars[i].1.iter().all(|s| s.tuplet == 0) && bars[i].1.iter().any(|s| !s.notes.is_empty())).collect();
+    let sum = |slots: &[Slot], f: &dyn Fn(u8) -> f32| length_key(slots.iter().map(|s| s.value * f(s.tuplet)).sum::<f32>());
+    let Some(usual) = plain_length(&bars, &plain) else { return };
+    let agree = plain.iter().filter(|&&i| sum(&bars[i].1, &|_| 1.0) == usual).count();
+    if usual % length_key(1.5) != 0 || agree * 10 < plain.len() * 6 {
+        return;
+    }
+    // (semicorcheas, y las del «3» unidas por la barra a la figura más larga que completa la parte)
+    let short = |s: &Slot| s.rests.is_empty() && s.notes.iter().all(|&i| notes[i].beams >= 2);
+    let trio = |slots: &[Slot], k: usize| {
+        let own = |s: &Slot| s.tuplet == 3 && short(s);
+        let more = |j: usize| slots.get(j).is_some_and(own);
+        let a = (0..=k).rev().take_while(|&j| own(&slots[j])).last();
+        a.is_some_and(|a| {
+            let first = a + (k - a) / 3 * 3;
+            (first..first + 3).all(more) && slots.get(first + 3).is_some_and(|s| s.joined && s.tuplet == 0 && s.value > 1.5 * slots[first].value)
+        })
+    };
+    let fits = |slots: &[Slot]| -> bool {
+        let odd = |s: &Slot| s.tuplet != 0;
+        let ready = |(k, s): (usize, &Slot)| !odd(s) || matches!(s.tuplet, 4 | 5) && short(s) || trio(slots, k);
+        if !slots.iter().any(odd) || !slots.iter().enumerate().all(ready) || sum(slots, &|_| 1.0) == usual {
+            return false;
+        }
+        sum(slots, &|t| match t { 3 | 4 => 2.0, 5 => 1.5, _ => 1.0 }) == usual
+    };
+    let hits: Vec<usize> = (0..bars.len()).filter(|&i| fits(&bars[i].1)).collect();
+    let regular = bars.iter().filter(|b| b.1.iter().any(|s| s.tuplet != 0) && sum(&b.1, &|_| 1.0) == usual).count();
+    if hits.len() < 2 || regular * 2 > hits.len() {
+        return;
+    }
+    for i in hits {
+        for s in bars[i].1.iter().filter(|s| s.tuplet != 0) {
+            let code = match s.tuplet { 3 => 34, 4 => 46, _ => 56 };
+            s.notes.iter().for_each(|&i| notes[i].tuplet = code);
+            s.rests.iter().for_each(|&i| rests[i].tuplet = code);
+        }
+    }
+}
+
 /// En compases de tres (6/8, 9/8...) un grupo de 5 ocupa el tiempo de 3 figuras o el de 6 y uno de 7 el de 6. Se apuntan como 53, 56
 /// y 76 cuando con 5:4 o 7:4 no sale lo que dura el compás y así sale justo.
 fn compound_groups(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note], rests: &mut [Rest]) {
@@ -9829,7 +9904,7 @@ fn bar_slots(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], r
     let mut order: Vec<(f32, bool, usize)> = notes.iter().enumerate().map(|(i, n)| (n.x, true, i)).collect();
     order.extend(rests.iter().enumerate().map(|(i, r)| (r.x, false, i)));
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let part = |t: u8| match t { 2 => 1.5, 3 | 6 => 2.0 / 3.0, 4 => 0.75, 5 => 0.8, 7 => 4.0 / 7.0, 9 => 8.0 / 9.0, 53 => 0.6, 56 => 1.2, 76 => 6.0 / 7.0, _ => 1.0 };
+    let part = |t: u8| match t { 2 => 1.5, 3 | 6 => 2.0 / 3.0, 4 => 0.75, 5 => 0.8, 7 => 4.0 / 7.0, 9 => 8.0 / 9.0, 34 => 4.0 / 3.0, 46 => 1.5, 53 => 0.6, 56 => 1.2, 76 => 6.0 / 7.0, _ => 1.0 };
     for (x, is_note, i) in order {
         let (si, lane, tuplet) = if is_note { (notes[i].staff, notes[i].lane, notes[i].tuplet) } else { (rests[i].staff, rests[i].lane, rests[i].tuplet) };
         let value = part(tuplet) * if is_note { note_value(&notes[i]) } else { rest_value(&rests[i]) };

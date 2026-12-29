@@ -4,6 +4,9 @@ Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) par
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
 ## Sin publicar
+- Marchas procesionales gallegas en 6/8: tres semicorcheas con «3» y una corchea, o cuatro o cinco semicorcheas con su cifra, llenan una parte de negra con puntillo. Hasta ahora se acortaban como un tresillo corriente. Hay dos grupos nuevos, también para elegirlos a mano, en la reproducción y en el MusicXML: 3:4 y 4:6.
+- La cifra de un grupo se lee también cuando queda alta sobre la barra, cuando un adorno delante la descentra y cuando tiene un texto cerca; y una entrada en 6/8 antes de un pasodoble en 2/4 ya no se llena de tresillos.
+- Banco nuevo `bench_grupos.py`: marchas y pasodobles inventados con esos grupos, dibujados con LilyPond y abcm2ps.
 - Nuevo: **semifusas** (cuatro barras o corchetes): se leen en la partitura, se eligen a mano, suenan y van al MusicXML.
 - Repeticiones falsas: los dos puntillos de un acorde, un becuadro o un silencio junto a una barra de compás sencilla se tomaban por los dos puntos de una repetición, y al reproducir se repetía sin deber.
 - Claves de do en 1.ª, 2.ª y 5.ª línea y de fa en 3.ª, como en la música antigua, y claves de do o de fa a mitad de línea que dejaban una blanca falsa dentro.
