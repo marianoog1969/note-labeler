@@ -55,6 +55,10 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Signos falsos: el becuadro de una nota de adorno o un silencio de semicorchea manuscrito leídos como un sostenido, y el bemol cruzado por una ligadura leído como una blanca. La clave de sol manuscrita en mitad de una línea ya no deja dos notas falsas.
 - Sostenidos tocados por una ligadura que se leían como una blanca, fusas sueltas que salían como semicorcheas, y el silencio de negra pegado a la última corchea de un grupo, que se contaba como otra barra.
 - Letra manuscrita: parejas muy inclinadas de semicorchea y corchea con puntillo, doble puntillo con los dos puntos fundidos, y un silencio de semicorchea que salía como el bemol de la nota siguiente.
+- Un cambio de armadura que sólo quita la anterior, con tres becuadros o más, se reconoce aunque el último quede pegado a la nota o a su ligadura.
+- En una segunda a dos voces, el bemol va a la nota que está a la altura de su panza, y un becuadro ya no se pone también a la nota de la otra voz.
+- El cruce del corchete de una corchea con el arranque de su ligadura ya no se lee como un puntillo.
+- Se quitan blancas falsas en el hueco entre dos barras, entre un sostenido y la nota hueca que lleva, y junto al signo de arpegio.
 - `bench_pdf.py` distingue lo que está mal leído de lo que en la solución es otra versión de la pieza u otra manera de escribir la misma nota.
 - Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
 - Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 162, y notas perdidas 42 → 20.
