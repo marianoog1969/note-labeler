@@ -11,12 +11,14 @@ Uso:
   python3 bench_pdf.py {CARPETA_DEL_REPOSITORIO/files|CARPETA_DE_FOLKOTECA} N [carpeta_trabajo] [errores.json]
 Entran las obras con .mxl y .pdf en las que ninguna parte tiene acordes ni dos voces y el PDF tiene un número de pentagramas
 múltiplo del de partes. Cada parte se casa como sucesión de alturas; las obras en las que casa menos del 60 % se
-apartan (el PDF es otra versión) y salen en la cuenta «dudosas», con su nombre.
+apartan (el PDF es otra versión) y salen en la cuenta «dudosas», con su nombre. Lo mismo, dentro de una obra, los pasajes en los que
+fallan seis notas o más en 300 píxeles («otra_version»), y las notas con otro nombre y el mismo sonido («enarmonicas»).
 """
 import collections, difflib, glob, json, multiprocessing, os, re, subprocess, sys, zipfile
 import xml.etree.ElementTree as ET
 from bench_pos import BIN, dur
 TIPO = {'whole': 4, 'half': 2, 'quarter': 1, 'eighth': .5, '16th': .25, '32nd': .125}
+TIPOS = tuple('0123456789')
 CLAVE = {'G': (32, 2), 'F': (24, 4), 'C': (28, 3)}  # altura de la línea que marca la clave y línea habitual
 
 def solucion(p):
@@ -67,12 +69,20 @@ def medir(t):
                 for n, (_, q) in zip(det[i1:i2], g[j1:j2]):
                     if abs(n[1] - q) > 2e-3: c['dur_mal'] += 1; err.append((n[4], '%g>%g' % (round(q, 3), n[1]), n[2], n[3]))
                 continue
+            # la misma tecla escrita con otro nombre (fa sostenido por sol bemol): el PDF y el MusicXML no se escribieron igual
+            if tag == 'replace' and i2 - i1 == j2 - j1 and all(abs(n[0] - s) == 1 and abs(n[1] - q) <= 2e-3 for n, (s, q) in zip(det[i1:i2], g[j1:j2])):
+                c['enarmonicas'] += i2 - i1; c['altura'] += i2 - i1; continue
             for n in det[i1:i2]: err.append((n[4], 'sobra %g' % n[1], n[2], n[3]))
             if j2 > j1 and det:  # se señala la nota leída justo antes del hueco
                 n = det[max(0, i1 - 1)]
                 for _, q in g[j1:j2]: err.append((n[4], 'perdida %g' % round(q, 3), n[2], n[3]))
     if c['altura'] < 0.6 * c['notas']: return nom, collections.Counter(dudosas=1), []
-    c['perdidas'] = c['notas'] - c['altura']; c['sobrantes'] = c['det'] - c['altura']
+    # pasajes en los que casi nada coincide: el PDF lleva otra versión de esos compases y no dicen nada del detector
+    xs = collections.defaultdict(list)
+    for e in err: xs[e[0], round(e[3] / 60)].append(e)
+    otra = {id(e) for l in xs.values() for e in l if sum(abs(q[2] - e[2]) < 300 for q in l) >= 6}
+    c['otra_version'] = len(otra); err = [(e[0], 'otra ' + e[1] if id(e) in otra else e[1], *e[2:]) for e in err]
+    c['perdidas'], c['sobrantes'], c['dur_mal'] = (sum(e[1].startswith(k) for e in err) for k in ('perdida', 'sobra', TIPOS))
     return nom, c, err
 
 if __name__ == '__main__':

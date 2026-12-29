@@ -235,6 +235,10 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
     drop_rest_gaps(&comps0, &clean0, w, &staves, &mut notes);
     drop_fermatas(&comps0, &clean0, w, &staves, &mut notes);
     drop_eights(&clean0, w, h, &staves, &mut notes);
+    // (dos veces: el 4 de arriba de un 4/4 tiene debajo el otro, que parece la segunda cabeza de un acorde hasta que se quita)
+    for _ in 0..2 {
+        drop_gaps(&clean0, &bin, w, h, &staves, &mut notes);
+    }
     let mut rests = detect_rests(&comps0, &clean0, &bin, w, h, &staves, &head_boxes, &header_ends, &notes);
     rests.retain(|r| !staves[r.staff].meters.iter().any(|&(a, b)| r.x >= a - 0.2 * staves[r.staff].sp && r.x <= b + 0.2 * staves[r.staff].sp));
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
@@ -288,6 +292,49 @@ fn drop_fermatas(comps: &[Comp], clean: &[u8], w: usize, staves: &[Staff], notes
         let sp = staves[n.staff].sp;
         let holds = |c: &&Comp| c.x0 as f32 <= n.x && c.x1 as f32 >= n.x && c.y0 as f32 <= n.y && c.y1 as f32 >= n.y;
         n.hollow || !comps.iter().filter(holds).any(|c| fermata(c, sp))
+    });
+}
+
+/// Huecos que no son de una blanca ni de una redonda: el que queda entre un corchete y el silencio de al lado o entre una ligadura
+/// y un sostenido, el del 4 de un compás con letra manuscrita y el de una letra de ensayo dentro de su recuadro.
+fn drop_gaps(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut Vec<Note>) {
+    let heads: Vec<(usize, f32, f32)> = notes.iter().map(|n| (n.staff, n.x, n.y)).collect();
+    let first: Vec<f32> = (0..staves.len()).map(|k| notes.iter().filter(|n| n.staff == k && !n.hollow).map(|n| n.x).fold(f32::MAX, f32::min)).collect();
+    notes.retain(|n| {
+        let (s, sp) = (&staves[n.staff], staves[n.staff].sp);
+        if !n.hollow || n.x < 3.0 * sp || n.x + 3.0 * sp >= w as f32 || n.y < 3.0 * sp || n.y + 3.0 * sp >= h as f32 {
+            return true;
+        }
+        let ink = |img: &[u8], x: f32, y: f32| img[y.round() as usize * w + x.round() as usize] == 1;
+        // el hueco de una cabeza es un óvalo: igual de lejos del centro por un lado que por el contrario
+        let far = |k: usize| {
+            let (sin, cos) = (k as f32 * std::f32::consts::PI / 8.0).sin_cos();
+            (0..60).map(|t| t as f32 / 40.0).find(|q| ink(clean, n.x + cos * q * sp, n.y + sin * q * sp)).unwrap_or(1.5)
+        };
+        // (una redonda ligada, con el borde abierto por un lado, también es irregular, pero no tanto)
+        if (0..8).map(|k| (far(k) - far(k + 8)).abs()).sum::<f32>() >= 4.5 && (0..16).filter(|&k| far(k) >= 1.45).count() >= 3 {
+            return false;
+        }
+        // el del 4: su palo, a la derecha, sigue por debajo del hueco y acaba en un pie; antes de la primera nota
+        if n.stem && n.x < first[n.staff] && n.x < s.x0 + 12.0 * sp && n.y > s.top && n.y < s.bottom {
+            let foot = |x: f32, y: f32| {
+                let run = |d: f32| (0..60).take_while(|&t| ink(bin, x + d * t as f32 * 0.05 * sp, y)).count() as f32 * 0.05;
+                (0.7..2.0).contains(&(run(1.0) + run(-1.0)))
+            };
+            let post = |x: f32| (-18..=20).all(|j| ink(bin, x, n.y + j as f32 * 0.05 * sp)) && (20..=32).any(|j| foot(x, n.y + j as f32 * 0.05 * sp));
+            // (en un acorde, o con otra voz debajo, la plica es el palo, y la cabeza de debajo, el pie)
+            let mate = heads.iter().any(|o| o.0 == n.staff && (o.1 - n.x).abs() < 1.6 * sp && (0.7 * sp..6.0 * sp).contains(&(o.2 - n.y)));
+            if (6..=17).any(|k| post(n.x + k as f32 * 0.05 * sp)) && !mate {
+                return false;
+            }
+        }
+        // el recuadro: un trazo vertical a cada lado, más alto que la letra
+        let wall = |side: f32| (32..=100).any(|k| {
+            let x = n.x + side * k as f32 * 0.025 * sp;
+            let run = |d: f32| (0..60).take_while(|&t| ink(bin, x, n.y + d * t as f32 * 0.05 * sp)).count() as f32 * 0.05;
+            run(1.0) > 0.4 && run(-1.0) > 0.4 && run(1.0) + run(-1.0) >= 2.2
+        });
+        n.stem || n.y >= s.top - sp && n.y <= s.bottom + sp || !(wall(1.0) && wall(-1.0))
     });
 }
 
@@ -1019,7 +1066,9 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let low = dir == -1 && note_boxes[i].1 > staves[notes[i].staff].bottom + 0.8 * sp_i;
         let other_head = |d: &Comp| {
             let (dx, dy) = ((d.x0 + d.x1) as f32 / 2.0, (d.y0 + d.y1) as f32 / 2.0);
-            notes.iter().filter(|n| n.x > x1 as f32).any(|n| {
+            // (detrás de una blanca, una nota tan cerca es de la otra voz: lo que hay entre las dos a la altura de la blanca es su puntillo)
+            let squeezed = |n: &Note| hollow && !n.hollow && n.x - notes[i].x < 1.7 * sp_i && (dy - note_boxes[i].1).abs() < 0.15 * sp_i && (n.y - dy).abs() > 0.9 * sp_i;
+            notes.iter().filter(|n| n.x > x1 as f32 && !squeezed(n)).any(|n| {
                 let (ax, ay) = ((n.x - dx).abs(), (n.y - dy).abs());
                 // (la cabeza de otra voz, pegada a ésta, sí puede tener encima su puntillo)
                 (n.x > x1 as f32 + 0.9 * sp_i && ax < 0.35 * sp_i || n.x > x1 as f32 + 0.78 * sp_i && ax < 0.13 * sp_i) && (0.7 * sp_i..if low { 1.75 } else { 2.0 } * sp_i).contains(&ay) || ax < 0.7 * sp_i && ay < 0.55 * sp_i
@@ -1326,11 +1375,17 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let (a, sp) = (&notes[i], staves[notes[i].staff].sp);
         let next = |n: &Note| notes.iter().filter(|m| m.staff == n.staff && m.stem && m.dir == n.dir && m.x > n.x + 1.7 * sp).map(|m| m.x).min_by(f32::total_cmp);
         let bar = |x: f32| staves[a.staff].barlines.iter().any(|&b| b > a.x && b < x);
+        // (o las dos primeras cabezas que vienen después van juntas, si no se sabe a qué voz es cada una)
+        let together = |x: f32| {
+            let mut then: Vec<&Note> = notes.iter().filter(|m| m.staff == a.staff && m.x > x + 1.2 * sp && m.x < x + 8.0 * sp && !bar(m.x)).collect();
+            then.sort_by(|p, q| p.x.total_cmp(&q.x));
+            then.len() >= 2 && then[1].x - then[0].x < 0.8 * sp && then[..2].iter().all(|m| m.stem && !m.hollow && m.beams > a.beams)
+        };
         let shared = notes.iter().any(|b| {
             b.staff == a.staff && b.stem && b.dots == 1 && b.dir == -a.dir && b.hollow == a.hollow && b.beams == a.beams
                 && b.step.abs_diff(a.step) == 2
                 && (0.25..1.4).contains(&((b.x - a.x).abs() / sp))
-                && next(a).zip(next(b)).is_some_and(|(p, q)| (p - q).abs() < 1.4 * sp && p < a.x + 12.0 * sp && !bar(p.max(q)))
+                && (next(a).zip(next(b)).is_some_and(|(p, q)| (p - q).abs() < 1.55 * sp && p < a.x + 12.0 * sp && !bar(p.max(q))) || a.beams > 0 && together(a.x.max(b.x)))
         });
         if shared {
             notes[i].dots = 1;
@@ -3082,6 +3137,10 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
         .collect();
     let mut k = bars.iter();
     out.retain(|_| !*k.next().unwrap());
+    // (el rincón que queda entre la cabeza de una voz, la de la otra y la plica: es un triángulo pegado a un óvalo a su altura)
+    // (en las tipografías de trazo gordo, donde el óvalo es estrecho)
+    let ovals: Vec<(f32, f32)> = out.iter().filter(|o| !o.wedge && (o.x1 - o.x0) as f32 - 5.0 <= 0.65 * ((o.y1 - o.y0) as f32 - 5.0)).map(|o| (o.cx, o.cy)).collect();
+    out.retain(|o| !(o.wedge && ovals.iter().any(|p| (0.7 * sp..1.05 * sp).contains(&(p.0 - o.cx).abs()) && (p.1 - o.cy).abs() < 0.3 * sp)));
     out
 }
 
@@ -3169,7 +3228,11 @@ fn ragged(clean: &[u8], w: usize, h: usize, o: &Hollow, sp: f32) -> bool {
     let mean = known.iter().sum::<f32>() / known.len() as f32;
     let spread = (known.iter().map(|e| (e - mean).powi(2)).sum::<f32>() / known.len() as f32).sqrt();
     let narrowest = (0..8).map(|k| edge[k] + edge[k + 8]).fold(f32::MAX, f32::min);
-    let thick = rays.iter().any(|r| r.1.is_none_or(|t| t > 0.89));
+    let deep = rays.iter().filter(|r| r.1.is_none_or(|t| t > 0.89)).count();
+    // (el óvalo estrecho y entero de una tipografía de trazo gordo, con otra cabeza pegada debajo o encima: en esa dirección el
+    // trazo sigue por ella)
+    let along = |k: usize| (2..=6).contains(&(k % 8));
+    let thick = deep > 0 && !(gaps == 0 && spread <= 0.13 && deep <= 3 && bh >= 1.1 && (0..16).all(|k| along(k) || rays[k].1.is_some_and(|t| t <= 0.89)));
     // (una redonda de hueco ancho tiene gruesas las dos paredes, aunque a un lado le toque una alteración)
     let wall = |k: usize| rays[k].1.is_some_and(|t| t >= 0.42);
     let whole = wall(0) && wall(8) && gaps <= 2 && spread <= 0.21;
@@ -4099,7 +4162,15 @@ fn sharp_like(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32, wavy: 
         || l.1 >= long && l.0 as f32 <= end && r.0 >= past && thin(c.x0.saturating_sub(2)..c.x0 + third, yc + tip);
     // (la blanca pegada a la redonda de la otra voz: su plica va hacia un lado, y por el otro borde no hay nada hacia ahí)
     let lone = l.1 >= long && r.1 <= short && l.0.max(r.0) <= edge || r.0 >= long && l.0 <= short && l.1.max(r.1) <= edge;
-    left && right && !unison && !whole && !own && !lone
+    // (dos blancas encajadas a distancia de tercera, de trazo gordo: por un lado sólo se sigue hacia la otra, hasta su borde, y por
+    // el otro, además, la plica propia; el palo izquierdo de un sostenido sube y el derecho baja)
+    let most = (1.75 * sp) as usize;
+    let stem = |d: usize| d >= long || d <= short;
+    let pair = l.0 <= short && l.1.max(r.1) <= most && stem(r.0) || r.1 <= short && r.0.max(l.0) <= most && stem(l.1);
+    // (con plica por fuerza: los anillos del 6 y el 8 de un compás no la tienen)
+    let beyond = (0.45 * sp) as usize;
+    let pair = pair && (far(c.x1 + 1 - third..c.x1 + beyond).0 >= long || far(c.x0.saturating_sub(beyond)..c.x0 + third).1 >= long);
+    left && right && !unison && !whole && !own && !lone && !pair
 }
 
 /// Signos «=» de la página: dos rayas cortas, finas, igual de anchas y una encima de otra. Devuelve (x0, x1, y central).
@@ -4363,6 +4434,11 @@ fn between_beams(clean: &[u8], w: usize, h: usize, hd: &Hollow, sp: f32) -> bool
     let (e, cxi) = (3usize, hd.cx.round() as usize);
     let (x0, x1) = (hd.x0 + e, hd.x1.saturating_sub(e));
     let reach = (1.0 * sp) as usize;
+    // (el hueco estrecho y alto de una cabeza de trazo gordo: entre dos barras hay mucho menos blanco)
+    let (bw, bh) = ((hd.x1 - hd.x0) as f32 - 5.0, (hd.y1 - hd.y0) as f32 - 5.0);
+    if !hd.wedge && bh >= 0.75 * sp && bw <= 0.65 * bh && bw >= 0.4 * sp {
+        return false;
+    }
     let long_run = |y: usize| -> bool {
         if y >= h { return false; }
         let row = &clean[y * w..(y + 1) * w];
@@ -4816,14 +4892,26 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 let bh = (by1 - by0 + 1) as f32;
                 // (el hueco de una redonda grande es algo más alto)
                 let tall_whole = || pass == Pass::Lines && bh <= 1.02 * sp && pix.len() == area && whole_ring(clean, w, &pix, (by0, by1), s);
-                if bw < 0.3 * sp || bw > 1.3 * sp || bh < 0.2 * sp || bh > tallest * sp && !tall_whole() {
+                // (y el de una blanca de trazo gordo, estrecho e inclinado, también)
+                let tall_half = || matches!(pass, Pass::Lines | Pass::Clean) && bh <= sp && bw <= 0.65 * bh && pix.len() == area && hy > s.top - sp && hy < s.bottom + 0.8 * sp && oval_shape(&pix, w, by0, by1, sp, bulge);
+                if bw < 0.3 * sp || bw > 1.3 * sp || bh < 0.2 * sp || bh > tallest * sp && !tall_whole() && !tall_half() {
                     continue;
                 }
                 let pen_ring = || matches!(pass, Pass::Lines | Pass::Clean) && pix.len() == area && pen_half(clean, w, &pix, (by0, by1), sp);
                 // la mitad de un hueco partido por una línea puede ser muy pequeña: entonces cuenta con la otra mitad
                 let half = if pix.len() == area { other_half(clean, w, h, &pix, (bx0, by0, bx1, by1), staves, s, tallest.max(0.95)) } else { None };
+                // (el de una tipografía de trazo gordo; fuera del pentagrama también es así el de una «p»)
+                // (inclinado: más a la derecha por arriba que por abajo; el de un sostenido va derecho)
+                let leans = || {
+                    let mean = |top: bool| {
+                        let (n, sum) = pix.iter().filter(|&&p| ((p / w) as f32) < hy - 0.15 * sp && top || (p / w) as f32 > hy + 0.15 * sp && !top).fold((0, 0.0), |(n, sum), &p| (n + 1, sum + (p % w) as f32));
+                        sum / (n as f32).max(1.0)
+                    };
+                    mean(true) - mean(false) >= 0.06 * sp
+                };
+                let slim = if bw < 0.55 * bh && hy > s.top - sp && hy < s.bottom + 0.8 * sp && leans() { 0.52 } else { 0.55 };
                 let whole_area = area + half.as_ref().map_or(0, |o| o.0.len());
-                if (whole_area as f32) < 0.13 * sp * sp || (area as f32) < 0.06 * sp * sp || (area as f32) / (bw * bh) < 0.28 || bw / bh < 0.55 && !pen_ring() {
+                if (whole_area as f32) < 0.13 * sp * sp || (area as f32) < 0.06 * sp * sp || (area as f32) / (bw * bh) < 0.28 || bw / bh < slim && !pen_ring() && !(slim < 0.55 && bw >= 0.5 * bh && pix.len() == area && oval_shape(&pix, w, by0, by1, sp, bulge)) {
                     continue;
                 }
                 let wedge = pix.len() == area && wedge_shape(&pix, w, by0, by1);
@@ -6095,7 +6183,9 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         most = (most + beyond).min(3);
     }
     if !hollow {
-        if most >= 1 && tremolo(dark, w, h, col, (s, e), up, cy, sp, most) {
+        // (con ninguna contada también se mira: dos o tres rayas cruzadas parecen luego un corchete)
+        let struck = tremolo(dark, w, h, col, (s, e), up, cy, sp, if most == 0 { 2 } else { most });
+        if struck {
             most = 0;
         } else if most >= 2 && slashed_beam(dark, w, h, col, if up { s } else { e }, up, cy, sp) {
             most -= 1;
@@ -6111,10 +6201,10 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         }
         // (el contorno de la blanca de otra voz, al pie de la plica, también se curva)
         let other = heads.iter().any(|&(hx, hy, _, open)| open && (hx - col as f32).abs() <= 1.3 * sp && (hy - tip as f32).abs() <= 1.3 * sp);
-        if most == 0 && !other && curved_flag(dark, w, h, col, tip, up, sp) {
+        if most == 0 && !struck && !other && curved_flag(dark, w, h, col, tip, up, sp) {
             most = 1;
         }
-        if most == 0 && steep_beam(dark, w, h, col, if up { s } else { e }, up, sp, thin) {
+        if most == 0 && !struck && steep_beam(dark, w, h, col, if up { s } else { e }, up, sp, thin) {
             most = 1;
         }
     }
@@ -6684,7 +6774,8 @@ fn thin_flags(bin: &[u8], dark: &[u8], w: usize, h: usize, col: usize, (s, e): (
     let mut wedges: Vec<(usize, usize)> = Vec::new();
     for r in runs_in(dark, w, edge + 2, ya, yb) {
         match wedges.last_mut() {
-            Some(l) if r.0 - l.1 <= 3 => l.1 = r.1,
+            // (dos corchetes gruesos casi se tocan: juntos ya no son una cuña)
+            Some(l) if r.0 - l.1 <= 3 && ((r.1 - l.0 + 1) as f32) < 1.3 * sp => l.1 = r.1,
             _ => wedges.push(r),
         }
     }
@@ -6720,6 +6811,11 @@ fn thin_flags(bin: &[u8], dark: &[u8], w: usize, h: usize, col: usize, (s, e): (
                     continue;
                 }
                 if x == edge + wide {
+                    // (a doble tamaño, una hilera de un píxel es el borde de una línea del pentagrama)
+                    let alone = |q: Option<usize>| q.is_none_or(|q| q >= h || !ink(x, q));
+                    if sp >= 16.0 && alone(y.checked_sub(1)) && alone(Some(y + 1)) {
+                        continue;
+                    }
                     return false; // una barra o una ligadura
                 }
                 far = far.max(toward(y) - start);
@@ -6969,8 +7065,15 @@ fn cut_slur(clean: &[u8], w: usize, h: usize, d: &Comp, s: &Staff) -> bool {
     if from_mid.abs() > 0.36 {
         return true; // encima de una línea nunca hay un puntillo
     }
-    // (en un libro viejo los puntillos no van tan centrados: vale una bola llena)
     let (dw, dh) = (d.x1 - d.x0 + 1, d.y1 - d.y0 + 1);
+    // (entero y redondo, con las filas de los extremos más cortas que la de en medio: a una ligadura cortada le queda un lado recto)
+    let row = |y: usize| (d.x0..=d.x1).filter(|&x| clean[y * w + x] == 1).count();
+    let col = |x: usize| (d.y0..=d.y1).filter(|&y| clean[y * w + x] == 1).count();
+    let (least, short) = (dw.min(dh), |n: usize| n * 4 <= dw.min(dh) * 3);
+    if from_mid.abs() < 0.3 && dw.abs_diff(dh) <= 1 && least >= 7 && least as f32 >= 0.36 * s.sp && [row(d.y0), row(d.y1), col(d.x0), col(d.x1)].into_iter().all(short) && row((d.y0 + d.y1) / 2) == dw {
+        return false;
+    }
+    // (en un libro viejo los puntillos no van tan centrados: vale una bola llena)
     if s.worn && dw.abs_diff(dh) <= 2 && dw.min(dh) as f32 >= 0.3 * s.sp {
         let ink = (d.y0..=d.y1).flat_map(|y| (d.x0..=d.x1).map(move |x| y * w + x)).filter(|&i| clean[i] == 1).count();
         if ink * 100 >= 68 * dw * dh {
@@ -7056,28 +7159,32 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
     let ri = r.ceil() as i32;
     let disc: Vec<(i32, i32)> = (-ri..=ri).flat_map(|a| (-ri..=ri).map(move |b| (a, b))).filter(|&(a, b)| (a * a + b * b) as f32 <= r * r).collect();
     // (en el puntillo de 5 píxeles de una negra o de una nota con corchete puede faltar uno del borde; en el de una blanca, dos)
-    let miss = if r >= 3.0 { 0 } else if hollow { 2 } else { (flag || quarter) as usize };
-    let fits = |x: i32, y: i32| ink(x, y) && disc.iter().filter(|&&(a, b)| !ink(x + a, y + b)).count() <= miss;
+    let miss = if r >= 3.0 { 0 } else if hollow || quarter && r < 2.5 { 2 } else { (flag || quarter) as usize };
     let slack = (0.15 * sp).round() as i32;
     let start = (x1 as f32 + if hollow { 0.28 } else { 0.35 } * sp + r) as i32;
-    let (x, y) = (start..=xb as i32).flat_map(|x| (-slack..=slack).map(move |d| (x, yc + d))).find(|&(x, y)| fits(x, y))?;
-
     // la parte gruesa: todos los centros donde cabe el disco, seguidos desde el primero
     let lim = (0.35 * sp) as i32;
-    let mut seen = std::collections::HashSet::from([(x, y)]);
-    let mut stack = vec![(x, y)];
-    let (mut a0, mut a1, mut b0, mut b1) = (x, x, y, y);
-    while let Some((px, py)) = stack.pop() {
-        (a0, a1, b0, b1) = (a0.min(px), a1.max(px), b0.min(py), b1.max(py));
-        if a1 - a0 > lim || b1 - b0 > lim {
-            return None;
-        }
-        for q in [(px - 1, py), (px + 1, py), (px, py - 1), (px, py + 1)] {
-            if fits(q.0, q.1) && seen.insert(q) {
-                stack.push(q);
+    let core = |miss: usize| -> Option<Option<(i32, i32, [i32; 4])>> {
+        let fits = |x: i32, y: i32| ink(x, y) && disc.iter().filter(|&&(a, b)| !ink(x + a, y + b)).count() <= miss;
+        let (x, y) = (start..=xb as i32).flat_map(|x| (-slack..=slack).map(move |d| (x, yc + d))).find(|&(x, y)| fits(x, y))?;
+        let mut seen = std::collections::HashSet::from([(x, y)]);
+        let mut stack = vec![(x, y)];
+        let (mut a0, mut a1, mut b0, mut b1) = (x, x, y, y);
+        while let Some((px, py)) = stack.pop() {
+            (a0, a1, b0, b1) = (a0.min(px), a1.max(px), b0.min(py), b1.max(py));
+            if a1 - a0 > lim || b1 - b0 > lim {
+                return Some(None);
+            }
+            for q in [(px - 1, py), (px + 1, py), (px, py - 1), (px, py + 1)] {
+                if fits(q.0, q.1) && seen.insert(q) {
+                    stack.push(q);
+                }
             }
         }
-    }
+        Some(Some((x, y, [a0, a1, b0, b1])))
+    };
+    // (el de una blanca, pegado a su ligadura: con menos holgura, el disco ya no cabe a lo largo de ella)
+    let (x, y, [a0, a1, b0, b1]) = core(miss)?.or_else(|| if hollow && r < 3.0 { core(0).flatten() } else { None })?;
     let ri = r as i32;
     if (a1 - a0).max(b1 - b0) + 2 * ri + 1 > (0.62 * sp).round() as i32 {
         return None;
@@ -7106,7 +7213,7 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
         // (en una blanca, el puntillo con sólo el arranque de su ligadura, cortada en la línea del pentagrama que cruza)
         let line = ((tip as f32 - s.top) / sp).round() * sp + s.top;
         // (y sale por la derecha del puntillo: a la izquierda de la panza de un bemol está su palo)
-        let cut = left >= a0 - ri - (0.35 * sp) as i32 && far - x > (0.5 * sp) as i32 && (tip as f32 - line).abs() <= 0.5 * s.line_px + 2.0;
+        let cut = left >= a0 - ri - (0.5 * sp) as i32 && far - x > (0.5 * sp) as i32 && (tip as f32 - line).abs() <= 0.5 * s.line_px + 2.0;
         let stub = (hollow || cut) && left > x1 as i32 + 1;
         (left <= x1 as i32 + 1, far - x > (1.7 * sp) as i32 || stub)
     };
@@ -7196,7 +7303,7 @@ fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, y
             let rhomb = bw <= 5.0 && bw == bh && [(minx, miny), (maxx, miny), (minx, maxy), (maxx, maxy)].iter().all(|q| !seen.contains(q));
             let least = if rhomb { 0.5 } else { 0.55 };
             // (el puntillo de una letra manuscrita es un trazo inclinado: su caja es más ancha que él)
-            let wide = if fill <= 0.85 && count as f32 / bh <= 0.55 * sp { 0.72 } else { 0.6 };
+            let wide = if fill <= 0.85 && count as f32 / bh <= 0.55 * sp { 0.75 } else { 0.6 };
             // (una ligadura muy corta es más ancha que alta, y tiene el borde de dentro hundido por el medio)
             let arc = bw >= 1.7 * bh && [miny, maxy].iter().any(|&y| {
                 let third = (maxx - minx) / 3;
@@ -8061,12 +8168,12 @@ fn covered_twins(cands: &[(Comp, Option<u8>)], comps: &[Comp], bin: &[u8], w: us
             for x in 0..w.saturating_sub(mw) {
                 let at = y * w + x;
                 let mut miss = 0;
-                if probes.iter().any(|p| { miss += (bin[at + p] == 0) as usize; miss > 2 }) {
+                if probes.iter().any(|p| { miss += (bin[at + p] == 0) as usize; miss > 5 }) {
                     continue;
                 }
                 let own = ink.iter().filter(|&&p| bin[at + p] == 1).count() as f32 / ink.len() as f32;
                 let extra = blank.iter().filter(|&&p| bin[at + p] == 1).count() as f32 / blank.len() as f32;
-                if own < 0.88 || own - extra < 0.66 {
+                if own < 0.77 || own < 0.88 && extra > 0.02 || own - extra < 0.66 {
                     continue;
                 }
                 let c = Comp { x0: x, y0: y, x1: x + mw - 1, y1: y + mh - 1, area: ink.len(), ..*m };
@@ -8077,7 +8184,13 @@ fn covered_twins(cands: &[(Comp, Option<u8>)], comps: &[Comp], bin: &[u8], w: us
                 // (los corchetes de una nota de adorno también se parecen a un 3, pero cuelgan de su plica)
                 let reach = (0.4 * sp) as usize;
                 let stem = (c.x0.saturating_sub(2)..=(c.x1 + 2).min(w - 1)).any(|x| (c.y0..=(c.y1 + reach).min(h - 1)).all(|y| bin[y * w + x] == 1) || (c.y0.saturating_sub(reach)..=c.y1).all(|y| bin[y * w + x] == 1));
-                if inside && !stem && curve_beside(bin, w, &c, sp) && !near.any(|o| o.area * 10 > all * 9) && !cands.iter().any(|(o, d)| d.is_some() && overlap(o, &c) > 0.3) {
+                // (suelta y casi idéntica: el suavizado del borde la partió en dos trozos y no se leyó)
+                let frame = |g: usize| {
+                    let (x0, x1, y0, y1) = (c.x0.saturating_sub(g), (c.x1 + g).min(w - 1), c.y0.saturating_sub(g), (c.y1 + g).min(h - 1));
+                    (x0..=x1).all(|x| bin[y0 * w + x] == 0 && bin[y1 * w + x] == 0) && (y0..=y1).all(|y| bin[y * w + x0] == 0 && bin[y * w + x1] == 0)
+                };
+                let lone = extra <= 0.02 && frame(2) && frame(3);
+                if (lone || own >= 0.88 && inside && !stem && curve_beside(bin, w, &c, sp) && !near.any(|o| o.area * 10 > all * 9)) && !cands.iter().any(|(o, d)| d.is_some() && overlap(o, &c) > 0.3) {
                     hits.push((own - 0.5 * extra, c));
                 }
             }
@@ -8337,6 +8450,21 @@ fn detect_tuplets(comps_all: &[Comp], clean: &[u8], bin: &[u8], w: usize, staves
         let cx = (c.x0 + c.x1) as f32 / 2.0;
         let cy = (c.y0 + c.y1) as f32 / 2.0;
         let bracket = tuplet_bracket(bin, w, c, sp0);
+        // el número de un título («Mazurka 3»): a su izquierda, a un espacio y en el mismo renglón, hay una palabra
+        if *digit == Some(3) && bracket.is_none() {
+            let mut left = c.x0;
+            let mut letters = 0;
+            while let Some(q) = comps_all.iter().find(|q| {
+                let tall = (q.y1 - q.y0 + 1) as f32;
+                q.x1 < left && (left - q.x1) as f32 <= if letters == 0 { 1.1 } else { 0.35 } * sp0 && (q.y1 as f32 - c.y1 as f32).abs() <= 0.15 * sp0 && (0.55 * ch..=1.7 * ch).contains(&tall) && ((q.x1 - q.x0 + 1) as f32) < 2.0 * ch
+            }) {
+                left = q.x0;
+                letters += 1;
+            }
+            if letters >= 3 {
+                continue;
+            }
+        }
         // pentagramas a los que puede pertenecer: el del lado de los ganchos del corchete y, si no, el más cercano
         let mut near: Vec<(bool, f32, usize)> = (0..staves.len())
             .filter(|&i| {

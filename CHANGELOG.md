@@ -14,9 +14,12 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Puntillos en acordes junto a la barra de compás, doble puntillo, y puntillos de silencio que eran el picado de la nota siguiente.
 - Ligaduras que cruzan las barras o bajan junto a la plica y se contaban como otra barra o como un corchete; la «s» de «sf» leída como un 3.
 - La misma página se lee siempre igual: en alguna con el «3» tapado por una ligadura, un tresillo aparecía unas veces sí y otras no.
+- Gaitas a dúo: las blancas de las dos voces a distancia de tercera ya no se pierden en las tipografías de trazo gordo ni aparece una blanca falsa entre ellas, y el puntillo pegado al arranque de una ligadura o compartido por las dos voces cuenta.
+- PDF reales: trémolos de tres barras que salían como corcheas, semicorcheas que salían como fusas, puntillos de negra junto a una ligadura, el «3» de un título («Mazurka 3») que hacía un tresillo, y blancas falsas en el 4 del compás escrito a mano, en las letras de ensayo y entre un corchete y un silencio.
+- `bench_pdf.py` distingue lo que está mal leído de lo que en la solución es otra versión de la pieza u otra manera de escribir la misma nota.
 - Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
-- Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 203.
-- En 565 PDF reales (162.567 notas) hay 17 errores menos y ninguno nuevo. En fotos simuladas de móvil (9.603 notas), duraciones mal 26 → 21.
+- Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 162, y notas perdidas 42 → 20.
+- En 565 PDF reales (162.567 notas) hay 57 errores menos y ninguno nuevo; con el medidor nuevo quedan 122 notas perdidas, 343 de más y 273 duraciones mal. En fotos simuladas de móvil (9.603 notas), duraciones mal 26 → 21.
 
 ## 3.5.0
 - Nuevo: **atril**. La partitura a pantalla completa (botón de la barra flotante o tecla F), con la nota que suena marcada. Al reproducir pasa sola a la página siguiente y sigue tocando. También se pasa página con las flechas, Re Pág / Av Pág (o un pedal que mande esas teclas) o con un clic.
