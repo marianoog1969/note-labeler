@@ -22,6 +22,13 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Tresillos sobrentendidos: no se inventan cuando la otra voz lleva a la vez las mismas figuras sin serlo, y se aplican a las dos voces cuando las dos los llevan.
 - Dos voces y acordes: alteraciones pegadas a una barra de compás o escondidas detrás de la cabeza de la otra voz, puntillos tapados por esa cabeza o por un cruce de ligaduras, y bemoles falsos que eran el corchete de la nota de al lado.
 - Blancas entre dos ligaduras y blancas en tercera de la letra de estilo manuscrito, que se perdían; y su bemol, que salía como becuadro.
+- Cambio de compás a mitad de la pieza, con su clave detrás o con la nota pegada: ya no salen notas falsas dentro de la clave o de las cifras, ni una alteración falsa en la nota que sigue.
+- Rumbas y muiñeiras: las parejas de semicorcheas con las barras muy inclinadas ya no se leen como corcheas. Alalás y cantos: las cifras «3» y «6» finas en cursiva, y el «3» pegado a la letra de la canción, hacen su grupo.
+- Letra manuscrita: sostenidos y becuadros altos que tocan una ligadura, una barra o la nota de al lado, corcheas de acordes que salían como semicorcheas, y notas falsas dentro de un sostenido, junto a un silencio o en un compás de 4/4.
+- Doble puntillo con los dos puntos pegados, cuadradas que parecían un sostenido, y blanca falsa en la panza de un bemol pegado a su nota.
+- Dos voces casi pegadas en la misma columna: la nota de una ya no toma la plica de la otra, y las corcheas dejan de leerse como negras.
+- Dosillos con el «2» algo lejos de una barra inclinada, redobles de tres rayas en corcheas con barra, y la vocal unida con un arquito en la letra de la canción («ta‿a»), que se leía como un 6 o un 3.
+- Letra manuscrita: el corchete de una corchea sobre una línea contado dos veces, el bemol que toca una barra contado como otra barra, y el doble puntillo.
 - `bench_pdf.py` distingue lo que está mal leído de lo que en la solución es otra versión de la pieza u otra manera de escribir la misma nota.
 - Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
 - Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 162, y notas perdidas 42 → 20.
