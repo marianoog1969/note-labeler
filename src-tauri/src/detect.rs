@@ -12,7 +12,12 @@ use serde::Serialize;
 mod scan;
 #[path = "clef.rs"]
 mod clef;
+#[path = "flags.rs"]
 mod flags;
+#[path = "heads.rs"]
+mod heads;
+#[path = "net.rs"]
+mod net;
 #[path = "pedal.rs"]
 mod pedal;
 
@@ -281,6 +286,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
     for _ in 0..2 {
         drop_gaps(&clean0, &bin, w, h, &staves, &mut notes);
     }
+    mend_chords(&clean0, &bin_line, w, h, &staves, &mut notes);
     let mut rests = detect_rests(&comps0, &clean0, &bin, w, h, &staves, &head_boxes, &header_ends, &notes);
     // (un silencio de semicorchea manuscrito, pegado a la nota que sigue, no es su bemol ni su sostenido: entre los dos no cabe un signo)
     for n in notes.iter_mut().filter(|n| n.acc.as_deref().is_some_and(|a| a != "n")) {
@@ -13108,6 +13114,68 @@ fn second_flag(clean: &[u8], w: usize, h: usize, (cy, up, sp): (f32, bool, f32),
     });
     pairs.len() * 10 >= cols.len() * 6 && falls && left == 0 && born
 }
+
+/// En fotos y escaneos, el modelo de `heads` repasa cada acorde, grado a grado: pone las cabezas que faltan, con la plica y las barras de
+/// la más cercana, y quita las que no lo son.
+fn mend_chords(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut Vec<Note>) {
+    let mut gone: Vec<usize> = Vec::new();
+    let mut new: Vec<Note> = Vec::new();
+    for (i, s) in staves.iter().enumerate().filter(|(_, s)| s.wavy && !s.worn) {
+        let sp = s.sp;
+        let mut order: Vec<usize> = (0..notes.len()).filter(|&k| notes[k].staff == i).collect();
+        order.sort_by(|&a, &b| notes[a].x.total_cmp(&notes[b].x));
+        let mut columns: Vec<Vec<usize>> = Vec::new();
+        for k in order {
+            let near = |c: &Vec<usize>| {
+                let d = notes[k].x - notes[c[0]].x;
+                d <= 0.75 * sp || d < 1.35 * sp && c.iter().any(|&q| (notes[q].step - notes[k].step).abs() == 1)
+            };
+            match columns.last_mut() {
+                Some(c) if near(c) => c.push(k),
+                _ => columns.push(vec![k]),
+            }
+        }
+        for c in columns {
+            let xs: Vec<f32> = c.iter().map(|&k| notes[k].x).collect();
+            let m = xs.len();
+            let x = (xs[(m - 1) / 2] + xs[m / 2]) / 2.0;
+            let (low, high) = (c.iter().map(|&k| notes[k].step).min().unwrap_or(0), c.iter().map(|&k| notes[k].step).max().unwrap_or(0));
+            for step in low - 8..=high + 8 {
+                let y = s.bottom - step as f32 * sp / 2.0;
+                let have: Vec<usize> = c.iter().copied().filter(|&k| notes[k].step == step).collect();
+                // (sin tinta en medio no hay cabeza que buscar)
+                if have.is_empty() {
+                    let (xa, xb) = ((x - 0.5 * sp).max(0.0) as usize, ((x + 0.5 * sp) as usize).min(w - 1));
+                    let (ya, yb) = ((y - 0.45 * sp).max(0.0) as usize, (y + 0.45 * sp).max(0.0) as usize);
+                    let ink: usize = (ya..=yb).filter(|&y| y < h).map(|y| (xa..=xb).filter(|&x| clean[y * w + x] == 1).count()).sum();
+                    if (ink as f32) < 0.2 * sp * sp {
+                        continue;
+                    }
+                }
+                let [none, solid, open] = heads::look(clean, bin, w, h, (x, y, step), sp);
+                if have.is_empty() && solid.max(open) >= SURE {
+                    let hollow = open > solid;
+                    // (como la más cercana de su misma clase)
+                    let Some(&like) = c.iter().min_by_key(|&&k| (notes[k].step - step).abs() + if notes[k].hollow == hollow { 0 } else { 40 }) else { continue };
+                    let from = &notes[like];
+                    let beams = if hollow { 0 } else { from.beams };
+                    new.push(Note { y, step, acc: None, hollow, beams, tied: false, ..from.clone() });
+                } else if !have.is_empty() && none >= SURE {
+                    gone.extend(have);
+                }
+            }
+        }
+    }
+    gone.sort();
+    for k in gone.into_iter().rev() {
+        notes.remove(k);
+    }
+    notes.extend(new);
+    notes.sort_by_key(|n| n.staff);
+}
+
+/// Con qué seguridad manda el modelo de `heads` sobre las reglas.
+const SURE: f32 = 0.9;
 
 /// En fotos y escaneos, el modelo de `flags` corrige las barras y los corchetes que cuentan las reglas cuando está seguro.
 fn recount_beams(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note]) {
