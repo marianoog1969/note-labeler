@@ -10,7 +10,7 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Semicorcheas cuya plica no llega a la barra de fuera, y barras muy gruesas que se contaban dobles.
 - Piano: la palabra «Ped.» y su asterisco, encima de las plicas, ya no cambian la figura de las notas.
 - Tresillos sin su «3» en páginas con pocos compases, y en acordes con dos cabezas pegadas.
-- Las fotos con mucho fondo se leen en la mitad de tiempo.
+- Las fotos con mucho fondo se leen en la mitad de tiempo, y las páginas grandes reparten el trabajo entre los núcleos del procesador.
 - Fotos y escaneos: cuatro modelos pequeños, aprendidos de escaneos de dominio público y que van dentro del programa, repasan lo que leen las reglas: las barras y corchetes de cada nota, las cabezas de cada acorde, los puntillos y los silencios. Se pierden y sobran muchas menos notas, y aparecen los silencios que faltaban, también los de la segunda voz. En las páginas limpias no intervienen.
 - Corcheas y semicorcheas sueltas de corchete fino, que en las fotos salían como negras.
 - Banco nuevo `bench_fotos.py`: fotos hechas con el móvil y escaneos de verdad, con su solución (sheet-music-photos y OLiMPiC).

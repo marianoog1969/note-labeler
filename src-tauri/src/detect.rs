@@ -259,9 +259,9 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
     // Las cabezas se buscan por su tamaño. Si la página mezcla pentagramas grandes y pequeños (la segunda gaita, el
     // solista sobre el piano), se lee una vez con cada tamaño y cada pentagrama se queda con lo leído con el suyo.
     let sizes = staff_sizes(&staves);
-    let mut found = read_heads(&page, &staves, sizes[0].0, &sizes[0].1);
-    for (sp, own) in &sizes[1..] {
-        let other = read_heads(&page, &staves, *sp, own);
+    let mut read = in_parallel(&sizes, |(sp, own)| read_heads(&page, &staves, *sp, own)).into_iter();
+    let mut found = read.next().unwrap();
+    for ((_, own), other) in sizes[1..].iter().zip(read) {
         let mine = |b: &(usize, usize, usize, usize)| staff_of(&staves, (b.0 + b.2) as f32 / 2.0, (b.1 + b.3) as f32 / 2.0).map_or(false, |i| own.contains(&i));
         found.notes.retain(|n| !own.contains(&n.staff));
         found.notes.extend(other.notes.into_iter().filter(|n| own.contains(&n.staff)));
@@ -4321,7 +4321,11 @@ enum Pass {
 
 fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staff], sp: f32) -> Vec<Hollow> {
     let clean = remove_staff_lines(bin, w, h, staves);
-    let mut out: Vec<Hollow> = hollow_pass(&clean, stem_bin, w, h, staves, sp, Pass::Clean).into_iter().filter(|hd| !between_beams(&clean, w, h, hd, sp) && !beam_wedge(&clean, w, h, hd, sp)).collect();
+    let bare = remove_lines(faint, w, h, staves, true);
+    let passes = [(&clean[..], Pass::Clean), (bin, Pass::Lines), (&bare[..], Pass::Faint), (faint, Pass::FaintLines)];
+    let mut found = in_parallel(&passes, |&(img, pass)| hollow_pass(img, stem_bin, w, h, staves, sp, pass)).into_iter();
+    let mut pass = || found.next().unwrap_or_default();
+    let mut out: Vec<Hollow> = pass().into_iter().filter(|hd| !between_beams(&clean, w, h, hd, sp) && !beam_wedge(&clean, w, h, hd, sp)).collect();
     // al borrar una línea adicional se abre el contorno justo donde toca la plica: esos cortes de uno o dos píxeles se cierran
     let crack = (0.15 * sp).round().max(2.0) as usize;
     let outside = |y: f32| !staves.iter().any(|s| (s.top - 0.3 * sp..=s.bottom + 0.3 * sp).contains(&y));
@@ -4350,17 +4354,16 @@ fn detect_hollow(bin: &[u8], faint: &[u8], stem_bin: &[u8], w: usize, h: usize, 
     // 2.ª pasada con las líneas del pentagrama intactas: recupera las blancas en un espacio pegadas a las dos líneas,
     // cuyo contorno se abre al borrar las líneas. Aquí la línea cierra también huecos que no son cabezas
     // (entre plicas, dentro de alteraciones), así que sólo se aceptan huecos con forma de óvalo.
-    for hd in hollow_pass(bin, stem_bin, w, h, staves, sp, Pass::Lines) {
+    for hd in pass() {
         if !between_beams(&clean, w, h, &hd, sp) && !beam_wedge(&clean, w, h, &hd, sp) && !out.iter().any(|o| (o.cx - hd.cx).abs() < 0.8 * sp && (o.cy - hd.cy).abs() < 0.6 * sp) {
             out.push(hd);
         }
     }
     // 3.ª y 4.ª pasada: cabezas de trazo tan fino que su contorno se corta en gris muy claro (Harmony Assistant). Se cuenta
     // como tinta cualquier gris y sólo valen los óvalos enteros, sin las líneas del pentagrama o (en un espacio) con ellas
-    let bare = remove_lines(faint, w, h, staves, true);
     let marks = components(&clean, w, h);
-    for (img, pass) in [(&bare[..], Pass::Faint), (faint, Pass::FaintLines)] {
-        for hd in hollow_pass(img, stem_bin, w, h, staves, sp, pass) {
+    for found in [pass(), pass()] {
+        for hd in found {
             let tall = (hd.y1 - hd.y0) as f32 - 5.0;
             if tall < 0.7 * sp || staff_of(staves, hd.cx, hd.cy).is_some_and(|i| clef_loop(&marks, &hd, &staves[i])) || between_beams(&clean, w, h, &hd, sp) || beam_wedge(&clean, w, h, &hd, sp) {
                 continue;
@@ -4618,31 +4621,56 @@ fn without_heads(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[No
 }
 
 fn find_signs(comps: &[Comp], clean: &[u8], w: usize, sp: f32) -> Vec<Sign> {
+    in_parallel(comps, |c| signs_of(c, clean, w, sp)).into_iter().flatten().collect()
+}
+
+fn signs_of(c: &Comp, clean: &[u8], w: usize, sp: f32) -> Vec<Sign> {
     let mut out = Vec::new();
-    for c in comps {
-        sharps_on_beam(clean, w, c, sp, &mut out);
-        if split_signs(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, 0, &mut out) {
-            continue;
-        }
-        let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
-        let had = out.len();
-        if let Some(g) = trimmed_sharp(clean, w, c, sp).filter(|_| (0.9..=2.2).contains(&cw) && (3.3..=5.9).contains(&ch)) {
-            out.push(g);
-        } else if (0.7..=1.7).contains(&cw) && (3.2..=5.6).contains(&ch) {
-            stepped_signs(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, &mut out);
-        } else if (0.8..=1.7).contains(&cw) && (5.6..=8.0).contains(&ch) {
-            stacked_sharps(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, &mut out);
-        } else if cw > 2.5 && ch <= 8.0 {
-            signs_on_slur(clean, w, c, sp, &mut out);
-        }
-        if (0.75..=14.0).contains(&cw) && (3.1..=16.0).contains(&ch) {
-            let mut more = Vec::new();
-            pen_signs(clean, w, c, sp, &mut more);
-            more.retain(|g| !out[had..].iter().any(|o| o.x0 <= g.x1 && g.x0 <= o.x1 && (o.center - g.center).abs() < sp));
-            out.extend(more);
-        }
+    sharps_on_beam(clean, w, c, sp, &mut out);
+    if split_signs(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, 0, &mut out) {
+        return out;
+    }
+    let (cw, ch) = ((c.x1 - c.x0 + 1) as f32 / sp, (c.y1 - c.y0 + 1) as f32 / sp);
+    let had = out.len();
+    if let Some(g) = trimmed_sharp(clean, w, c, sp).filter(|_| (0.9..=2.2).contains(&cw) && (3.3..=5.9).contains(&ch)) {
+        out.push(g);
+    } else if (0.7..=1.7).contains(&cw) && (3.2..=5.6).contains(&ch) {
+        stepped_signs(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, &mut out);
+    } else if (0.8..=1.7).contains(&cw) && (5.6..=8.0).contains(&ch) {
+        stacked_sharps(clean, w, (c.x0, c.y0, c.x1, c.y1), sp, &mut out);
+    } else if cw > 2.5 && ch <= 8.0 {
+        signs_on_slur(clean, w, c, sp, &mut out);
+    }
+    if (0.75..=14.0).contains(&cw) && (3.1..=16.0).contains(&ch) {
+        let mut more = Vec::new();
+        pen_signs(clean, w, c, sp, &mut more);
+        more.retain(|g| !out[had..].iter().any(|o| o.x0 <= g.x1 && g.x0 <= o.x1 && (o.center - g.center).abs() < sp));
+        out.extend(more);
     }
     out
+}
+
+/// Lo mismo para cada elemento, repartido entre los núcleos del procesador; los resultados salen en el orden de siempre.
+fn in_parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(items.len());
+    if cores <= 1 {
+        return items.iter().map(f).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut out: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let work = || {
+            let mut mine = Vec::new();
+            loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(item) = items.get(k) else { return mine };
+                mine.push((k, f(item)));
+            }
+        };
+        let hands: Vec<_> = (0..cores).map(|_| scope.spawn(work)).collect();
+        hands.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    out.sort_by_key(|r| r.0);
+    out.into_iter().map(|r| r.1).collect()
 }
 
 /// Signos altos de la letra manuscrita unidos entre sí, o a la nota de al lado, por un resto fino de la línea del pentagrama: se borra
@@ -6057,6 +6085,10 @@ fn find_meters(clean: &[u8], w: usize, comps: &[Comp], s: &Staff) -> Vec<(f32, f
     for c in comps {
         let (x0, x1, y0, y1) = (c.x0 as f32, c.x1 as f32, c.y0 as f32, c.y1 as f32);
         let bw = x1 - x0;
+        // (lo barato primero: casi nada tiene ese sitio y ese tamaño)
+        if x0 <= s.x0 || x1 >= right || (y0 - s.top).abs() >= 0.75 * sp || (y1 - s.bottom).abs() >= 0.75 * sp || bw < 0.7 * sp || bw > 3.0 * sp {
+            continue;
+        }
         // (en la letra manuscrita las cifras son más altas que el pentagrama)
         // (dos corcheas unidas, tan altas como dos cifras, tienen dos plicas finas y separadas)
         let long: Vec<bool> = (c.x0..=c.x1).map(|x| runs_in(clean, w, x, c.y0, c.y1).iter().any(|r| (r.1 - r.0 + 1) as f32 >= 1.8 * sp)).collect();
