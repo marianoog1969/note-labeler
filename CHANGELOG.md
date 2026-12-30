@@ -79,6 +79,10 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Las letras de la canción ya no se toman por el «3» de un tresillo, y un cambio de compás a mitad de pieza ya no crea tresillos.
 - En letra manuscrita (MuseJazz), el «4» de un compás ya no se lee como una blanca ni el arco del compás «C» como un becuadro, y se leen los dobles puntillos que se tocan.
 - Las semicorcheas con una ligadura pegada a su barra ya no se leen como fusas.
+- Fotos de móvil, sobre todo de gaita: las blancas con el hueco pequeño, partido por la línea o en una línea adicional ya no se pierden, y los puntillos manuscritos engordados por la foto se leen. Menos blancas falsas entre una barra de compás y la nota pegada a ella.
+- Redobles de dos o tres rayas pegados a la barra de un grupo (toques de castells): las corcheas ya no se leen como fusas. La «D» de un acorde encima del pentagrama ya no se toma por un «3».
+- Fotos de móvil de dúos de gaita: la última corchea de un grupo ya no sale como negra cuando la plica se borra antes de llegar a la barra, y las dos voces a distancia de tercera no comparten plica. Con letra manuscrita, las parejas de blancas pegadas (parecen un 8) ya no se pierden.
+- Notas falsas en las fotos: la redonda dentro del compás «C» y la blanca en el rincón entre una barra muy inclinada y su plica.
 - `bench_pdf.py` distingue lo que está mal leído de lo que en la solución es otra versión de la pieza u otra manera de escribir la misma nota.
 - Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
 - Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 162, y notas perdidas 42 → 20.
