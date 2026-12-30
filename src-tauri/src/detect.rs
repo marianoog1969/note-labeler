@@ -715,6 +715,61 @@ fn inside_p(bin: &[u8], w: usize, h: usize, n: &Note, sp: f32) -> bool {
     leg && !stem && (0..8).any(|k| widest(1.05 + 0.08 * k as f32) >= 0.7) && widest(1.9) < 0.1
 }
 
+/// ¿Es el triángulo que queda entre una barra muy inclinada, la plica de su última nota y una línea del pentagrama? A un lado tiene la
+/// plica, recta y larga, y por debajo (o por encima) la barra, que se aleja de ella inclinada.
+fn beam_corner(clean: &[u8], w: usize, h: usize, n: &Note, sp: f32) -> bool {
+    let col = |dx: f32| Some((n.x + dx * sp).round()).filter(|&x| x >= 0.0 && x < w as f32).map(|x| x as usize);
+    let (ya, yb) = ((n.y - 4.0 * sp).max(0.0) as usize, ((n.y + 4.0 * sp) as usize).min(h - 1));
+    [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)].iter().any(|&(sx, sy): &(f32, f32)| {
+        // (cuánto sigue la plica hacia el lado de la barra y hacia el otro)
+        let stem = (5..=17).filter_map(|k| col(sx * k as f32 * 0.05)).any(|x| {
+            runs_in(clean, w, x, ya, yb).iter().any(|r| {
+                let (up, down) = (n.y - r.0 as f32, r.1 as f32 - n.y);
+                let (near, far) = if sy > 0.0 { (down, up) } else { (up, down) };
+                far >= 1.6 * sp && (0.2 * sp..=1.2 * sp).contains(&near)
+            })
+        });
+        if !stem {
+            return false;
+        }
+        let mut last: Option<f32> = None;
+        [0.1f32, -0.35, -0.8, -1.2].iter().all(|&dx| {
+            let Some(x) = col(sx * dx) else { return false };
+            let mid = |r: &(usize, usize)| (r.0 + r.1) as f32 / 2.0;
+            let wanted = |r: &&(usize, usize)| {
+                (0.25 * sp..=0.95 * sp).contains(&((r.1 - r.0 + 1) as f32)) && match last {
+                    None => (0.25 * sp..=1.0 * sp).contains(&(sy * (mid(r) - n.y))),
+                    Some(y) => (0.05 * sp..=0.5 * sp).contains(&(sy * (y - mid(r)))),
+                }
+            };
+            last = runs_in(clean, w, x, ya, yb).iter().find(wanted).map(mid);
+            last.is_some()
+        })
+    })
+}
+
+/// ¿Es el blanco de un «C» de compasillo, entre el arco y la bola, que en una foto se queda cerrado? El arco, grueso, sigue por debajo a
+/// la izquierda, y a la derecha sólo queda su punta fina (en un acorde de redondas las dos paredes son gruesas).
+fn inside_c(clean: &[u8], w: usize, h: usize, n: &Note, s: &Staff) -> bool {
+    let sp = s.sp;
+    let mid = (s.top + s.bottom) / 2.0;
+    if !(0.05..0.8).contains(&((mid - n.y) / sp)) || n.x < 2.0 * sp || n.x + 2.0 * sp >= w as f32 {
+        return false;
+    }
+    // (primera tinta a un lado del centro del hueco y su grosor)
+    let wall = |k: f32, right: bool| -> Option<(f32, f32)> {
+        let y = (n.y + k * sp).round() as usize;
+        let ink = |d: usize| y < h && clean[y * w + if right { n.x as usize + d } else { n.x as usize - d }] == 1;
+        let far = (0..=(1.0 * sp) as usize).find(|&d| ink(d))?;
+        Some((far as f32 / sp, (far..(2.0 * sp) as usize).take_while(|&d| ink(d)).count() as f32 / sp))
+    };
+    let ball = wall(0.0, true).is_some_and(|r| (0.4..0.85).contains(&r.1));
+    // (seguido y de un grueso parecido; debajo de una redonda puede haber una ligadura, que no lo tiene)
+    let arc = [0.0, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95, 1.1].iter().all(|&k| wall(k, false).is_some_and(|r| (0.05..=0.6).contains(&r.0) && (0.35..0.8).contains(&r.1)));
+    let open = [0.65, 0.8].iter().all(|&k| wall(k, true).is_none_or(|r| r.0 >= 0.35 && r.1 <= 0.25));
+    ball && arc && open
+}
+
 /// ¿Es el blanco de dentro de un 4? A su derecha tiene el palo de la cifra, más grueso que una plica y más alto que una cabeza.
 fn inside_four(bin: &[u8], w: usize, h: usize, n: &Note, sp: f32) -> bool {
     let (x, y) = (n.x.round() as usize, n.y.round() as usize);
@@ -2374,7 +2429,7 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             let s = &staves[n.staff];
             s.clefs.iter().any(|(x, k)| !matches!(k.as_str(), "treble" | "bass") && (x - 2.7 * s.sp..x + 0.2 * s.sp).contains(&n.x))
         };
-        notes.retain(|n| !(n.hollow && (c_clefs(n) || bass_loop(&comps0, &clean0, &bin, w, n, &staves[n.staff]))));
+        notes.retain(|n| !(n.hollow && (c_clefs(n) || beam_corner(&clean0, w, h, n, staves[n.staff].sp) || !n.stem && inside_c(&clean0, w, h, n, &staves[n.staff]) || bass_loop(&comps0, &clean0, &bin, w, n, &staves[n.staff]))));
         // ni el hueco entre dos cabezas de un acorde y el arpegio o la alteración de al lado (la de una segunda va más separada)
         let around: Vec<(f32, f32)> = notes.iter().map(|n| (n.x, n.y)).collect();
         let gap = |n: &Note| {
@@ -2422,6 +2477,30 @@ fn share_chord_rhythm(
         let chord = (src[a].0 > src[b].0) == (note_boxes[a].1 < note_boxes[b].1);
         chord && staff_of_note[a] == staff_of_note[b] && is_second((src[a].0, note_boxes[a].1), (src[b].0, note_boxes[b].1), sp)
     };
+    // dos voces a distancia de segunda o de tercera: la de arriba con la plica hacia abajo y la de abajo, algo corrida a la derecha, con
+    // la plica hacia arriba. No son un acorde.
+    let mut voices: Vec<(usize, usize)> = Vec::new();
+    for a in (0..notes.len()).filter(|&a| notes[a].dir == -1 && stems[a].is_some()) {
+        let sp = staves[notes[a].staff].sp;
+        voices.extend((0..notes.len()).filter(|&b| notes[b].dir == 1 && stems[b].is_some() && notes[b].staff == notes[a].staff).filter(|&b| {
+            let (dx, dy) = (src[b].0 as f32 - src[a].0 as f32, note_boxes[b].1 - note_boxes[a].1);
+            (0.3 * sp..=1.25 * sp).contains(&dy) && (0.2 * sp..=0.8 * sp).contains(&dx)
+        }).map(|b| (a, b)));
+    }
+    // (y el borde de la cabeza de la otra no es una barra)
+    for &(a, b) in &voices {
+        for (n, up) in [(a, false), (b, true)] {
+            let sp = staves[notes[n].staff].sp;
+            let own = if up { src[n].1 } else { src[n].0 };
+            let Some((col, s, e)) = stems[n].filter(|t| notes[n].beams > 0 && t.0.abs_diff(own) as f32 <= 0.3 * sp) else { continue };
+            // (hasta 2,3 espacios desde la punta, sin llegar a la otra cabeza)
+            let (near, edge) = ((2.3 * sp) as usize, 0.65 * sp);
+            let (ya, yb) = if up { (s.saturating_sub(2), (s + near).min((note_boxes[a].1 - edge).max(0.0) as usize)) } else { (e.saturating_sub(near).max((note_boxes[b].1 + edge) as usize), (e + 2).min(h - 1)) };
+            let side = (0.45 * sp).round() as usize;
+            let count = |x: usize| if ya >= yb { 0 } else { runs_in(dark, w, x, ya, yb).iter().filter(|r| (r.1 - r.0 + 1) as f32 >= 0.2 * sp).count() as u8 };
+            notes[n].beams = notes[n].beams.min(count(col.saturating_sub(side)).max(count((col + side).min(w - 1))));
+        }
+    }
     let mut done = vec![false; notes.len()];
     for i in 0..notes.len() {
         let Some((col, s, e)) = stems[i] else { continue };
@@ -2434,7 +2513,7 @@ fn share_chord_rhythm(
             .filter(|&j| {
                 // una encima de otra: la nota de al lado también puede rozar esta plica
                 let column = src[j].0.abs_diff(src[i].0) as f32 <= 0.35 * sp || second(j, i) || (0..notes.len()).any(|k| second(j, k) && src[k].0.abs_diff(src[i].0) as f32 <= 0.35 * sp);
-                column && notes[j].staff == notes[i].staff && stems[j].map_or(false, |t| t.0.abs_diff(col) <= 3 && t.1.abs_diff(s) <= tol && t.2.abs_diff(e) <= tol)
+                column && !voices.contains(&(i, j)) && !voices.contains(&(j, i)) && notes[j].staff == notes[i].staff && stems[j].map_or(false, |t| t.0.abs_diff(col) <= 3 && t.1.abs_diff(s) <= tol && t.2.abs_diff(e) <= tol)
             })
             .collect();
         for &j in &group {
@@ -6334,7 +6413,19 @@ fn pen_half(img: &[u8], w: usize, pix: &[usize], (y0, y1): (usize, usize), sp: f
     let even = hole(t).max(hole(b)) <= hole(m) + 0.1 * sp;
     // (el trazo de la pluma es grueso por todo el borde; entre un sostenido y una plica hay dos palos finos)
     let even = even && (t.2 + t.3).min(b.2 + b.3) >= 0.6 * sp;
-    leans && round && even && m.2 >= 0.32 * sp && m.3 >= 0.32 * sp && (1.05 * sp..=1.55 * sp).contains(&wide) && left(t) - left(m) >= 0.12 * sp && right(m) - right(b) >= 0.12 * sp && stem() && !poles()
+    // (con otra blanca una tercera más arriba o más abajo, la esquina de ese lado la tapa ella)
+    let mate = |up: bool| {
+        let x = ((m.0 + m.1) / 2.0) as usize;
+        let ink = |k: usize| -> Option<bool> { img.get(if up { y0.checked_sub(k)? } else { y1 + k } * w + x).map(|&p| p == 1) };
+        let rim = (1..=far).take_while(|&k| ink(k) == Some(true)).count();
+        let blank = (rim + 1..=rim + far).take_while(|&k| ink(k) == Some(false)).count();
+        (0.15 * sp..=0.65 * sp).contains(&(rim as f32)) && (0.4 * sp..=0.9 * sp).contains(&(blank as f32))
+    };
+    let (high, low) = (left(t) - left(m) >= 0.12 * sp, right(m) - right(b).min(right(rows[n - 1])) >= 0.12 * sp);
+    let corners = high && right(m) - right(b) >= 0.12 * sp || high && mate(false) || low && mate(true);
+    // (y su propio borde se ve poco: basta con que el hueco sea más ancho por el medio)
+    let round = round || (mate(true) || mate(false)) && hole(m) > hole(t).min(hole(b)) && hole(m) >= hole(t).max(hole(b));
+    leans && round && even && m.2 >= 0.32 * sp && m.3 >= 0.32 * sp && (1.05 * sp..=1.55 * sp).contains(&wide) && corners && stem() && !poles()
 }
 
 /// Hueco entre los palos de dos sostenidos vecinos: los dos lados son rectos y finos. Los de una cabeza se curvan.
@@ -7569,6 +7660,31 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             while e + 1 < h && dark[(e + 1) * w + col] == 1 { e += 1; }
         }
     }
+    // (en una foto, el borde de la plica se borra mucho antes de llegar a la barra, y la columna de al lado sigue hasta ella)
+    let beside = [col.checked_sub(1), Some(col + 1)].into_iter().flatten().filter_map(|q| {
+        let on = |k: isize, x: usize| {
+            let y = if up { s as isize - k } else { e as isize + k };
+            (0..h as isize).contains(&y) && x < w && dark[y as usize * w + x] == 1
+        };
+        if e - s < (2.0 * sp) as usize || !(-(sp as isize)..=0).all(|k| on(k, q)) {
+            return None;
+        }
+        let far = (1..=(1.7 * sp) as isize).take_while(|&k| on(k, q)).last().filter(|&k| k as f32 > 0.3 * sp)?;
+        // (acaba en la barra, que sale hacia un lado)
+        let m = (0.4 * sp).round() as usize;
+        let beam = [q.checked_sub(m), Some(q + m)].into_iter().flatten().any(|x| {
+            let ink = (far - sp as isize..=far + 2).filter(|&k| on(k, x)).count() as f32;
+            (0.3 * sp..=0.9 * sp).contains(&ink) && (far - 2..=far).any(|k| on(k, x))
+        });
+        beam.then_some((far as usize, q))
+    }).max();
+    let col = match beside.filter(|_| !hollow) {
+        Some((far, q)) => {
+            if up { s -= far } else { e += far }
+            q
+        }
+        None => col,
+    };
     let (s, e) = own_tip(dark, w, h, col, (s, e), up, cy, sp);
     let win = if e - s < need { (0.8 * sp) as usize } else { (1.6 * sp) as usize };
     // Ventana de búsqueda desde la punta de la plica. Los corchetes sueltos de una semicorchea con plica corta
