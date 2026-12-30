@@ -1,7 +1,7 @@
 import type { Acc, Label, NoteState, Staff } from "./types";
 
-/** Sol, Fa en 4.ª, Do en 3.ª (viola) y Do en 4.ª (tenor) */
-export type Clef = "treble" | "bass" | "alto" | "tenor";
+/** Sol, Fa en 4.ª y Do en 3.ª (viola), 4.ª (tenor), 1.ª, 2.ª y 5.ª (música antigua) */
+export type Clef = "treble" | "bass" | "alto" | "tenor" | "soprano" | "mezzo" | "baritone";
 export type Notation = "latin" | "anglo";
 
 const LATIN = ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si"];
@@ -10,8 +10,8 @@ const ANGLO = ["C", "D", "E", "F", "G", "A", "B"];
 const FLATS_ORDER = [6, 2, 5, 1, 4, 0, 3]; // Si Mi La Re Sol Do Fa
 const SHARPS_ORDER = [3, 0, 4, 1, 5, 2, 6]; // Fa Do Sol Re La Mi Si
 
-/** Nota de la línea inferior, contada en grados desde do0: Mi4 en clave de Sol, Sol2 en la de Fa, Fa3 y Re3 en las de Do. */
-const CLEF_BASE: Record<Clef, number> = { treble: 4 * 7 + 2, bass: 2 * 7 + 4, alto: 3 * 7 + 3, tenor: 3 * 7 + 1 };
+/** Nota de la línea inferior, contada en grados desde do0: Mi4 en clave de Sol, Sol2 en la de Fa, y Fa3, Re3, Do4, La3 y Si2 en las de Do. */
+const CLEF_BASE: Record<Clef, number> = { treble: 4 * 7 + 2, bass: 2 * 7 + 4, alto: 3 * 7 + 3, tenor: 3 * 7 + 1, soprano: 4 * 7, mezzo: 3 * 7 + 5, baritone: 2 * 7 + 6 };
 
 export function keyAccidentals(key: number): Array<"b" | "#" | null> {
   const res: Array<"b" | "#" | null> = [null, null, null, null, null, null, null];

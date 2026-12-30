@@ -7,7 +7,7 @@ S=__import__('os').path.dirname(__import__('os').path.abspath(__file__)); BIN=sy
 random.seed(5); T=collections.Counter()
 BASE={'whole':16,'half':8,'quarter':4,'eighth':2,'sixteenth':1,'thirtysecond':.5}
 def ndur(n):
-    b=(8 if n['stem'] else 16) if n['hollow'] else [4,2,1,0.5][min(max(n['beams'],0),3)]
+    b=(8 if n['stem'] else 32 if n['beams'] else 16) if n['hollow'] else [4,2,1,0.5][min(max(n['beams'],0),3)]
     return b*(1.5 if n['dots']==1 else 1.75 if n['dots']>=2 else 1)
 def fill(lo,hi,total):
     out=[];left=total

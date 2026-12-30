@@ -9,6 +9,7 @@ import collections, glob, json, multiprocessing, os, subprocess, sys, tempfile
 import bench_pos as B
 from bench_abc import VETADAS
 import bench_musescore as M
+B.PAG = (B.PAG[0], 4015)  # las páginas web son más altas que un A4
 
 def grabar(ts):
     with tempfile.TemporaryDirectory() as W:

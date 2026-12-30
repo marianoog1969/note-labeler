@@ -35,11 +35,11 @@ def figuras(mei):
         t = local(e)
         if t == 'tuplet': grupo = float(e.get('numbase', 2)) / float(e.get('num', 3))
         if t == 'chord': acorde = e
-        if t in ('note', 'rest', 'mRest'):
+        if t in ('note', 'rest', 'mRest') and e.get('visible') != 'false':  # (los adornos escritos sólo para que suenen no se imprimen)
             de = lambda k: e.get(k) if e.get(k) is not None or acorde is None else acorde.get(k)
             d = de('dur')
             if t == 'mRest' or d is None or not d.isdigit(): out[e.get(XID)] = (t, None, False, None)
-            else: out[e.get(XID)] = (t, 4 / int(d) * puntos(int(de('dots') or 0)) * grupo, de('grace') is not None,
+            else: out[e.get(XID)] = (t, 4 / int(d) * puntos(int(de('dots') or 0)) * grupo, de('grace') is not None or de('cue') == 'true',
                                     next((h.get('accid') for h in e if local(h) == 'accid' and h.get('accid')), e.get('accid')))
         for h in e: baja(h, f, grupo, acorde)
     baja(ET.fromstring(mei), None, 1.0, None)
@@ -121,8 +121,8 @@ def movil(png, g):
         n[1], n[2] = float(x), float(y)
 
 def dur(n):
-    b = (2 if n['stem'] else 4) if n['hollow'] else [1, 0.5, 0.25, 0.125][min(max(n['beams'], 0), 3)]
-    return b * puntos(n['dots']) * {2: 3 / 2, 3: 2 / 3, 4: 3 / 4, 5: 4 / 5, 6: 4 / 6, 7: 4 / 7, 9: 8 / 9, 53: 3 / 5, 56: 6 / 5, 76: 6 / 7}.get(n['tuplet'], 1)
+    b = (2 if n['stem'] else 8 if n['beams'] else 4) if n['hollow'] else [1, 0.5, 0.25, 0.125, 0.0625][min(max(n['beams'], 0), 4)]
+    return b * puntos(n['dots']) * {2: 3 / 2, 3: 2 / 3, 4: 3 / 4, 5: 4 / 5, 6: 4 / 6, 7: 4 / 7, 9: 8 / 9, 53: 3 / 5, 56: 6 / 5, 76: 6 / 7, 21: 1 / 2}.get(n['tuplet'], 1)
 
 def medir(t):
     p, base = t
@@ -136,13 +136,13 @@ def medir(t):
     # unísonos: la misma cabeza para dos voces
     juntas = []
     for cl, x, y, d, ad, al in g:
-        if cl != 'note': continue
+        if cl != 'note' or not 0 < x < PAG[0] - 10 or y > PAG[1] - 15: continue  # (una orquesta que no cabe en la hoja)
         q = next((q for q in juntas if abs(q[0] - x) < 0.3 * sp and abs(q[1] - y) < 0.2 * sp and q[3] == ad), None)
         if q: q[2].append(d); q[4] = q[4] or al
         else: juntas.append([x, y, [d], ad, al])
     pares = []
     for j, (x, y, d, ad, al) in enumerate(juntas):
-        x += 0.6 * sp  # el origen del glifo es su borde izquierdo
+        x += (1.2 if max([v or 0 for v in d]) >= 8 else 0.6) * sp  # el origen del glifo es su borde izquierdo (los palos, en la cuadrada)
         for i, n in pend.items():
             dx, dy = abs(n['x'] - x), abs(n['y'] - y)
             if dx < 0.9 * sp and dy < 0.45 * sp: pares.append((dx + 2 * dy, j, i))

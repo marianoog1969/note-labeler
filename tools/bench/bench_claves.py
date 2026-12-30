@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 import bench_pos
 from bench_pos import BIN, S, XID, grabar, local
 
-BASE = {'treble': 2, 'bass': 4, 'alto': 3, 'tenor': 1}  # letra de la línea de abajo (0 = Do)
+BASE = {'treble': 2, 'bass': 4, 'alto': 3, 'tenor': 1, 'soprano': 0, 'mezzo': 5, 'baritone': 6}  # letra de la línea de abajo (0 = Do)
 
 figuras_pos = bench_pos.figuras
 def figuras(mei):

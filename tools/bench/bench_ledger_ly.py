@@ -41,7 +41,7 @@ for i in range(N):
         shutil.rmtree(tmp, ignore_errors=True)
     a = json.loads(subprocess.run([BIN, png], capture_output=True, text=True).stdout)
     ns = sorted(a['notes'], key=lambda n: (n['staff'], n['x']))
-    det = [(n['step'], ((8 if n['stem'] else 16) if n['hollow'] else [4, 2, 1, 0.5][min(max(n['beams'], 0), 3)]) * (1.5 if n['dots'] else 1) / 4) for n in ns]
+    det = [(n['step'], ((8 if n['stem'] else 32 if n['beams'] else 16) if n['hollow'] else [4, 2, 1, 0.5][min(max(n['beams'], 0), 3)]) * (1.5 if n['dots'] else 1) / 4) for n in ns]
     g = gt[:len(det) + 5]
     sm = difflib.SequenceMatcher(None, [x[0] for x in det], [x[0] for x in g], autojunk=False)
     for b in sm.get_matching_blocks():

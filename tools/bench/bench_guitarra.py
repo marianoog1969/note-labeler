@@ -7,12 +7,12 @@ También sirve para música popular con nitomartinez/gaita, JamesBarwell/lilypon
 los .ly que se compilan solos, todos en una carpeta (231 obras, 30.715 notas). No se suben: sólo se usan para medir.
 PIEZAS tiene que ser un clon de Mutopia distinto del de bench_mutopia.py, que quita del suyo todo lo que no usa.
 """
-import collections, glob, hashlib, json, os, re, subprocess, sys
+import collections, glob, hashlib, json, os, re, struct, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 S = os.path.dirname(os.path.abspath(__file__))
 BIN = S + '/coretest/target/release/coretest'
 DPI = 200
-TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 53: 3/5, 56: 6/5, 76: 6/7}
+TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 53: 3/5, 56: 6/5, 21: 1/2, 76: 6/7}
 HEAD = r'''
 #(define (bench-mark kind)
   (lambda (grob)
@@ -76,7 +76,7 @@ def positions(svg):
 
 
 def value(n):
-    b = (2 if n['stem'] else 4) if n['hollow'] else [1, .5, .25, .125][min(max(n['beams'], 0), 3)]
+    b = (2 if n['stem'] else 8 if n['beams'] else 4) if n['hollow'] else [1, .5, .25, .125, .0625][min(max(n['beams'], 0), 4)]
     return b * (1.75 if n['dots'] >= 2 else 1.5 if n['dots'] else 1) * TF.get(n['tuplet'], 1)
 
 
@@ -90,6 +90,8 @@ def measure(png):
     if not j['staves']:
         c['sin_pentagramas'] += 1
         return c, []
+    if max(p[1] for p in pos) > struct.unpack('>I', open(png, 'rb').read(20)[16:])[0]:  # (un sistema más ancho que la hoja)
+        return collections.Counter(fuera=1), []
     sp = sorted(s['sp'] for s in j['staves'])[len(j['staves']) // 2]
     left = list(j['notes'])
     # (la referencia de una cabeza está en su borde izquierdo)

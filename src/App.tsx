@@ -29,7 +29,7 @@ const COLORS = {
 type ColorKey = keyof typeof COLORS;
 
 const BASE_WIDTH = 900;
-const DUR_SYM: Record<string, string> = { whole: "𝅝", half: "𝅗𝅥", quarter: "♩", eighth: "♪", sixteenth: "𝅘𝅥𝅯", thirtysecond: "𝅘𝅥𝅰" };
+const DUR_SYM: Record<string, string> = { breve: "𝅜", whole: "𝅝", half: "𝅗𝅥", quarter: "♩", eighth: "♪", sixteenth: "𝅘𝅥𝅯", thirtysecond: "𝅘𝅥𝅰", sixtyfourth: "𝅘𝅥𝅱" };
 const SETTINGS_KEY = "note-labeler.ajustes";
 const RECENT_KEY = "note-labeler.recientes";
 const VIEW_KEY = "note-labeler.vista";
@@ -1743,8 +1743,8 @@ export default function App() {
               <div className="field">
                 <span>{L.duration}</span>
                 <div className="seg five">
-                  {(["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"] as const).map((k) => (
-                    <button key={k} className={data.analysis.rests[selRest].kind === k ? "on" : ""} onClick={() => patchRest({ kind: k })} title={L.restNames[k]}>{({ whole: "1", half: "1/2", quarter: "1/4", eighth: "1/8", sixteenth: "1/16", thirtysecond: "1/32" } as Record<string, string>)[k]}</button>
+                  {(["whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond", "sixtyfourth"] as const).map((k) => (
+                    <button key={k} className={data.analysis.rests[selRest].kind === k ? "on" : ""} onClick={() => patchRest({ kind: k })} title={L.restNames[k]}>{({ whole: "1", half: "1/2", quarter: "1/4", eighth: "1/8", sixteenth: "1/16", thirtysecond: "1/32", sixtyfourth: "1/64" } as Record<string, string>)[k]}</button>
                   ))}
                 </div>
                 <div className="row">

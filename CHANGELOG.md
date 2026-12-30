@@ -3,6 +3,94 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Nuevo: **semifusas** (cuatro barras o corchetes): se leen en la partitura, se eligen a mano, suenan y van al MusicXML.
+- Repeticiones falsas: los dos puntillos de un acorde, un becuadro o un silencio junto a una barra de compás sencilla se tomaban por los dos puntos de una repetición, y al reproducir se repetía sin deber.
+- Claves de do en 1.ª, 2.ª y 5.ª línea y de fa en 3.ª, como en la música antigua, y claves de do o de fa a mitad de línea que dejaban una blanca falsa dentro.
+- Piano: tresillos que ya no llevan escrito el «3» o que pasan de una mano a otra bajo la misma barra (Claro de luna de Beethoven), cuatrillos con el «4» sin corchete, grupos de 5 a dos voces y de 15 notas, acordes de las dos manos con una sola plica, y barras de la otra mano que pasan cerca y se contaban como propias.
+- Digitación de piano: el «3» de un dedo ya no hace un tresillo.
+- Notas a más de seis espacios del pentagrama, con muchas líneas adicionales.
+- Dos gaitas en un pentagrama: el «3» impreso entre dos líneas se da a la que le corresponde, por lo que dura el compás. El «3» de un grupo agudo de la línea de abajo ya no hace tresillos arriba, y el puntillo que comparten dos voces a distancia de tercera cuenta para las dos.
+- Puntillos en acordes junto a la barra de compás, doble puntillo, y puntillos de silencio que eran el picado de la nota siguiente.
+- Ligaduras que cruzan las barras o bajan junto a la plica y se contaban como otra barra o como un corchete; la «s» de «sf» leída como un 3.
+- La misma página se lee siempre igual: en alguna con el «3» tapado por una ligadura, un tresillo aparecía unas veces sí y otras no.
+- Gaitas a dúo: las blancas de las dos voces a distancia de tercera ya no se pierden en las tipografías de trazo gordo ni aparece una blanca falsa entre ellas, y el puntillo pegado al arranque de una ligadura o compartido por las dos voces cuenta.
+- PDF reales: trémolos de tres barras que salían como corcheas, semicorcheas que salían como fusas, puntillos de negra junto a una ligadura, el «3» de un título («Mazurka 3») que hacía un tresillo, y blancas falsas en el 4 del compás escrito a mano, en las letras de ensayo y entre un corchete y un silencio.
+- Gaitas a dúo: se leen las cabezas que caen encima de la barra de la otra voz, y la barra tapada por una cabeza se cuenta bien.
+- Acordes muy abiertos (octavas bajo el pentagrama, arpegios con un solo corchete): las líneas adicionales y las demás cabezas ya no se cuentan como barras. Puntillo de una blanca o de un acorde tapado por el arranque de su ligadura.
+- La plica de una blanca que cruza todo el pentagrama ya no se toma por una barra de compás.
+- Tresillos sobrentendidos: no se inventan cuando la otra voz lleva a la vez las mismas figuras sin serlo, y se aplican a las dos voces cuando las dos los llevan.
+- Dos voces y acordes: alteraciones pegadas a una barra de compás o escondidas detrás de la cabeza de la otra voz, puntillos tapados por esa cabeza o por un cruce de ligaduras, y bemoles falsos que eran el corchete de la nota de al lado.
+- Blancas entre dos ligaduras y blancas en tercera de la letra de estilo manuscrito, que se perdían; y su bemol, que salía como becuadro.
+- Cambio de compás a mitad de la pieza, con su clave detrás o con la nota pegada: ya no salen notas falsas dentro de la clave o de las cifras, ni una alteración falsa en la nota que sigue.
+- Rumbas y muiñeiras: las parejas de semicorcheas con las barras muy inclinadas ya no se leen como corcheas. Alalás y cantos: las cifras «3» y «6» finas en cursiva, y el «3» pegado a la letra de la canción, hacen su grupo.
+- Letra manuscrita: sostenidos y becuadros altos que tocan una ligadura, una barra o la nota de al lado, corcheas de acordes que salían como semicorcheas, y notas falsas dentro de un sostenido, junto a un silencio o en un compás de 4/4.
+- Doble puntillo con los dos puntos pegados, cuadradas que parecían un sostenido, y blanca falsa en la panza de un bemol pegado a su nota.
+- Dos voces casi pegadas en la misma columna: la nota de una ya no toma la plica de la otra, y las corcheas dejan de leerse como negras.
+- Dosillos con el «2» algo lejos de una barra inclinada, redobles de tres rayas en corcheas con barra, y la vocal unida con un arquito en la letra de la canción («ta‿a»), que se leía como un 6 o un 3.
+- Letra manuscrita: el corchete de una corchea sobre una línea contado dos veces, el bemol que toca una barra contado como otra barra, y el doble puntillo.
+- Parejas cortas de semicorchea y corchea con puntillo, como las de las muiñeiras, con la barra muy inclinada: la corchea ya no se lee como negra.
+- Ligaduras largas de fraseo: ya no se toman por un corchete cuando cruzan la punta de una plica, ni por una segunda barra cuando pasan junto a la primera, y no tapan el «3» de un tresillo ni un cambio de compás.
+- Dos voces: la blanca que cae junto a la barra de la otra voz ya no se pierde, y la corchea cuya barra toca la otra cabeza ya no se lee como semicorchea.
+- El «3» de un tresillo tapado en parte por una ligadura, y los trémolos entre dos notas dibujados dentro del pentagrama.
+- Puntillos medio tapados por el arranque de una ligadura, en la voz de abajo o en ligaduras cortas, y los dos puntillos de una blanca pegados a la suya.
+- Dos voces en la misma nota, una al lado de la otra, con los dos puntillos en columna: los dos cuentan. En un acorde, la nota con el puntillo tapado por su ligadura también lo toma.
+- Letra manuscrita: los acordes de corchea ya no se leen como semicorcheas, y las fusas sueltas se leen con sus tres corchetes.
+- Dos ligaduras que se cruzan ya no se toman por el «3» de un tresillo.
+- Nuevo: **trémolo entre dos notas** (dos blancas o dos negras unidas por barras sueltas, como en los cuartetos de cuerda). Cada nota cuenta la mitad de lo que está escrito; se lee en la partitura y también se pone a mano.
+- Nuevo: **cuadradas** (el doble de una redonda, con uno o dos palos a cada lado), como en la música antigua y los corales: se leen solas o en acorde, se eligen a mano, suenan y van al MusicXML.
+- Piano: tresillos con la barra entre las dos manos y el «3» escrito en cualquiera de los dos pentagramas, y «3» en cursiva pegado al centro de su barra aunque tenga una palabra al lado.
+- Sostenidos, bemoles y becuadros entre paréntesis junto a una ligadura o a una plica: ya no se pierden, ni el bemol sale como becuadro, ni aparece una blanca falsa dentro del signo.
+- Grupos de una sola nota: un «3» o un «4» con el corchete muy corto, o un «3» justo sobre una negra con puntillo (pasodoble «Arxentino»). Cuatrillos con corchete de figuras distintas (dos corcheas y una negra).
+- Letra manuscrita: las blancas de los acordes apretados ya no se pierden, y se leen los sostenidos, bemoles y becuadros que se tocan entre sí o con una barra.
+- Dosillos de una corchea y dos semicorcheas, tresillos de corchea y negra con el «3» sin corchete, y seisillos con el corchete inclinado.
+- Notas sueltas con rayas de redoble en la plica: las rayas ya no se cuentan como corchetes.
+- Dos voces en las mismas cabezas: los quintillos se leen (pasodoble «Déixame subir») y el silencio impreso una vez para cada voz cuenta una sola.
+- Acordes con dos notas pegadas: la que queda al otro lado de la plica ya no pierde su corchete. Puntillos en columna algo separados de sus notas.
+- Mordentes tachados: ya no salen como un bemol de la nota siguiente.
+- Dos voces: el puntillo que comparten dos notas a distancia de tercera también vale si la siguiente es una sola cabeza, se lee el que tapa a medias una barra o una ligadura, y ya no se pierden las cabezas impresas encima de la barra de la otra voz.
+- Sostenidos, bemoles y becuadros entre paréntesis que las líneas del pentagrama parten o pegan entre sí, sobre todo en letra manuscrita, y varios signos en columna delante de un acorde.
+- El «3» de un tresillo cruzado por una ligadura muy inclinada, o por una que además toca su corchete, y los tresillos de semicorcheas unidos por la barra a una corchea.
+- Trémolos entre dos blancas con una sola raya, con las rayas lejos de las plicas o tapadas por una ligadura: cada nota contaba el doble.
+- Signos falsos: el becuadro de una nota de adorno o un silencio de semicorchea manuscrito leídos como un sostenido, y el bemol cruzado por una ligadura leído como una blanca. La clave de sol manuscrita en mitad de una línea ya no deja dos notas falsas.
+- Sostenidos tocados por una ligadura que se leían como una blanca, fusas sueltas que salían como semicorcheas, y el silencio de negra pegado a la última corchea de un grupo, que se contaba como otra barra.
+- Letra manuscrita: parejas muy inclinadas de semicorchea y corchea con puntillo, doble puntillo con los dos puntos fundidos, y un silencio de semicorchea que salía como el bemol de la nota siguiente.
+- Un cambio de armadura que sólo quita la anterior, con tres becuadros o más, se reconoce aunque el último quede pegado a la nota o a su ligadura.
+- En una segunda a dos voces, el bemol va a la nota que está a la altura de su panza, y un becuadro ya no se pone también a la nota de la otra voz.
+- El cruce del corchete de una corchea con el arranque de su ligadura ya no se lee como un puntillo.
+- Se quitan blancas falsas en el hueco entre dos barras, entre un sostenido y la nota hueca que lleva, y junto al signo de arpegio.
+- Se leen las redondas y las cuadradas que toca una ligadura u otra cabeza, y las cuadradas de dobles palos con la plica de otra voz al lado.
+- En letra manuscrita (MuseJazz) ya no se pierden algunas blancas y redondas entre dos líneas.
+- A dos voces, la plica de una negra que roza la cabeza de una blanca ya no la convierte en semicorchea.
+- La plica de una negra que cruza líneas adicionales u otras cabezas del acorde o de la otra voz ya no se lee con una barra que no tiene.
+- El corchete ancho de una corchea manuscrita (MuseJazz) ya no cuenta por dos.
+- Ya no aparece un becuadro falso en el hueco entre dos sostenidos de un acorde.
+- Los trémolos cortos entre dos blancas o dos negras, y los que tienen una raya tapada por una línea del pentagrama, se leen con su duración.
+- Ya no se pierden las blancas con rayas de trémolo en la plica ni las redondas en terceras de la letra Bravura y Emmentaler.
+- El blanco entre un silencio de semicorchea y un sostenido ya no se lee como una blanca.
+- Los tresillos con corchete se aplican también cuando están lejos del pentagrama, cuando otra voz tapa su silencio y cuando una ligadura corta el «3».
+- Una negra con ligadura al empezar la línea ya no se confunde con el compás «C», que borraba las notas de esa columna.
+- Las semicorcheas cuyo segundo corchete toca una línea del pentagrama ya no se leen como corcheas.
+- En letra manuscrita (MuseJazz) se leen los sostenidos y becuadros que toca una ligadura, una barra o un paréntesis.
+- Un silencio de negra seguido de una blanca ya no se lee como un sostenido.
+- Las letras de la canción ya no se toman por el «3» de un tresillo, y un cambio de compás a mitad de pieza ya no crea tresillos.
+- En letra manuscrita (MuseJazz), el «4» de un compás ya no se lee como una blanca ni el arco del compás «C» como un becuadro, y se leen los dobles puntillos que se tocan.
+- Las semicorcheas con una ligadura pegada a su barra ya no se leen como fusas.
+- Fotos de móvil, sobre todo de gaita: las blancas con el hueco pequeño, partido por la línea o en una línea adicional ya no se pierden, y los puntillos manuscritos engordados por la foto se leen. Menos blancas falsas entre una barra de compás y la nota pegada a ella.
+- Redobles de dos o tres rayas pegados a la barra de un grupo (toques de castells): las corcheas ya no se leen como fusas. La «D» de un acorde encima del pentagrama ya no se toma por un «3».
+- Fotos de móvil de dúos de gaita: la última corchea de un grupo ya no sale como negra cuando la plica se borra antes de llegar a la barra, y las dos voces a distancia de tercera no comparten plica. Con letra manuscrita, las parejas de blancas pegadas (parecen un 8) ya no se pierden.
+- Notas falsas en las fotos: la redonda dentro del compás «C» y la blanca en el rincón entre una barra muy inclinada y su plica.
+- Fotos de cuartetos y piano: los becuadros con los palos mellados ya no salen como sostenido o bemol, las redondas engordadas por la foto no se pierden y la clave de do de la viola no deja redondas falsas.
+- Fotos de partituras con letra manuscrita: los puntillos a los que la foto deja pegado un resto de la línea del pentagrama ya se leen (en gaita gallega, las duraciones mal bajan a la mitad).
+- Una ligadura que empieza pegada a la plica y sube más allá de su punta ya no convierte la negra en corchea.
+- Fotos de partituras con letra manuscrita: el corchete ancho de la corchea ya no se cuenta como dos, la panza de la clave de sol no deja notas falsas cuando la toca una ligadura, y el hueco entre la plica y el puntillo ya no parece una blanca que tapa el punto.
+- Fotos malas de gaita: más puntillos manuscritos leídos; en los dúos, la negra de la voz de arriba ya no sale como corchea cuando la otra voz va pegada debajo, y el corchete de una corchea ya no pone un becuadro en la nota siguiente.
+- Fotos con letra manuscrita: los dos corchetes de la semicorchea ya no se cuentan como tres, y la clave de sol no deja notas falsas cuando el sistema lleva corchete.
+- `bench_pdf.py` distingue lo que está mal leído de lo que en la solución es otra versión de la pieza u otra manera de escribir la misma nota.
+- Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
+- Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 162, y notas perdidas 42 → 20.
+- En 565 PDF reales (162.567 notas) hay 57 errores menos y ninguno nuevo; con el medidor nuevo quedan 122 notas perdidas, 343 de más y 273 duraciones mal. En fotos simuladas de móvil (9.603 notas), duraciones mal 26 → 21.
+
 ## 3.5.0
 - Nuevo: **atril**. La partitura a pantalla completa (botón de la barra flotante o tecla F), con la nota que suena marcada. Al reproducir pasa sola a la página siguiente y sigue tocando. También se pasa página con las flechas, Re Pág / Av Pág (o un pedal que mande esas teclas) o con un clic.
 - Nuevo: **abrir fotos JPG y PNG** directamente, sin convertirlas antes a PDF. Se respeta el giro que guarda el móvil y se exportan a PDF. También en «Exportar varias a PDF».
