@@ -85,6 +85,9 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Redobles de dos o tres rayas pegados a la barra de un grupo (toques de castells): las corcheas ya no se leen como fusas. La «D» de un acorde encima del pentagrama ya no se toma por un «3».
 - Fotos de móvil de dúos de gaita: la última corchea de un grupo ya no sale como negra cuando la plica se borra antes de llegar a la barra, y las dos voces a distancia de tercera no comparten plica. Con letra manuscrita, las parejas de blancas pegadas (parecen un 8) ya no se pierden.
 - Notas falsas en las fotos: la redonda dentro del compás «C» y la blanca en el rincón entre una barra muy inclinada y su plica.
+- Fotos de cuartetos y piano: los becuadros con los palos mellados ya no salen como sostenido o bemol, las redondas engordadas por la foto no se pierden y la clave de do de la viola no deja redondas falsas.
+- Fotos de partituras con letra manuscrita: los puntillos a los que la foto deja pegado un resto de la línea del pentagrama ya se leen (en gaita gallega, las duraciones mal bajan a la mitad).
+- Una ligadura que empieza pegada a la plica y sube más allá de su punta ya no convierte la negra en corchea.
 - `bench_pdf.py` distingue lo que está mal leído de lo que en la solución es otra versión de la pieza u otra manera de escribir la misma nota.
 - Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
 - Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 162, y notas perdidas 42 → 20.
