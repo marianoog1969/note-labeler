@@ -12,21 +12,28 @@ const HIDDEN: usize = 48;
 /// 1.100 escaneos de dominio público que recoge OLiMPiC (github.com/ufal/olimpic-icdar24) y de fotos simuladas.
 pub fn look(clean: &[u8], bin: &[u8], w: usize, h: usize, (x, y, step): (f32, f32, i32), sp: f32) -> [f32; 3] {
     static MODEL: std::sync::OnceLock<Model> = std::sync::OnceLock::new();
-    answer(MODEL.get_or_init(|| read(include_bytes!("heads.bin"))), clean, bin, w, h, (x, y, step), sp)
+    answer(MODEL.get_or_init(|| read(include_bytes!("heads.bin"), 3)), clean, bin, w, h, (x, y, step), sp)[..].try_into().unwrap()
 }
 
 /// (ninguno, uno, dos): la probabilidad de cada número de puntillos de la nota que está en (`x`, `y`). Aprendido de lo mismo.
 pub fn dots(clean: &[u8], bin: &[u8], w: usize, h: usize, (x, y, step): (f32, f32, i32), sp: f32) -> [f32; 3] {
     static MODEL: std::sync::OnceLock<Model> = std::sync::OnceLock::new();
     // (se mira a la derecha de la cabeza)
-    answer(MODEL.get_or_init(|| read(include_bytes!("dots.bin"))), clean, bin, w, h, (x + 1.9 * sp, y, step), sp)
+    answer(MODEL.get_or_init(|| read(include_bytes!("dots.bin"), 3)), clean, bin, w, h, (x + 1.9 * sp, y, step), sp)[..].try_into().unwrap()
 }
 
-fn read(raw: &[u8]) -> Model {
-    Model::read(raw, [(16 * 2 * A, A), (9 * A * B, B), ((SIDE / 4 * (SIDE / 4) * B + 2) * HIDDEN, HIDDEN), (HIDDEN * 3, 3)])
+/// Lo que es la mancha centrada en (`x`, `y`): (nada, silencio de redonda, blanca, negra, corchea, semicorchea, fusa). Aprendido de lo mismo;
+/// de fusas no había ejemplos.
+pub fn rest(clean: &[u8], bin: &[u8], w: usize, h: usize, at: (f32, f32, i32), sp: f32) -> Vec<f32> {
+    static MODEL: std::sync::OnceLock<Model> = std::sync::OnceLock::new();
+    answer(MODEL.get_or_init(|| read(include_bytes!("rests.bin"), 7)), clean, bin, w, h, at, sp)
 }
 
-fn answer(m: &Model, clean: &[u8], bin: &[u8], w: usize, h: usize, (x, y, step): (f32, f32, i32), sp: f32) -> [f32; 3] {
+fn read(raw: &[u8], kinds: usize) -> Model {
+    Model::read(raw, [(16 * 2 * A, A), (9 * A * B, B), ((SIDE / 4 * (SIDE / 4) * B + 2) * HIDDEN, HIDDEN), (HIDDEN * kinds, kinds)])
+}
+
+fn answer(m: &Model, clean: &[u8], bin: &[u8], w: usize, h: usize, (x, y, step): (f32, f32, i32), sp: f32) -> Vec<f32> {
     // la tinta en cuadraditos de un quinto de espacio, sin las líneas del pentagrama y con ellas
     let at = |k: usize| (((k as f32 + 0.5) / 3.0) * 0.2 - SIDE as f32 * 0.1) * sp;
     let place = |c: f32, k: usize, end: usize| Some((c + at(k)).floor()).filter(|&v| v >= 0.0 && v < end as f32).map(|v| v as usize);
@@ -44,6 +51,5 @@ fn answer(m: &Model, clean: &[u8], bin: &[u8], w: usize, h: usize, (x, y, step):
     let v = m.first(&input, (SIDE, SIDE, 2), 4, 2);
     let mut v = m.second(&v, (SIDE / 2, SIDE / 2, A), 3, 2);
     v.extend([step.rem_euclid(2) as f32, (step + 20).clamp(0, 60) as f32 / 40.0]);
-    let out = m.answer(&v);
-    [out[0], out[1], out[2]]
+    m.answer(&v)
 }

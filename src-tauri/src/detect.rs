@@ -289,6 +289,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
     mend_chords(&clean0, &bin_line, w, h, &staves, &mut notes);
     missing_heads(&clean0, &bin_line, w, h, &staves, &header_ends, &mut notes);
     let mut rests = detect_rests(&comps0, &clean0, &bin, w, h, &staves, &head_boxes, &header_ends, &notes);
+    recount_rests(&comps0, &clean0, &bin_line, w, h, &staves, &notes, &mut rests);
     // (un silencio de semicorchea manuscrito, pegado a la nota que sigue, no es su bemol ni su sostenido: entre los dos no cabe un signo)
     for n in notes.iter_mut().filter(|n| n.acc.as_deref().is_some_and(|a| a != "n")) {
         let sp = staves[n.staff].sp;
@@ -13249,6 +13250,75 @@ fn on_beam(clean: &[u8], w: usize, h: usize, x: f32, y: f32, sp: f32) -> bool {
 
 /// Con qué seguridad manda el modelo de `heads` sobre las reglas.
 const SURE: f32 = 0.9;
+
+/// En fotos y escaneos, un modelo mira cada mancha suelta del tamaño de un silencio y corrige a las reglas cuando está seguro.
+fn recount_rests(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &[Note], rests: &mut Vec<Rest>) {
+    type Area = (f32, f32, f32, f32);
+    let mut spots: Vec<Vec<Area>> = vec![vec![]; staves.len()];
+    for c in comps {
+        let (x0, y0, x1, y1) = (c.x0 as f32, c.y0 as f32, c.x1 as f32, c.y1 as f32);
+        let away = |s: &Staff| (s.top - (y0 + y1) / 2.0).max((y0 + y1) / 2.0 - s.bottom) / s.sp;
+        let near = (0..staves.len()).filter(|&i| x0 >= staves[i].x0 && x1 <= staves[i].x1).min_by(|&a, &b| away(&staves[a]).total_cmp(&away(&staves[b])));
+        let Some(i) = near.filter(|&i| staves[i].wavy && !staves[i].worn && away(&staves[i]) <= 3.0) else { continue };
+        let sp = staves[i].sp;
+        if x1 - x0 <= 2.4 * sp && y1 - y0 <= 4.8 * sp && (x1 - x0 + 1.0) * (y1 - y0 + 1.0) >= 0.04 * sp * sp {
+            spots[i].push((x0, y0, x1, y1));
+        }
+    }
+    for (i, mut list) in spots.into_iter().enumerate() {
+        let (s, sp) = (&staves[i], staves[i].sp);
+        // los trozos en que lo cortan las líneas borradas, uno debajo de otro, son el mismo
+        list.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        let mut k = 0;
+        while k < list.len() {
+            let c = list[k];
+            let same = |b: &Area| {
+                c.2.min(b.2) - c.0.max(b.0) + 1.0 >= 0.5 * (c.2 - c.0 + 1.0).min(b.2 - b.0 + 1.0)
+                    && (-0.5 * sp..=0.35 * sp).contains(&(b.1 - c.3))
+                    && c.3.max(b.3) - c.1 <= 4.0 * sp
+                    && c.2.max(b.2) - c.0.min(b.0) <= 2.4 * sp
+            };
+            match (k + 1..list.len()).find(|&j| same(&list[j])) {
+                Some(j) => {
+                    let b = list.remove(j);
+                    list[k] = (c.0.min(b.0), c.1, c.2.max(b.2), c.3.max(b.3));
+                }
+                None => k += 1,
+            }
+        }
+        for (x0, y0, x1, y1) in list {
+            let (cw, ch) = (x1 - x0 + 1.0, y1 - y0 + 1.0);
+            let inside = |x: f32, y: f32, m: f32| x >= x0 - m * sp && x <= x1 + m * sp && y >= y0 - m * sp && y <= y1 + m * sp;
+            if cw < 0.4 * sp || ch < 0.25 * sp || ch <= 1.1 * sp && cw <= 0.7 * sp || notes.iter().any(|n| inside(n.x, n.y, 0.2)) {
+                continue;
+            }
+            let (x, y) = ((x0 + x1 + 1.0) / 2.0, (y0 + y1 + 1.0) / 2.0);
+            let sees = heads::rest(clean, bin, w, h, (x, y, ((s.bottom - y) / (sp / 2.0)).round() as i32), sp);
+            let kind = (0..7).max_by(|&a, &b| sees[a].total_cmp(&sees[b])).unwrap();
+            if sees[kind] < 0.9 {
+                continue;
+            }
+            let old = rests.iter().position(|r| r.staff == i && inside(r.x, r.y, 0.2));
+            let name = ["", "whole", "half", "quarter", "eighth", "sixteenth", "thirtysecond"][kind];
+            match old {
+                Some(j) if kind == 0 => {
+                    rests.remove(j);
+                }
+                Some(j) if rests[j].kind != "thirtysecond" => rests[j].kind = name.to_string(),
+                None if kind > 0 => {
+                    let staccato = |d: &Comp| {
+                        let (dx, dy) = ((d.x0 + d.x1) as f32 / 2.0, (d.y0 + d.y1) as f32 / 2.0);
+                        notes.iter().any(|n| (n.x - dx).abs() < 0.25 * sp && (0.7..1.8).contains(&((n.y - dy).abs() / sp)))
+                    };
+                    let (dots, _) = count_dots(clean, bin, w, h, x1 as usize, y - 0.2 * sp, s, None, &staccato);
+                    rests.push(Rest { staff: i, x: (x0 + x1) / 2.0, y: (y0 + y1) / 2.0, kind: name.to_string(), dots, tuplet: 0, lane: 0 });
+                }
+                _ => {}
+            }
+        }
+    }
+    rests.sort_by(|a, b| a.staff.cmp(&b.staff).then(a.x.total_cmp(&b.x)));
+}
 
 /// En fotos y escaneos, un modelo corrige los puntillos que ven las reglas cuando está seguro (los dobles no los toca).
 fn recount_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note]) {
