@@ -122,7 +122,7 @@ def movil(png, g):
 
 def dur(n):
     b = (2 if n['stem'] else 8 if n['beams'] else 4) if n['hollow'] else [1, 0.5, 0.25, 0.125, 0.0625][min(max(n['beams'], 0), 4)]
-    return b * puntos(n['dots']) * {2: 3 / 2, 3: 2 / 3, 4: 3 / 4, 5: 4 / 5, 6: 4 / 6, 7: 4 / 7, 9: 8 / 9, 53: 3 / 5, 56: 6 / 5, 76: 6 / 7, 21: 1 / 2}.get(n['tuplet'], 1)
+    return b * puntos(n['dots']) * {2: 3 / 2, 3: 2 / 3, 4: 3 / 4, 5: 4 / 5, 6: 4 / 6, 7: 4 / 7, 9: 8 / 9, 34: 4 / 3, 46: 3 / 2, 53: 3 / 5, 56: 6 / 5, 76: 6 / 7, 21: 1 / 2}.get(n['tuplet'], 1)
 
 def medir(t):
     p, base = t

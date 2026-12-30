@@ -11,7 +11,7 @@ S = os.path.dirname(os.path.abspath(__file__))
 BIN = S + '/coretest/target/release/coretest'
 R = sys.argv[1]
 REST = {'whole': 4, 'half': 2, 'quarter': 1, 'eighth': .5, 'sixteenth': .25, 'thirtysecond': .125}
-TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 53: 3/5, 56: 6/5, 21: 1/2, 76: 6/7}
+TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 34: 4/3, 46: 3/2, 53: 3/5, 56: 6/5, 21: 1/2, 76: 6/7}
 
 
 def dots(d):

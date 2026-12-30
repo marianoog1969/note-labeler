@@ -21,7 +21,7 @@ def rich(p):
 ps = [p for p in ps if rich(p)]
 ps = ps[::max(1, len(ps) // N)][:N]
 REST = {'whole': 16, 'half': 8, 'quarter': 4, 'eighth': 2, 'sixteenth': 1, 'thirtysecond': .5}
-TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 53: 3/5, 56: 6/5, 21: 1/2, 76: 6/7}
+TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 34: 4/3, 46: 3/2, 53: 3/5, 56: 6/5, 21: 1/2, 76: 6/7}
 def df(d): return 1.75 if d >= 2 else 1.5 if d == 1 else 1
 def ndur(n):
     b = (8 if n['stem'] else 32 if n['beams'] else 16) if n['hollow'] else [4, 2, 1, 0.5][min(max(n["beams"], 0), 3)]
