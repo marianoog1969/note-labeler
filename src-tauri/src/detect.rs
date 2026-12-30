@@ -300,6 +300,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
     beams_of_other(&bin_line, &clean0, w, h, &staves, &mut notes);
     slim_flags(&clean0, w, h, &staves, &mut notes);
+    recount_dots(&clean0, &bin_line, w, h, &staves, &mut notes);
     recount_beams(&clean0, &bin_line, w, h, &staves, &mut notes);
     share_last_dot(&staves, &mut notes, &rests);
     mark_joined(&bin_line, w, h, &mut staves);
@@ -13248,6 +13249,20 @@ fn on_beam(clean: &[u8], w: usize, h: usize, x: f32, y: f32, sp: f32) -> bool {
 
 /// Con qué seguridad manda el modelo de `heads` sobre las reglas.
 const SURE: f32 = 0.9;
+
+/// En fotos y escaneos, un modelo corrige los puntillos que ven las reglas cuando está seguro (los dobles no los toca).
+fn recount_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note]) {
+    for n in notes.iter_mut() {
+        let s = &staves[n.staff];
+        if !s.wavy || s.worn || n.dots > 1 {
+            continue;
+        }
+        let p = heads::dots(clean, bin, w, h, (n.x, s.bottom - n.step as f32 * s.sp / 2.0, n.step), s.sp);
+        if p[1 - n.dots as usize] >= 0.85 {
+            n.dots = 1 - n.dots;
+        }
+    }
+}
 
 /// En fotos y escaneos, el modelo de `flags` corrige las barras y los corchetes que cuentan las reglas cuando está seguro.
 fn recount_beams(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note]) {
