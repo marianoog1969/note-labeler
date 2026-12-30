@@ -287,6 +287,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
         drop_gaps(&clean0, &bin, w, h, &staves, &mut notes);
     }
     mend_chords(&clean0, &bin_line, w, h, &staves, &mut notes);
+    missing_heads(&clean0, &bin_line, w, h, &staves, &header_ends, &mut notes);
     let mut rests = detect_rests(&comps0, &clean0, &bin, w, h, &staves, &head_boxes, &header_ends, &notes);
     // (un silencio de semicorchea manuscrito, pegado a la nota que sigue, no es su bemol ni su sostenido: entre los dos no cabe un signo)
     for n in notes.iter_mut().filter(|n| n.acc.as_deref().is_some_and(|a| a != "n")) {
@@ -13153,7 +13154,7 @@ fn mend_chords(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], n
                     }
                 }
                 let [none, solid, open] = heads::look(clean, bin, w, h, (x, y, step), sp);
-                if have.is_empty() && solid.max(open) >= SURE {
+                if have.is_empty() && solid.max(open) >= SURE && !on_beam(clean, w, h, x, y, sp) && !notes.iter().any(|n| n.staff != i && (n.x - x).abs() < sp && (n.y - y).abs() < 0.45 * sp) {
                     let hollow = open > solid;
                     // (como la más cercana de su misma clase)
                     let Some(&like) = c.iter().min_by_key(|&&k| (notes[k].step - step).abs() + if notes[k].hollow == hollow { 0 } else { 40 }) else { continue };
@@ -13172,6 +13173,77 @@ fn mend_chords(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], n
     }
     notes.extend(new);
     notes.sort_by_key(|n| n.staff);
+}
+
+/// En fotos y escaneos, el modelo de `heads` recorre los huecos entre acordes por si las reglas han pasado por alto alguno entero.
+fn missing_heads(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], header_ends: &[Option<usize>], notes: &mut Vec<Note>) {
+    let mut new: Vec<Note> = Vec::new();
+    for (i, s) in staves.iter().enumerate().filter(|(_, s)| s.wavy && !s.worn) {
+        let sp = s.sp;
+        let mut taken: Vec<f32> = notes.iter().filter(|n| n.staff == i).map(|n| n.x).collect();
+        taken.sort_by(f32::total_cmp);
+        let from = header_ends[i].map_or(s.x0 + 3.0 * sp, |x| x as f32) + 0.6 * sp;
+        let mine = |x: f32, y: f32| staff_of(staves, x, y) == Some(i) && !notes.iter().any(|n| (n.x - x).abs() < sp && (n.y - y).abs() < 0.45 * sp);
+        let free = |x: f32| taken.iter().all(|t| (t - x).abs() >= 1.3 * sp) && !s.meters.iter().any(|m| (m.0 - 0.3 * sp..=m.1 + 0.3 * sp).contains(&x));
+        // en la columna `x`, lo que ve en cada grado con tinta suficiente
+        let seen = |x: f32, least: f32| -> Vec<(i32, bool, f32)> {
+            let (xa, xb) = ((x - 0.5 * sp).max(0.0) as usize, ((x + 0.5 * sp) as usize).min(w - 1));
+            (-9..=17)
+                .filter_map(|step| {
+                    let y = s.bottom - step as f32 * sp / 2.0;
+                    if y < sp || y + sp >= h as f32 {
+                        return None;
+                    }
+                    let (ya, yb) = ((y - 0.45 * sp) as usize, (y + 0.45 * sp) as usize);
+                    let ink: usize = (ya..=yb).map(|y| (xa..=xb).filter(|&x| clean[y * w + x] == 1).count()).sum();
+                    if (ink as f32) < 0.35 * sp * sp {
+                        return None;
+                    }
+                    let [_, solid, open] = heads::look(clean, bin, w, h, (x, y, step), sp);
+                    (solid.max(open) >= least && mine(x, y) && !on_beam(clean, w, h, x, y, sp)).then_some((step, open > solid, solid.max(open)))
+                })
+                .collect()
+        };
+        let score = |v: &[(i32, bool, f32)]| v.iter().map(|q| q.2).sum::<f32>();
+        let stride = 0.35 * sp;
+        let mut x = from;
+        while x < s.x1 - 0.5 * sp {
+            if !free(x) || score(&seen(x, 0.6)) == 0.0 {
+                x += stride;
+                continue;
+            }
+            // la mejor columna de alrededor
+            let best = (0..8).map(|k| x + (k as f32 - 1.0) * 0.17 * sp).filter(|&x| free(x)).map(|x| (x, score(&seen(x, 0.6)))).max_by(|a, b| a.1.total_cmp(&b.1));
+            let Some((at, _)) = best else { x += stride; continue };
+            for (step, hollow, _) in seen(at, 0.95) {
+                let y = s.bottom - step as f32 * sp / 2.0;
+                let half = if hollow { 0.35 } else { 0.55 } * sp;
+                let (stem, beams, dir) = stem_and_beams(bin, clean, w, h, (at - half) as usize, (at + half) as usize, y, sp, 0, hollow, false, &[]);
+                // (junto a la clave, un hueco sin plica es la C del compás)
+                if stem || hollow && at > from + 3.0 * sp {
+                    new.push(Note { staff: i, x: at, y, step, acc: None, hollow, stem, beams: if hollow { 0 } else { beams }, dots: 0, tied: false, tuplet: 0, dir, lane: 0 });
+                }
+            }
+            x = at + 1.3 * sp;
+        }
+    }
+    notes.extend(new);
+    notes.sort_by_key(|n| n.staff);
+}
+
+/// ¿Es una barra lo que hay en (`x`, `y`)? La tinta sigue a los lados mucho más que una cabeza, y más que las dos de una segunda.
+fn on_beam(clean: &[u8], w: usize, h: usize, x: f32, y: f32, sp: f32) -> bool {
+    let far = (1.7 * sp) as usize;
+    [-0.2f32, 0.0, 0.2].iter().all(|d| {
+        let (row, col) = ((y + d * sp).max(0.0) as usize, x as usize);
+        if row >= h || col >= w {
+            return false;
+        }
+        let ink = |x: usize| clean[row * w + x] == 1;
+        let right = (col..w.min(col + far)).take_while(|&x| ink(x)).count();
+        let left = (0..col).rev().take(far).take_while(|&x| ink(x)).count();
+        (right + left) as f32 >= 2.5 * sp || right.max(left) >= far - 1
+    })
 }
 
 /// Con qué seguridad manda el modelo de `heads` sobre las reglas.
