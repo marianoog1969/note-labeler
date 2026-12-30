@@ -13259,7 +13259,7 @@ fn recount_rests(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
         let (x0, y0, x1, y1) = (c.x0 as f32, c.y0 as f32, c.x1 as f32, c.y1 as f32);
         let away = |s: &Staff| (s.top - (y0 + y1) / 2.0).max((y0 + y1) / 2.0 - s.bottom) / s.sp;
         let near = (0..staves.len()).filter(|&i| x0 >= staves[i].x0 && x1 <= staves[i].x1).min_by(|&a, &b| away(&staves[a]).total_cmp(&away(&staves[b])));
-        let Some(i) = near.filter(|&i| staves[i].wavy && !staves[i].worn && away(&staves[i]) <= 3.0) else { continue };
+        let Some(i) = near.filter(|&i| staves[i].wavy && !staves[i].worn && away(&staves[i]) <= 5.0) else { continue };
         let sp = staves[i].sp;
         if x1 - x0 <= 2.4 * sp && y1 - y0 <= 4.8 * sp && (x1 - x0 + 1.0) * (y1 - y0 + 1.0) >= 0.04 * sp * sp {
             spots[i].push((x0, y0, x1, y1));
@@ -13295,7 +13295,7 @@ fn recount_rests(comps: &[Comp], clean: &[u8], bin: &[u8], w: usize, h: usize, s
             let (x, y) = ((x0 + x1 + 1.0) / 2.0, (y0 + y1 + 1.0) / 2.0);
             let sees = heads::rest(clean, bin, w, h, (x, y, ((s.bottom - y) / (sp / 2.0)).round() as i32), sp);
             let kind = (0..7).max_by(|&a, &b| sees[a].total_cmp(&sees[b])).unwrap();
-            if sees[kind] < 0.9 {
+            if sees[kind] < 0.9 && (sees[0] > 0.1 || sees[kind] < 0.5) {
                 continue;
             }
             let old = rests.iter().position(|r| r.staff == i && inside(r.x, r.y, 0.2));
