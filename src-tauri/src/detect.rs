@@ -12,6 +12,7 @@ use serde::Serialize;
 mod scan;
 #[path = "clef.rs"]
 mod clef;
+mod flags;
 #[path = "pedal.rs"]
 mod pedal;
 
@@ -291,6 +292,8 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
     rests.retain(|r| !staves[r.staff].meters.iter().any(|&(a, b)| r.x >= a - 0.2 * staves[r.staff].sp && r.x <= b + 0.2 * staves[r.staff].sp));
     detect_ties(&comps0, &clean0, w, &staves, &mut notes);
     beams_of_other(&bin_line, &clean0, w, h, &staves, &mut notes);
+    slim_flags(&clean0, w, h, &staves, &mut notes);
+    recount_beams(&clean0, &bin_line, w, h, &staves, &mut notes);
     share_last_dot(&staves, &mut notes, &rests);
     mark_joined(&bin_line, w, h, &mut staves);
     detect_tuplets(&comps0, &clean0, &bin, w, &staves, &mut notes, &mut rests);
@@ -13029,6 +13032,209 @@ fn compound_groups(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
             s.rests.iter().for_each(|&i| rests[i].tuplet = code);
         }
     }
+}
+
+/// En una foto o un escaneo, la corchea suelta de una edición antigua se leía como negra: su corchete es una raya fina que nace en la
+/// punta de la plica y baja casi en paralelo a ella. Todas las notas de esa plica pasan a corcheas.
+fn slim_flags(clean: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note]) {
+    let found: Vec<(usize, i8, f32, f32)> = notes
+        .iter()
+        .filter(|n| staves[n.staff].wavy && n.beams == 0 && !n.hollow && n.stem && n.dir != 0 && slim_flag(clean, w, h, n.x, n.y, n.dir > 0, staves[n.staff].sp, false))
+        .map(|n| (n.staff, n.dir, n.x, n.y))
+        .collect();
+    for (staff, dir, x, y) in found {
+        let sp = staves[staff].sp;
+        for n in notes.iter_mut().filter(|n| n.staff == staff && n.dir == dir && n.beams == 0 && !n.hollow && (n.x - x).abs() < 0.5 * sp && (n.y - y).abs() < 4.5 * sp) {
+            n.beams = 1;
+        }
+    }
+    // (y la semicorchea suelta, con dos rayas, como corchea)
+    let found: Vec<(usize, i8, f32, f32)> = notes
+        .iter()
+        .filter(|n| {
+            // (de un acorde, la nota más cercana a la punta)
+            let sp = staves[n.staff].sp;
+            !notes.iter().any(|q| q.staff == n.staff && q.dir == n.dir && (q.x - n.x).abs() < 0.5 * sp && (0.3 * sp..4.5 * sp).contains(&((n.y - q.y) * n.dir as f32)))
+        })
+        .filter(|n| staves[n.staff].wavy && n.beams == 1 && !n.hollow && n.stem && n.dir != 0 && slim_flag(clean, w, h, n.x, n.y, n.dir > 0, staves[n.staff].sp, true))
+        .map(|n| (n.staff, n.dir, n.x, n.y))
+        .collect();
+    for (staff, dir, x, y) in found {
+        let sp = staves[staff].sp;
+        for n in notes.iter_mut().filter(|n| n.staff == staff && n.dir == dir && n.beams == 1 && !n.hollow && (n.x - x).abs() < 0.5 * sp && (n.y - y).abs() < 4.5 * sp) {
+            n.beams = 2;
+        }
+    }
+}
+
+/// ¿Salen de la plica dos corchetes? A la derecha de la plica, y sólo a la derecha, se ven dos rayas a un espacio una de otra que bajan
+/// a la par hacia la cabeza y nacen de la plica. `stem` es el borde derecho de la plica a cada distancia de la cabeza.
+fn second_flag(clean: &[u8], w: usize, h: usize, (cy, up, sp): (f32, bool, f32), stem: &[usize]) -> bool {
+    let tip = stem.len() - 1;
+    let from = (tip as f32 - 3.0 * sp).max(0.9 * sp) as usize;
+    // rayas a `d` del borde de la plica, de la punta a la cabeza: (distancia a la punta, grueso)
+    let strokes = |d: isize| -> Vec<(f32, f32)> {
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        for k in 0..=tip - from.min(tip) {
+            let t = tip - k;
+            let y = if up { cy as isize - t as isize } else { cy as isize + t as isize };
+            let x = stem[t] as isize + d;
+            if y < 0 || y >= h as isize || x < 0 || x >= w as isize || clean[y as usize * w + x as usize] == 0 {
+                continue;
+            }
+            match out.last_mut() {
+                Some(r) if k - r.1 <= 2 => r.1 = k,
+                _ => out.push((k, k)),
+            }
+        }
+        out.into_iter().map(|r| ((r.0 + r.1) as f32 / 2.0, (r.1 - r.0 + 1) as f32)).filter(|r| r.1 >= 0.14 * sp).collect()
+    };
+    let cols: Vec<isize> = ((0.3 * sp) as isize..=(0.7 * sp) as isize).collect();
+    let pairs: Vec<(f32, f32)> = cols
+        .iter()
+        .filter_map(|&d| match strokes(d)[..] {
+            [a, b] if a.1.max(b.1) <= 0.95 * sp && (0.6 * sp..=1.4 * sp).contains(&(b.0 - a.0)) && a.0 <= 1.7 * sp => Some((a.0, b.0)),
+            _ => None,
+        })
+        .collect();
+    let left = (4..=(0.6 * sp) as isize).map(|d| -d - (0.2 * sp) as isize).filter(|&d| strokes(d).iter().any(|r| r.0 <= 1.9 * sp && r.1 >= 0.25 * sp)).count();
+    let falls = pairs.first().zip(pairs.last()).is_some_and(|(p, q)| q.0 - p.0 >= 0.12 * sp && q.1 - p.1 >= 0.12 * sp);
+    // (junto a la plica también son dos: la raya de un solo corchete, cortada por una línea borrada, allí es una)
+    let born = pairs.first().is_some_and(|p| {
+        [0.12f32, 0.18].iter().all(|q| {
+            let v = strokes(((q * sp).round() as isize).max(2));
+            v.iter().any(|r| (r.0 - p.1).abs() <= 0.6 * sp && r.0 <= p.1 + 0.15 * sp && v.iter().any(|a| r.0 - a.0 >= 0.5 * sp))
+        })
+    });
+    pairs.len() * 10 >= cols.len() * 6 && falls && left == 0 && born
+}
+
+/// En fotos y escaneos, el modelo de `flags` corrige las barras y los corchetes que cuentan las reglas cuando está seguro.
+fn recount_beams(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note]) {
+    let mut fixes: Vec<(usize, u8)> = Vec::new();
+    for (i, n) in notes.iter().enumerate() {
+        let s = &staves[n.staff];
+        if !s.wavy || s.worn || n.hollow || !n.stem || n.dir == 0 {
+            continue;
+        }
+        let (sp, up) = (s.sp, n.dir > 0);
+        // (de un acorde, la nota más cercana a la punta)
+        if notes.iter().any(|q| q.staff == n.staff && q.dir == n.dir && (q.x - n.x).abs() < 0.5 * sp && (0.3 * sp..4.5 * sp).contains(&((n.y - q.y) * n.dir as f32))) {
+            continue;
+        }
+        let (_, stem) = stem_track(clean, w, h, n.x, n.y, up, sp);
+        if stem.len() < 2 {
+            continue;
+        }
+        let long = stem.len() as f32;
+        let tip = if up { n.y - long } else { n.y + long };
+        let at = stem[(stem.len() - 1).min((2.0 * sp) as usize)] as f32;
+        let (beams, sure) = flags::count(&flags::patch(clean, bin, w, h, (at, tip, up), n.y, sp));
+        if sure >= 0.9 && beams != n.beams.min(3) {
+            fixes.push((i, beams));
+        }
+    }
+    for (i, beams) in fixes {
+        let (staff, dir, x, y, was) = (notes[i].staff, notes[i].dir, notes[i].x, notes[i].y, notes[i].beams);
+        let sp = staves[staff].sp;
+        for n in notes.iter_mut().filter(|n| n.staff == staff && n.dir == dir && n.beams == was && !n.hollow && (n.x - x).abs() < 0.5 * sp && (n.y - y).abs() < 6.0 * sp) {
+            n.beams = beams;
+        }
+    }
+}
+
+/// La plica de la nota (`cx`, `cy`) en una foto o un escaneo, aunque esté cortada: desde qué distancia de la cabeza se ve sola y su borde
+/// derecho a cada distancia, hasta la punta.
+fn stem_track(clean: &[u8], w: usize, h: usize, cx: f32, cy: f32, up: bool, sp: f32) -> (usize, Vec<usize>) {
+    // fila a la distancia `t` del centro de la cabeza, hacia la punta
+    let row = |t: usize| if up { (cy as usize).checked_sub(t) } else { Some(cy as usize + t).filter(|&y| y < h) };
+    let (xa, xb) = ((cx - 1.2 * sp).max(0.0) as usize, ((cx + 2.9 * sp) as usize).min(w - 1));
+    let runs = |t: usize| row(t).map_or(vec![], |y| runs_in_row(clean, w, y, xa, xb));
+    let wide = |r: &(usize, usize)| (r.1 - r.0 + 1) as f32;
+    let hold = (0.75 * sp) as usize;
+    // la plica: (borde derecho en cada fila)
+    let side = if up { cx + 0.3 * sp..=cx + 0.9 * sp } else { cx - 0.9 * sp..=cx - 0.3 * sp };
+    let from = (0.9 * sp) as usize;
+    let Some((t0, first)) = (from..from + sp as usize).find_map(|t| runs(t).into_iter().find(|r| wide(r) <= 0.42 * sp && side.contains(&((r.0 + r.1) as f32 / 2.0))).map(|r| (t, r))) else { return (0, vec![]) };
+    // (el grueso de la plica sola: donde se le pega la raya no cuenta)
+    let mut widths: Vec<usize> = (t0..t0 + (0.8 * sp) as usize).filter_map(|t| runs(t).into_iter().find(|r| r.0 <= first.1 + 1 && r.1 + 1 >= first.0)).map(|r| r.1 - r.0).collect();
+    widths.sort();
+    let slim = widths[widths.len() / 2];
+    let mut stem = vec![first.1; t0 + 1];
+    let (mut at, mut lost) = (first, 0);
+    for t in t0 + 1..(8.0 * sp) as usize {
+        let next = runs(t).into_iter().find(|r| r.0 <= at.1 + 1 && r.1 + 1 >= at.0);
+        match next {
+            Some(r) => {
+                // (tras un corte grande tiene que seguir otro buen trozo: no es el puntillo de un calderón ni la letra de encima)
+                if lost > hold / 2 && (1..(0.7 * sp) as usize).filter(|k| runs(t + k).iter().any(|q| q.0 <= r.1 + 1 && q.1 + 1 >= r.0)).count() < (0.55 * sp) as usize { break; }
+                lost = 0;
+                // (donde se ensancha es que le llega la raya o una línea del pentagrama)
+                if wide(&r) <= 0.42 * sp { at = r; }
+            }
+            None => lost += 1,
+        }
+        if lost > (1.3 * sp) as usize { break; }
+        stem.push(at.1.min(at.0 + slim + 1));
+    }
+    stem.truncate(stem.len() - lost);
+    (t0, stem)
+}
+
+/// Se sigue la raya de fila en fila hacia la punta de la plica: se le va acercando poco a poco hasta tocarla. Una barra llega de
+/// golpe, y la plica de la nota de al lado no se acerca.
+fn slim_flag(clean: &[u8], w: usize, h: usize, cx: f32, cy: f32, up: bool, sp: f32, second: bool) -> bool {
+    let (t0, stem) = stem_track(clean, w, h, cx, cy, up, sp);
+    if (stem.len() as f32) < 2.2 * sp {
+        return false;
+    }
+    let row = |t: usize| if up { (cy as usize).checked_sub(t) } else { Some(cy as usize + t).filter(|&y| y < h) };
+    let (xa, xb) = ((cx - 1.2 * sp).max(0.0) as usize, ((cx + 2.9 * sp) as usize).min(w - 1));
+    let runs = |t: usize| row(t).map_or(vec![], |y| runs_in_row(clean, w, y, xa, xb));
+    let wide = |r: &(usize, usize)| (r.1 - r.0 + 1) as f32;
+    let hold = (0.75 * sp) as usize;
+    if second {
+        // (la letra de la canción puede tocar la punta y alargarla)
+        let short = stem.len().min((3.8 * sp) as usize);
+        return second_flag(clean, w, h, (cy, up, sp), &stem) || short < stem.len() && second_flag(clean, w, h, (cy, up, sp), &stem[..short]);
+    }
+    // la raya, desde cada sitio donde se ve separada de la plica
+    let gap = |r: &(usize, usize), t: usize| r.0 as f32 - stem[t] as f32;
+    let seed = |t: usize| runs(t).into_iter().find(|r| (0.4 * sp..=1.4 * sp).contains(&gap(r, t)) && (0.08 * sp..=0.5 * sp).contains(&wide(r)));
+    let mut t = t0;
+    while t < stem.len() {
+        let Some(start) = seed(t) else { t += 1; continue };
+        let (mut at, mut lost, mut last, mut slow, mut widest) = (start, 0, t, 0, gap(&start, t));
+        for u in t + 1..stem.len() {
+            // (una línea borrada deja un salto)
+            let slack = 1 + lost.min((0.3 * sp) as usize);
+            let next = runs(u).into_iter().filter(|r| r.0 <= at.1 + slack && r.1 + slack >= at.0).min_by_key(|r| r.0.abs_diff(at.0));
+            let Some(r) = next else {
+                lost += 1;
+                if lost > hold { break; }
+                continue;
+            };
+            lost = 0;
+            let g = gap(&r, u);
+            if r.1 as f32 > stem[u] as f32 + 1.9 * sp || g > 1.4 * sp {
+                break;
+            }
+            if g <= 0.12 * sp {
+                if (last - t) as f32 >= 1.0 * sp && slow as f32 >= 0.1 * sp && widest >= 0.5 * sp {
+                    return true;
+                }
+                break;
+            }
+            if wide(&r) > 0.95 * sp {
+                break;
+            }
+            widest = widest.max(g);
+            slow += (g <= 0.75 * widest) as usize;
+            (at, last) = (r, u);
+        }
+        t = last + 1;
+    }
+    false
 }
 
 /// En una foto, el corchete de una corchea pegada a la nota siguiente, con su plica, parece el ♮ de ésta. Entre las dos no caben el
