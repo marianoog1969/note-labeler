@@ -257,6 +257,7 @@ fn read_page(gray: &[u8], sharp: &[u8], w: usize, h: usize, wavy: bool, worn: bo
     assign_lanes(&staves, &mut notes, &mut rests);
     tremolo_pairs(&comps0, &clean0, w, &staves, &mut notes);
     beamed_groups(&comps0, &clean0, &bin_line, w, h, &staves, &mut notes, &rests);
+    drop_flag_naturals(&bin_line, w, h, &staves, &mut notes);
     split_voices(&bin_line, w, h, &staves, &mut notes, &mut rests);
     implied_tuplets(&bin_line, w, h, &staves, &mut notes, &mut rests);
     bars_like_marked(&bin_line, w, h, &staves, &mut notes, &rests);
@@ -2527,6 +2528,34 @@ fn share_chord_rhythm(
     notes: &mut [Note],
     thin: bool,
 ) {
+    // dos voces a distancia de tercera, la de abajo algo corrida a la derecha: su plica sube rozando la cabeza de arriba, pero la de
+    // arriba tiene la suya, que nace en ella y baja por la izquierda
+    for a in 0..notes.len() {
+        let (sp, y) = (staves[notes[a].staff].sp, note_boxes[a].1);
+        let pair = |b: usize| {
+            let (dx, dy) = (src[b].0 as f32 - src[a].0 as f32, note_boxes[b].1 - y);
+            !src[b].3 && notes[b].dir == 1 && notes[b].staff == notes[a].staff && (0.8 * sp..=1.25 * sp).contains(&dy) && (0.18 * sp..=0.7 * sp).contains(&dx)
+        };
+        if src[a].3 || notes[a].dir != 1 || !(0..notes.len()).any(pair) {
+            continue;
+        }
+        let near = ((0.15 * sp) as usize).max(2);
+        let own = (src[a].0.saturating_sub(near)..=src[a].0 + near).any(|x| {
+            runs_in(bin, w, x, (y - 2.0 * sp).max(0.0) as usize, ((y + 3.5 * sp) as usize).min(h - 1)).iter().any(|r| r.0 as f32 >= y - 0.7 * sp && r.0 as f32 <= y + 0.6 * sp && r.1 as f32 >= y + 2.4 * sp)
+        });
+        let q = if own { stem_and_beams(bin, dark, w, h, src[a].0, src[a].1, y, sp, -2, false, thin, &[]) } else { (false, 0, 0) };
+        if q.0 && q.2 == -1 {
+            // (y el borde de la otra cabeza no es una barra: se cuentan por debajo de ella)
+            let foot = |x: usize| {
+                let ya = (0..notes.len()).filter(|&b| pair(b)).map(|b| note_boxes[b].1 + 0.7 * sp).fold(y, f32::max) as usize;
+                runs_in(dark, w, x, ya, ((y + 5.5 * sp) as usize).min(h - 1)).iter().filter(|r| (r.1 - r.0 + 1) as f32 >= 0.3 * sp).count() as u8
+            };
+            let side = (0.45 * sp).round() as usize;
+            let beams = q.1.min(foot(src[a].0.saturating_sub(side)).max(foot(src[a].0 + side)));
+            notes[a].dir = -1;
+            notes[a].beams = beams;
+        }
+    }
     // plica (columna, inicio, fin) de cada cabeza maciza
     let stems: Vec<Option<(usize, usize, usize)>> = (0..notes.len())
         .map(|i| if src[i].3 { None } else { stem_run(bin, w, h, src[i].0, src[i].1, note_boxes[i].1, staves[notes[i].staff].sp) })
@@ -6837,7 +6866,7 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 let walls = || pix.len() == area && wall_rows(2.1) >= 1;
                 // (en una foto las paredes engordan: entonces, en casi todas las filas)
                 // (y con forma de óvalo: el blanco de un silencio no la tiene; ni los palos de una cuadrada a los lados)
-                let wide_walls = || pix.len() == area && wall_rows(2.2) >= 4 && oval_shape(&pix, w, by0, by1, sp, 1.2) && {
+                let wide_walls = || s.wavy && pix.len() == area && wall_rows(2.2) >= 4 && oval_shape(&pix, w, by0, by1, sp, 1.2) && {
                     let (row, reach) = (hy as usize * w, (1.35 * sp) as usize);
                     let free = |a: usize, b: usize| b < w && (a..=b).all(|x| clean[row + x] == 0);
                     let c = hx as usize;
@@ -9804,11 +9833,12 @@ fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, y
                 };
                 let slanted = || {
                     let (up, low, ends) = (edge(miny + 1), edge(maxy - 1), (edge(miny), edge(maxy)));
-                    fill <= 0.88 && bh >= 5.0 && bw >= bh && count as f32 / bh <= 0.62 * sp && up.0 >= low.0 + 1.0 && up.1 >= low.1 + 1.0 && (up.0 + up.1 >= low.0 + low.1 + 3.0 || ends.0 .0 >= ends.1 .0 + 2.0 && ends.0 .1 >= ends.1 .1 + 2.0)
+                    let falls = |a: (f32, f32), b: (f32, f32)| a.0 >= b.0 + 1.0 && a.1 >= b.1 + 1.0 && a.0 + a.1 >= b.0 + b.1 + 3.0;
+                    fill <= 0.88 && bh >= 5.0 && bw >= bh - 1.0 && count as f32 / bh <= 0.62 * sp && (falls(up, low) || falls(ends.0, ends.1))
                 };
                 let slanted = slanted();
                 let wide = if slanted { if bh >= 0.5 * sp { 0.81 } else { 0.75 } } else if fill <= 0.85 && count as f32 / bh <= 0.55 * sp { 0.75 } else { 0.6 };
-                let high = if slanted { 0.68 } else { 0.6 };
+                let high = if slanted { 0.71 } else { 0.6 };
                 // (una ligadura muy corta es más ancha que alta, y tiene el borde de dentro hundido por el medio)
                 let arc = bw >= 1.7 * bh && [miny, maxy].iter().any(|&y| {
                     let third = (maxx - minx) / 3;
@@ -12632,6 +12662,42 @@ fn compound_groups(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut
             s.notes.iter().for_each(|&i| notes[i].tuplet = code);
             s.rests.iter().for_each(|&i| rests[i].tuplet = code);
         }
+    }
+}
+
+/// En una foto, el corchete de una corchea pegada a la nota siguiente, con su plica, parece el ♮ de ésta. Entre las dos no caben el
+/// corchete y un becuadro.
+fn drop_flag_naturals(bin: &[u8], w: usize, h: usize, staves: &[Staff], notes: &mut [Note]) {
+    let flagged = |p: &Note, sp: f32| -> Option<f32> {
+        let y0 = p.y as usize;
+        // (la plica: la columna de la derecha de la cabeza con más tinta seguida hacia arriba)
+        let (len, x) = ((p.x + 0.35 * sp) as usize..=((p.x + 0.8 * sp) as usize).min(w - 1))
+            .map(|x| ((0..y0.min(h - 1)).rev().take_while(|&y| bin[y * w + x] == 1).count(), x))
+            .max_by_key(|q| q.0)?;
+        let tip = y0.checked_sub(len)?;
+        // (un corchete se acaba pronto; una barra sigue)
+        let far = x + (1.2 * sp) as usize;
+        let free = far < w && (tip.saturating_sub((0.3 * sp) as usize)..tip + sp as usize).filter(|&y| y < h && bin[y * w + far] == 1).count() as f32 <= 0.3 * sp;
+        (len as f32 >= 2.2 * sp && free).then_some(x as f32)
+    };
+    // (un becuadro tiene dos palos rectos; el corchete se curva)
+    let strokes = |from: f32, n: &Note, sp: f32| {
+        let (ya, yb) = ((n.y - 1.5 * sp).max(0.0) as usize, ((n.y + 1.5 * sp) as usize).min(h - 1));
+        let tall: Vec<usize> = (from as usize..(n.x - 0.62 * sp).max(from) as usize).filter(|&x| runs_in(bin, w, x, ya, yb).iter().any(|r| (r.1 - r.0 + 1) as f32 >= 1.15 * sp)).collect();
+        tall.iter().any(|&a| tall.iter().any(|&b| b as f32 - a as f32 >= 0.35 * sp))
+    };
+    let drop: Vec<usize> = (0..notes.len())
+        .filter(|&i| {
+            let n = &notes[i];
+            let s = &staves[n.staff];
+            s.wavy && n.acc.as_deref() == Some("n") && notes.iter().any(|p| {
+                p.staff == n.staff && p.dir == 1 && p.beams >= 1 && !p.hollow && (1.2..3.0).contains(&((n.x - p.x) / s.sp)) && (p.y - n.y).abs() < 3.0 * s.sp
+                    && flagged(p, s.sp).is_some_and(|x| n.x - 0.6 * s.sp - x < 1.5 * s.sp && !strokes(x + 0.25 * s.sp, n, s.sp))
+            })
+        })
+        .collect();
+    for i in drop {
+        notes[i].acc = None;
     }
 }
 
