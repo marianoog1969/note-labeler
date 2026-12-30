@@ -3,7 +3,7 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
-## Sin publicar
+## 3.6.0
 - Fotos de partituras: ya no se pierden las blancas que tienen una línea en medio (sobre todo el do grave de la gaita, con su línea adicional, en que acaban muchas piezas) ni las redondas, cuando el desenfoque engorda los trazos y parte el hueco en dos mitades pequeñas.
 - Banco nuevo `gaita2xml.py`: melodías de gaita escocesa con sus adornos, de ABC a MusicXML, para grabarlas con MuseScore (también como escaneo o foto).
 - Marchas procesionales gallegas en 6/8: tres semicorcheas con «3» y una corchea, o cuatro o cinco semicorcheas con su cifra, llenan una parte de negra con puntillo. Hasta ahora se acortaban como un tresillo corriente. Hay dos grupos nuevos, también para elegirlos a mano, en la reproducción y en el MusicXML: 3:4 y 4:6.
