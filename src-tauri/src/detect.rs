@@ -1182,6 +1182,15 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     // si en un pentagrama no se pudo medir el encabezado, se usa el más corto de los otros con el mismo margen
     // izquierdo (no el primero que salga: en gaita, el adorno de la primera nota puede alargar el de otro pentagrama
     // y entonces se comería la primera nota de éste)
+    // (en una foto, el trazo izquierdo de una clave manuscrita queda suelto y parece ella: ni una clave ni una nota son tan estrechas)
+    let wide = |i: usize, x: usize| x as f32 - staves[i].x0 >= 2.5 * staves[i].sp;
+    if header_ends.iter().enumerate().filter(|(i, e)| e.is_some_and(|x| wide(*i, x))).count() * 2 >= header_ends.len() {
+        for (i, e) in header_ends.iter_mut().enumerate() {
+            if staves[i].wavy && e.is_some_and(|x| x as f32 - staves[i].x0 <= 1.0 * staves[i].sp) {
+                *e = None;
+            }
+        }
+    }
     let measured = header_ends.clone();
     for i in 0..header_ends.len() {
         if header_ends[i].is_none() {
@@ -1189,6 +1198,15 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
                 .filter(|&j| j != i && (staves[j].x0 - staves[i].x0).abs() < 3.0 && (staves[j].sp - staves[i].sp).abs() < 1.0)
                 .filter_map(|j| measured[j])
                 .min();
+            // (en una foto torcida los pentagramas no empiezan en la misma columna: vale lo que mide el encabezado desde el borde)
+            // (si nadie más empieza ahí, el borde está mal medido)
+            let near = |j: usize, k: f32| j != i && (staves[j].x0 - staves[i].x0).abs() < k * staves[i].sp;
+            if header_ends[i].is_none() && staves[i].wavy && (0..staves.len()).any(|j| near(j, 0.8)) {
+                header_ends[i] = (0..staves.len())
+                    .filter(|&j| near(j, 1.5) && (staves[j].sp - staves[i].sp).abs() < 1.0)
+                    .filter_map(|j| measured[j].map(|x| (x as f32 - staves[j].x0 + staves[i].x0).max(0.0) as usize))
+                    .min();
+            }
         }
     }
     for hh in hollows {
@@ -1198,6 +1216,15 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         let step = ((s.bottom - hh.cy) / (s.sp / 2.0)).round() as i32;
         let ny = s.bottom - step as f32 * s.sp / 2.0;
         if notes.iter().any(|n| n.staff == si && (n.x - hh.cx).abs() < 0.7 * sp && (n.y - ny).abs() < 0.7 * sp) {
+            continue;
+        }
+        // el hueco entre una plica y el puntillo de su nota no es una cabeza (la de una segunda va más separada)
+        if s.wavy && notes.iter().any(|n| {
+            !n.hollow && n.staff == si && (0.75..1.05).contains(&((hh.cx - n.x) / s.sp)) && (0.25..0.7).contains(&((n.y - hh.cy) / s.sp)) && {
+                let rows = || (n.y - 2.2 * s.sp).max(0.0) as usize..n.y as usize;
+                ((n.x + 0.35 * s.sp) as usize..(n.x + 0.8 * s.sp) as usize).any(|x| x < w && rows().all(|y| bin_line[y * w + x] == 1))
+            }
+        }) {
             continue;
         }
         if !has_ledger(&bin, &bin_line, w, h, s, step, hh.cx) || in_word(&comps0, &hh, s) || chord_letter(&bin, w, h, &hh, s) || tempo_figure(&equals, hh.x0, hh.x1, hh.cy, s, &rhy_src) {
@@ -8808,11 +8835,22 @@ fn lone_flag(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, 
     if col < reach || col + reach >= w || runs(col - near).iter().any(beam) {
         return false;
     }
+    // (dos barras fundidas por la foto siguen hasta la nota de al lado; un corchete se acaba antes)
+    let carries_on = || {
+        let n = ((1.25 * sp) as usize..=(1.5 * sp) as usize).filter(|&d| col + d < w && runs(col + d).iter().any(beam)).count();
+        n * 2 > (1.5 * sp) as usize - (1.25 * sp) as usize
+    };
     let mut seen = Vec::new();
     for x in col + near..=col + reach {
         // (ni el arranque de una ligadura, por fuera de la punta)
         let v: Vec<(usize, usize)> = runs(x).into_iter().filter(|r| if up { r.1 as f32 > tip as f32 + 0.25 * sp } else { (r.0 as f32) < tip as f32 - 0.25 * sp }).collect();
-        let [(a, b)] = v[..] else { return false };
+        // (en una foto, la primera columna aún coge trozos de la plica desenfocada, y la última, el final del propio corchete)
+        let (a, b) = match v[..] {
+            [r] => r,
+            [r, ..] if up && x == col + near && !carries_on() => r,
+            [r, q] if up && x == col + reach && q.0 as f32 - tip as f32 >= 1.85 * sp => r,
+            _ => return false,
+        };
         seen.push(((b - a + 1) as f32, if up { a - ya } else { yb - b } as f32));
     }
     let (first, last) = (seen[0], seen[seen.len() - 1]);
