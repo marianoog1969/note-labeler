@@ -6446,7 +6446,9 @@ fn other_half(clean: &[u8], w: usize, h: usize, pix: &[usize], (bx0, by0, bx1, b
         let edge = if down { by1 } else { by0 };
         let y_line = edge as f32 + if down { 1.0 } else { -1.0 } * (0.5 * s.line_px + 0.5);
         // (una línea adicional a media distancia de dos pentagramas puede ser del otro)
-        let on_line = |s: &&Staff| ((y_line - s.top) / s.sp - ((y_line - s.top) / s.sp).round()).abs() <= 0.17;
+        let off = |s: &Staff| ((y_line - s.top) / s.sp - ((y_line - s.top) / s.sp).round()).abs();
+        // (en una foto la línea adicional queda algo corrida: entonces sólo vale en diagonal, porque entre dos barras hay otro blanco igual)
+        let on_line = |s: &&Staff| off(s) <= if s.wavy { 0.3 } else { 0.17 };
         let near = |s: &&Staff| staff_of(std::slice::from_ref(*s), bx0 as f32, y_line).is_some();
         let Some(s) = Some(s).filter(on_line).or_else(|| staves.iter().filter(near).find(on_line)) else { continue };
         // píxeles blancos al otro lado de la línea en las columnas del hueco (alguno puede caer ya fuera de la cabeza)
@@ -6457,9 +6459,20 @@ fn other_half(clean: &[u8], w: usize, h: usize, pix: &[usize], (bx0, by0, bx1, b
             let e = (d + 1..=d + thick).find(|&e| at(e) < h && clean[at(e) * w + x] == 0)?;
             Some(at(e) * w + x)
         });
+        // (en una foto la línea sale más gorda y se come las puntas de las dos mitades, que ya no comparten columna: la de
+        // abajo se busca algo más a la izquierda y la de arriba, algo más a la derecha)
+        let aside = pix.iter().filter(|&&p| s.wavy && (p / w).abs_diff(edge) <= 1).flat_map(|&p| {
+            let (x, y) = (p % w, p / w);
+            let side = (0.4 * sp) as usize;
+            (1..=side).filter_map(move |k| {
+                let x = if down { x.checked_sub(k)? } else { x + k };
+                let y = (1..=2 * thick).map(|d| if down { y + d } else { y.wrapping_sub(d) }).skip_while(|&y| y < h && x < w && clean[y * w + x] == 0).find(|&y| y >= h || x >= w || clean[y * w + x] == 0)?;
+                (y < h && x < w).then_some(y * w + x)
+            })
+        });
         let limit = (0.6 * sp * sp) as usize;
         let mut seen = std::collections::HashSet::new();
-        for start in starts {
+        for start in starts.chain(aside) {
             if !seen.insert(start) {
                 continue;
             }
@@ -6488,7 +6501,17 @@ fn other_half(clean: &[u8], w: usize, h: usize, pix: &[usize], (bx0, by0, bx1, b
             let (up, low) = if down { ((bx0, bx1), (b.0, b.2)) } else { ((b.0, b.2), (bx0, bx1)) };
             let ledger = y_line < s.top - 0.5 * sp || y_line > s.bottom + 0.5 * sp;
             let leaning = ledger && shared >= 0.0 && up.0 as f32 >= low.0 as f32 + 0.35 * sp && up.1 as f32 >= low.1 as f32 + 0.35 * sp && wide >= 0.8 * sp;
-            if n <= limit && n as f32 >= 0.04 * sp * sp && tall <= tallest * sp && wide <= 1.4 * sp && (shared >= 0.12 * sp || leaning) {
+            // (sin columnas en común: dos mitades parecidas, en diagonal, con sólo la línea entre sus centros)
+            let apart = || {
+                let (n, m) = (n as f32, pix.len() as f32);
+                let (ca, cb) = ((sx / n, sy / n), (pix.iter().map(|p| p % w).sum::<usize>() as f32 / m, pix.iter().map(|p| p / w).sum::<usize>() as f32 / m));
+                let steps = 24;
+                let path: Vec<bool> = (0..=steps).map(|k| k as f32 / steps as f32).map(|t| clean[(ca.1 + (cb.1 - ca.1) * t).round() as usize * w + (ca.0 + (cb.0 - ca.0) * t).round() as usize] == 1).collect();
+                let runs = path.windows(2).filter(|p| !p[0] && p[1]).count();
+                s.wavy && shared >= -0.35 * sp && n.min(m) >= 0.45 * n.max(m) && n.min(m) >= 0.04 * sp * sp && tall >= 0.55 * sp && (0.8 * sp..=1.25 * sp).contains(&wide)
+                    && up.0 as f32 >= low.0 as f32 + 0.3 * sp && up.1 as f32 >= low.1 as f32 + 0.3 * sp && (1..=2).contains(&runs)
+            };
+            if n <= limit && n as f32 >= 0.04 * sp * sp && tall <= tallest * sp && wide <= 1.4 * sp && ((shared >= 0.12 * sp || leaning) && off(s) <= 0.17 || apart()) {
                 return Some((cells, sx, sy, b));
             }
         }
@@ -6572,7 +6595,8 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 let tall_whole = || pass == Pass::Lines && bh <= 1.02 * sp && pix.len() == area && whole_ring(clean, w, &pix, (by0, by1), s);
                 // (y el de una blanca de trazo gordo, estrecho e inclinado, también)
                 let tall_half = || matches!(pass, Pass::Lines | Pass::Clean) && bh <= sp && bw <= 0.65 * bh && pix.len() == area && hy > s.top - sp && hy < s.bottom + 0.8 * sp && oval_shape(&pix, w, by0, by1, sp, bulge);
-                if bw < 0.3 * sp || bw > 1.3 * sp || bh < 0.2 * sp || bh > tallest * sp && !tall_whole() && !tall_half() {
+                // (en una foto, la mitad de un hueco puede quedar en dos filas)
+                if bw < 0.3 * sp || bw > 1.3 * sp || bh < if s.wavy { 0.15 } else { 0.2 } * sp || bh > tallest * sp && !tall_whole() && !tall_half() {
                     continue;
                 }
                 let pen_ring = || matches!(pass, Pass::Lines | Pass::Clean) && pix.len() == area && pen_half(clean, w, &pix, (by0, by1), sp);
@@ -6589,7 +6613,17 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 };
                 let slim = if bw < 0.55 * bh && hy > s.top - sp && hy < s.bottom + 0.8 * sp && leans() { 0.52 } else { 0.55 };
                 let whole_area = area + half.as_ref().map_or(0, |o| o.0.len());
-                if (whole_area as f32) < 0.13 * sp * sp || (area as f32) < 0.06 * sp * sp || (area as f32) / (bw * bh) < 0.28 || bw / bh < slim && !pen_ring() && !(slim < 0.55 && bw >= 0.5 * bh && pix.len() == area && oval_shape(&pix, w, by0, by1, sp, bulge)) {
+                // (las dos en diagonal, o las dos estrechas y una sobre otra, las de una redonda: los blancos entre las barras de unos
+                // adornos son anchos y van uno encima del otro)
+                let small_pair = s.wavy && half.as_ref().is_some_and(|(_, _, _, b)| {
+                    let shift = |p: usize, q: usize| if by0 < b.1 { p as f32 - q as f32 } else { q as f32 - p as f32 };
+                    shift(bx0, b.0).min(shift(bx1, b.2)) >= 0.25 * sp || bw.max((b.2 - b.0 + 1) as f32) <= 0.5 * sp
+                });
+                if bh < 0.2 * sp && !small_pair {
+                    continue;
+                }
+                let (least, least_half) = if small_pair { (0.09, 0.04) } else { (0.13, 0.06) };
+                if (whole_area as f32) < least * sp * sp || (area as f32) < least_half * sp * sp || (area as f32) / (bw * bh) < 0.28 || bw / bh < slim && !pen_ring() && !(slim < 0.55 && bw >= 0.5 * bh && pix.len() == area && oval_shape(&pix, w, by0, by1, sp, bulge)) {
                     continue;
                 }
                 let wedge = pix.len() == area && wedge_shape(&pix, w, by0, by1);
@@ -6746,7 +6780,9 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                     (span, l as f32 > 0.25 * sp && r as f32 > 0.25 * sp || round && l as f32 > 0.12 * sp && r as f32 > 0.12 * sp)
                 };
                 // (la panza de una clave de sol pequeña mide lo mismo que una redonda ancha, pero no es un óvalo; ni el hueco entre dos corchetes)
-                let fits = |span: f32| span >= 1.0 * sp && (span <= 2.0 * sp || span <= 2.05 * sp && (cy < s.top - 0.8 * sp || cy > s.bottom + 0.8 * sp || pix.len() == area && oval_shape(&pix, w, by0, by1, sp, 1.35)) || span <= 2.1 * sp && bw >= 0.65 * sp && thick_ring());
+                let fits = |span: f32| span >= 1.0 * sp && (span <= 2.0 * sp || span <= 2.05 * sp && (cy < s.top - 0.8 * sp || cy > s.bottom + 0.8 * sp || pix.len() == area && oval_shape(&pix, w, by0, by1, sp, 1.35)) || span <= 2.1 * sp && bw >= 0.65 * sp && thick_ring()
+                    // (el desenfoque de una foto engorda las paredes)
+                    || s.wavy && span <= 2.2 * sp && pix.len() == area && oval_shape(&pix, w, by0, by1, sp, 1.35));
                 let mut whole = body(cy.round() as usize);
                 if !fits(whole.0) {
                     // el centro cae en una línea del pentagrama que no se ha podido borrar entre la cabeza y el signo de al
@@ -9028,7 +9064,7 @@ fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, 
     if let Some(d) = twin_dots(clean, w, h, (xa, xb), (ya, yb), sp).filter(|d| !bad(d)) {
         return (2, (d.y0 + d.y1) as f32 / 2.0);
     }
-    let first = find_dot(clean, w, h, xa, xb, ya, yb, sp, &bad)
+    let first = find_dot_in(clean, w, h, xa, xb, ya, yb, sp, &bad, s.wavy)
         .or_else(|| if outside { find_dot(bin, w, h, xa, xb, ya, yb, sp, &raw) } else { None })
         .or_else(|| find_glued_dot(clean, w, h, x1, xb, cy, s, glued?, &bad));
     let Some(first) = first else { return (0, 0.0) };
@@ -9052,7 +9088,7 @@ fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, 
         let tall = runs_in(clean, w, (c.round() as usize).min(w - 1), (at - sp).max(0.0) as usize, ((at + sp) as usize).min(h - 1)).iter().any(|r| (r.0 as f32) < at + 1.0 && r.1 as f32 > at - 1.0 && (r.1 - r.0 + 1) as f32 > 0.6 * sp);
         r >= 2.0 && c < bar && !tall && (1..(c - cx) as i32).any(|k| !near(cx + k as f32)) && (-2..=2).all(|k| !fits(c + 0.45 * sp, at + k as f32))
     };
-    (if find_dot(clean, w, h, xa2, xb2, ya, yb, sp, &bad).is_some() || glued.is_some_and(|g| g.1) && glued_mate() { 2 } else { 1 }, at)
+    (if find_dot_in(clean, w, h, xa2, xb2, ya, yb, sp, &bad, s.wavy).is_some() || glued.is_some_and(|g| g.1) && glued_mate() { 2 } else { 1 }, at)
 }
 
 /// Los dos puntillos de una nota, que se tocan: dos bolas iguales a la misma altura, con un cuello en el centro.
@@ -9376,6 +9412,12 @@ fn find_glued_dot(clean: &[u8], w: usize, h: usize, x1: usize, xb: usize, cy: f3
 /// Busca un punto (mancha redonda y pequeña) en la ventana, saltándose los que descarta `bad`; devuelve su caja.
 #[allow(clippy::too_many_arguments)]
 fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, yb: usize, sp: f32, bad: &dyn Fn(&Comp) -> bool) -> Option<Comp> {
+    find_dot_in(clean, w, h, xa, xb, ya, yb, sp, bad, false)
+}
+
+/// Lo mismo; con `photo`, el puntillo inclinado de una letra manuscrita puede ser más gordo: el desenfoque lo ensancha.
+#[allow(clippy::too_many_arguments)]
+fn find_dot_in(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, yb: usize, sp: f32, bad: &dyn Fn(&Comp) -> bool, photo: bool) -> Option<Comp> {
     for y in ya..=yb {
         for x in xa..=xb.min(w - 1) {
             if clean[y * w + x] != 1 {
@@ -9421,7 +9463,10 @@ fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, y
             let rhomb = bw <= 5.0 && bw == bh && [(minx, miny), (maxx, miny), (minx, maxy), (maxx, maxy)].iter().all(|q| !seen.contains(q));
             let least = if rhomb { 0.5 } else { 0.55 };
             // (el puntillo de una letra manuscrita es un trazo inclinado: su caja es más ancha que él)
-            let wide = if fill <= 0.85 && count as f32 / bh <= 0.55 * sp { 0.75 } else { 0.6 };
+            let end = |y: usize| (minx..=maxx).filter(|&x| seen.contains(&(x, y))).fold((usize::MAX, 0), |(a, b), x| (a.min(x), b.max(x)));
+            let ((ta, tb), (fa, fb)) = (end(miny), end(maxy));
+            let (full, body, high) = if photo && ta + tb >= fa + fb + 2 && bw >= bh { (0.9, 0.66, 0.69) } else { (0.85, 0.55, 0.6) };
+            let wide = if fill <= full && count as f32 / bh <= body * sp { 0.75 } else { 0.6 };
             // (una ligadura muy corta es más ancha que alta, y tiene el borde de dentro hundido por el medio)
             let arc = bw >= 1.7 * bh && [miny, maxy].iter().any(|&y| {
                 let third = (maxx - minx) / 3;
@@ -9430,7 +9475,7 @@ fn find_dot(clean: &[u8], w: usize, h: usize, xa: usize, xb: usize, ya: usize, y
             });
             // (la punta de una ligadura que asoma entre dos cabezas es más alta que ancha)
             let tip = bh >= 6.0 && bw <= 0.55 * bh;
-            if !arc && !tip && bw >= 0.18 * sp && bw <= wide * sp && bh >= 0.18 * sp && bh <= 0.6 * sp && fill >= least {
+            if !arc && !tip && bw >= 0.18 * sp && bw <= wide * sp && bh >= 0.18 * sp && bh <= high * sp && fill >= least {
                 let d = Comp { x0: minx, y0: miny, x1: maxx, y1: maxy, area: count, sx: 0.0, sy: 0.0, wide_scan: false };
                 if !bad(&d) {
                     return Some(d);
