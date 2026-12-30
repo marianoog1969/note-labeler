@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 S = os.path.dirname(os.path.abspath(__file__))
 BIN = S + '/coretest/target/release/coretest'
 DPI = 200
-TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 34: 4/3, 46: 3/2, 53: 3/5, 56: 6/5, 76: 6/7}
+TF = {2: 3/2, 3: 2/3, 4: 3/4, 5: 4/5, 6: 4/6, 7: 4/7, 9: 8/9, 34: 4/3, 46: 3/2, 53: 3/5, 56: 6/5, 21: 1/2, 76: 6/7}
 HEAD = r'''
 #(define (bench-mark kind)
   (lambda (grob)
@@ -76,7 +76,7 @@ def positions(svg):
 
 
 def value(n):
-    b = (2 if n['stem'] else 4) if n['hollow'] else [1, .5, .25, .125, .0625][min(max(n['beams'], 0), 4)]
+    b = (2 if n['stem'] else 8 if n['beams'] else 4) if n['hollow'] else [1, .5, .25, .125, .0625][min(max(n['beams'], 0), 4)]
     return b * (1.75 if n['dots'] >= 2 else 1.5 if n['dots'] else 1) * TF.get(n['tuplet'], 1)
 
 

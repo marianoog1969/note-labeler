@@ -121,8 +121,8 @@ def movil(png, g):
         n[1], n[2] = float(x), float(y)
 
 def dur(n):
-    b = (2 if n['stem'] else 4) if n['hollow'] else [1, 0.5, 0.25, 0.125, 0.0625][min(max(n['beams'], 0), 4)]
-    return b * puntos(n['dots']) * {2: 3 / 2, 3: 2 / 3, 4: 3 / 4, 5: 4 / 5, 6: 4 / 6, 7: 4 / 7, 9: 8 / 9, 34: 4 / 3, 46: 3 / 2, 53: 3 / 5, 56: 6 / 5, 76: 6 / 7}.get(n['tuplet'], 1)
+    b = (2 if n['stem'] else 8 if n['beams'] else 4) if n['hollow'] else [1, 0.5, 0.25, 0.125, 0.0625][min(max(n['beams'], 0), 4)]
+    return b * puntos(n['dots']) * {2: 3 / 2, 3: 2 / 3, 4: 3 / 4, 5: 4 / 5, 6: 4 / 6, 7: 4 / 7, 9: 8 / 9, 34: 4 / 3, 46: 3 / 2, 53: 3 / 5, 56: 6 / 5, 76: 6 / 7, 21: 1 / 2}.get(n['tuplet'], 1)
 
 def medir(t):
     p, base = t
@@ -142,7 +142,7 @@ def medir(t):
         else: juntas.append([x, y, [d], ad, al])
     pares = []
     for j, (x, y, d, ad, al) in enumerate(juntas):
-        x += 0.6 * sp  # el origen del glifo es su borde izquierdo
+        x += (1.2 if max([v or 0 for v in d]) >= 8 else 0.6) * sp  # el origen del glifo es su borde izquierdo (los palos, en la cuadrada)
         for i, n in pend.items():
             dx, dy = abs(n['x'] - x), abs(n['y'] - y)
             if dx < 0.9 * sp and dy < 0.45 * sp: pares.append((dx + 2 * dy, j, i))
