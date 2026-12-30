@@ -13184,9 +13184,13 @@ fn missing_heads(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff],
         let sp = s.sp;
         let mut taken: Vec<f32> = notes.iter().filter(|n| n.staff == i).map(|n| n.x).collect();
         taken.sort_by(f32::total_cmp);
-        let from = header_ends[i].map_or(s.x0 + 3.0 * sp, |x| x as f32) + 0.6 * sp;
+        // (ni en los signos de la armadura ni en los dos puntos de la última barra)
+        let header = header_ends[i].map_or(0.0, |x| x as f32).max(s.x0 + (3.0 + s.key.unwrap_or(0).unsigned_abs() as f32) * sp);
+        let from = header + 0.6 * sp;
+        let end = s.barlines.last().filter(|&&b| b > s.x1 - 4.0 * sp).map_or(s.x1, |b| b - 0.4 * sp) - 0.5 * sp;
+        let in_key = |x: f32| s.keys.iter().any(|&(to, n)| (to - (n.unsigned_abs().max(1) as f32 + 0.5) * sp..=to + 0.2 * sp).contains(&x));
         let mine = |x: f32, y: f32| staff_of(staves, x, y) == Some(i) && !notes.iter().any(|n| (n.x - x).abs() < sp && (n.y - y).abs() < 0.45 * sp);
-        let free = |x: f32| taken.iter().all(|t| (t - x).abs() >= 1.3 * sp) && !s.meters.iter().any(|m| (m.0 - 0.3 * sp..=m.1 + 0.3 * sp).contains(&x));
+        let free = |x: f32| taken.iter().all(|t| (t - x).abs() >= 1.3 * sp) && !in_key(x) && !s.meters.iter().any(|m| (m.0 - 0.3 * sp..=m.1 + 0.3 * sp).contains(&x));
         // en la columna `x`, lo que ve en cada grado con tinta suficiente
         let seen = |x: f32, least: f32| -> Vec<(i32, bool, f32)> {
             let (xa, xb) = ((x - 0.5 * sp).max(0.0) as usize, ((x + 0.5 * sp) as usize).min(w - 1));
@@ -13209,7 +13213,7 @@ fn missing_heads(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff],
         let score = |v: &[(i32, bool, f32)]| v.iter().map(|q| q.2).sum::<f32>();
         let stride = 0.35 * sp;
         let mut x = from;
-        while x < s.x1 - 0.5 * sp {
+        while x < end {
             if !free(x) || score(&seen(x, 0.6)) == 0.0 {
                 x += stride;
                 continue;
@@ -13222,7 +13226,8 @@ fn missing_heads(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff],
                 let half = if hollow { 0.35 } else { 0.55 } * sp;
                 let (stem, beams, dir) = stem_and_beams(bin, clean, w, h, (at - half) as usize, (at + half) as usize, y, sp, 0, hollow, false, &[]);
                 // (junto a la clave, un hueco sin plica es la C del compás)
-                if stem || hollow && at > from + 3.0 * sp {
+                let stem = stem || hollow && beside_stem(clean, w, h, at, y, sp);
+                if stem || hollow && at > from + 3.0 * sp && (-2..=10).contains(&step) {
                     new.push(Note { staff: i, x: at, y, step, acc: None, hollow, stem, beams: if hollow { 0 } else { beams }, dots: 0, tied: false, tuplet: 0, dir, lane: 0 });
                 }
             }
@@ -13231,6 +13236,31 @@ fn missing_heads(clean: &[u8], bin: &[u8], w: usize, h: usize, staves: &[Staff],
     }
     notes.extend(new);
     notes.sort_by_key(|n| n.staff);
+}
+
+/// ¿Hay a un lado de la cabeza un trazo vertical de dos espacios o más, que la plica buscada desde el hueco no encontró?
+fn beside_stem(clean: &[u8], w: usize, h: usize, x: f32, y: f32, sp: f32) -> bool {
+    let run = |x: usize, up: bool| {
+        let y = y as usize;
+        let ink = |y: usize| y < h && (x.saturating_sub(1)..=(x + 1).min(w - 1)).any(|x| clean[y * w + x] == 1);
+        // (las líneas borradas la cortan)
+        let (mut far, mut gap) = (0, 0);
+        for k in 0..(3.0 * sp) as usize {
+            let at = if up { y.checked_sub(k) } else { Some(y + k) };
+            if at.is_some_and(ink) {
+                far = k;
+                gap = 0;
+            } else {
+                gap += 1;
+                if gap as f32 > 0.35 * sp {
+                    break;
+                }
+            }
+        }
+        far as f32 >= 2.0 * sp
+    };
+    let (a, b) = ((0.45 * sp) as usize, (0.9 * sp) as usize);
+    (a..=b).any(|d| run((x as usize + d).min(w - 1), true) || run((x as usize).saturating_sub(d), false))
 }
 
 /// ¿Es una barra lo que hay en (`x`, `y`)? La tinta sigue a los lados mucho más que una cabeza, y más que las dos de una segunda.
