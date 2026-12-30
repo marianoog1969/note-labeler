@@ -124,7 +124,10 @@ pub fn original(x: f32, y: f32, slope: f32, w: usize, h: usize) -> (f32, f32) {
 
 /// Papel gris, con grano o con sombra: lo lleva a blanco y la tinta a negro, con la luz de cada zona. None si ya es blanco.
 fn whiten(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
-    let clean = gray.iter().filter(|&&v| v >= 250).count();
+    // (el margen blanco que rodea la foto al ponerla en la hoja no es papel)
+    let blank = gray.chunks(w).filter(|r| r.iter().all(|&v| v >= 250)).count();
+    let sides = (0..w).filter(|x| gray.iter().skip(*x).step_by(w).all(|&v| v >= 250)).count();
+    let clean = gray.iter().filter(|&&v| v >= 250).count() - (blank * w + sides * (h - blank));
     let mid = gray.iter().filter(|&&v| (150..250).contains(&v)).count();
     if clean > mid || (mid as f32) < GRAINY * gray.len() as f32 {
         return None;
