@@ -6844,7 +6844,7 @@ fn hollow_pass(clean: &[u8], stem_bin: &[u8], w: usize, h: usize, staves: &[Staf
                 let walls = || pix.len() == area && wall_rows(2.1) >= 1;
                 // (en una foto las paredes engordan: entonces, en casi todas las filas)
                 // (y con forma de óvalo: el blanco de un silencio no la tiene; ni los palos de una cuadrada a los lados)
-                let wide_walls = || pix.len() == area && wall_rows(2.2) >= 4 && oval_shape(&pix, w, by0, by1, sp, 1.2) && {
+                let wide_walls = || s.wavy && pix.len() == area && wall_rows(2.2) >= 4 && oval_shape(&pix, w, by0, by1, sp, 1.2) && {
                     let (row, reach) = (hy as usize * w, (1.35 * sp) as usize);
                     let free = |a: usize, b: usize| b < w && (a..=b).all(|x| clean[row + x] == 0);
                     let c = hx as usize;
