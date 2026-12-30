@@ -7508,7 +7508,23 @@ fn header_end_in(clean: &[u8], w: usize, h: usize, st: &Staff, heads: &[(f32, f3
     }
     let mut it = joined.into_iter();
     // restos de 1–2 px (extremo de las líneas del pentagrama) antes de la clave no cuentan
-    let clef = it.by_ref().find(|&(a, b)| (b - a + 1) as f32 >= 0.3 * sp)?;
+    let mut clef = it.by_ref().find(|&(a, b)| (b - a + 1) as f32 >= 0.3 * sp)?;
+    // (en una foto, el corchete del sistema y la barra que lo acompaña pueden quedar dentro del pentagrama: la clave empieza detrás)
+    if st.wavy {
+        let (top, low) = (st.top.max(0.0) as usize, (st.bottom as usize).min(h - 1));
+        let full = |x: usize| (top..=low).filter(|&y| clean[y * w + x] == 1).count() * 10 >= (low + 1 - top) * 9;
+        if let Some(c) = (clef.0..=clef.1.min(clef.0 + (1.4 * sp) as usize)).rev().find(|&x| full(x)) {
+            if ((clef.1 - c) as f32) < 0.6 * sp {
+                let next = it.clone().next().filter(|g| (1.5..=4.0).contains(&((g.1 - g.0 + 1) as f32 / sp)) && (g.0 - c) as f32 <= 2.0 * sp);
+                if let Some(g) = next {
+                    it.next();
+                    clef = g;
+                }
+            } else {
+                clef.0 = c + 1;
+            }
+        }
+    }
     // demasiado estrecho para ser una clave, o tan ancho que se ha unido a otras cosas (corchete de casilla, ligadura)
     if ((clef.1 - clef.0 + 1) as f32) < 0.8 * sp || ((clef.1 - clef.0 + 1) as f32) > 4.0 * sp {
         return None;
@@ -8273,6 +8289,9 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
         if most >= 2 && !thin && hung_flat(dark, w, h, col, tip, up, cy, sp, most) {
             most -= 1;
         }
+        if (3..=4).contains(&most) && !thin && pen_flags(dark, w, h, col, tip, up, sp) {
+            most = 2;
+        }
         if most == 2 && lone_flag(dark, w, h, col, tip, up, sp) {
             most = 1;
         }
@@ -8865,10 +8884,7 @@ fn lone_flag(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, 
         return false;
     }
     // (dos barras fundidas por la foto siguen hasta la nota de al lado; un corchete se acaba antes)
-    let carries_on = || {
-        let n = ((1.25 * sp) as usize..=(1.5 * sp) as usize).filter(|&d| col + d < w && runs(col + d).iter().any(beam)).count();
-        n * 2 > (1.5 * sp) as usize - (1.25 * sp) as usize
-    };
+    let carries_on = || ((1.05 * sp) as usize..=(1.5 * sp) as usize).all(|d| col + d < w && runs(col + d).iter().any(beam));
     let mut seen = Vec::new();
     for x in col + near..=col + reach {
         // (ni el arranque de una ligadura, por fuera de la punta)
@@ -8886,6 +8902,37 @@ fn lone_flag(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, 
     // (hacia la punta baja más empinado, y con una línea del pentagrama pegada parece más grueso)
     let steep = seen.len() * 6 / 10;
     first.0 >= 0.8 * sp && seen.iter().enumerate().all(|(k, r)| r.0 <= if k >= steep { 1.8 } else { 1.5 } * first.0) && last.1 - first.1 >= 0.45 * sp
+}
+
+/// Los dos corchetes anchos de una semicorchea manuscrita (MuseJazz): cada uno es tan grueso como dos barras fundidas. Son dos cuñas
+/// seguidas a la derecha de la plica que bajan enseguida hacia la cabeza y se acaban pronto.
+fn pen_flags(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, sp: f32) -> bool {
+    let (over, len) = ((0.3 * sp) as usize, (3.4 * sp) as usize);
+    let (ya, yb) = if up { (tip.saturating_sub(over), (tip + len).min(h - 1)) } else { (tip.saturating_sub(len), (tip + over).min(h - 1)) };
+    // (desde la punta: dónde empieza cada mancha y cuánto mide, en espacios)
+    let runs = |x: usize| -> Vec<(f32, f32)> {
+        let mut v: Vec<(f32, f32)> = runs_in(dark, w, x, ya, yb).iter().map(|r| (if up { r.0 as f32 - tip as f32 } else { tip as f32 - r.1 as f32 } / sp, (r.1 - r.0 + 1) as f32 / sp)).filter(|r| r.1 >= 0.3).collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v
+    };
+    let at = |k: f32| (k * sp).round() as usize;
+    if col < at(0.6) || col + at(1.6) >= w || (at(0.25)..=at(0.6)).any(|d| runs(col - d).iter().any(|r| r.0 < 1.6)) {
+        return false;
+    }
+    // (separadas o, en una foto, fundidas en una)
+    let two = |d: usize| match runs(col + d)[..] {
+        // (el tercero de una fusa sería igual de grueso)
+        [_, _, c, ..] if c.0 < 2.8 && c.1 >= 0.6 => false,
+        [a, b, ..] => a.0 < 0.75 && (0.7..=1.45).contains(&a.1) && (0.7..=1.45).contains(&b.1) && b.0 - a.0 - a.1 <= 0.35,
+        [a] => a.0 < 0.75 && (1.8..=2.5).contains(&a.1),
+        _ => false,
+    };
+    let near: Vec<usize> = (at(0.25)..=at(0.55)).collect();
+    let top = |d: usize| runs(col + d).first().map(|r| r.0);
+    let falls = top(at(0.2)).zip(top(at(0.85))).is_some_and(|(a, b)| b - a >= 0.4);
+    // (detrás hay un hueco; el silencio que sigue puede estar muy cerca)
+    let ends = (at(1.05)..=at(1.5)).any(|d| !runs(col + d).iter().any(|r| r.0 < 1.0));
+    near.iter().filter(|&&d| two(d)).count() * 10 >= near.len() * 7 && falls && ends
 }
 
 /// El palo de un ♭ manuscrito colgado de las barras, justo a la derecha de la plica, se cuenta como otra barra: es una racha larga y
