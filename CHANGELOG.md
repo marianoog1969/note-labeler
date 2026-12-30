@@ -70,6 +70,9 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - El blanco entre un silencio de semicorchea y un sostenido ya no se lee como una blanca.
 - Los tresillos con corchete se aplican también cuando están lejos del pentagrama, cuando otra voz tapa su silencio y cuando una ligadura corta el «3».
 - Una negra con ligadura al empezar la línea ya no se confunde con el compás «C», que borraba las notas de esa columna.
+- Las semicorcheas cuyo segundo corchete toca una línea del pentagrama ya no se leen como corcheas.
+- En letra manuscrita (MuseJazz) se leen los sostenidos y becuadros que toca una ligadura, una barra o un paréntesis.
+- Un silencio de negra seguido de una blanca ya no se lee como un sostenido.
 - `bench_pdf.py` distingue lo que está mal leído de lo que en la solución es otra versión de la pieza u otra manera de escribir la misma nota.
 - Bancos nuevos: Scarlatti, Beethoven, Chopin, impresos polacos antiguos, Josquin y otros con verovio; las colecciones de MusicXML, también las gaitas a dúo, dibujadas con LilyPond (`tools/bench/xml2ly.py`); y Mutopia por instrumentos. Las partituras no se copian aquí.
 - Duraciones mal: sonatas de Beethoven (17.793 notas) 3.091 → 58; Scarlatti (20.100 notas) 2.504 → 44; Chopin (18.690 notas) 121 → 73; Mozart con LilyPond (4.214 notas) 58 → 5; gaitas a dúo con LilyPond (9.897 notas) 89 → 40; con MuseScore (tres tipos de letra musical, 29.538 notas) 246 → 162, y notas perdidas 42 → 20.

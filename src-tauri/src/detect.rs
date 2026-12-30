@@ -1105,6 +1105,11 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
         .filter(|hh| !above_belly(&bin_line, w, h, hh, sp))
         .filter(|hh| !between_poles(&bin, w, h, hh, sp))
         .filter(|hh| !after_sign(&bin, w, h, hh, &gaps, sp))
+        // (ni el de un ♯ pegado a una barra o a una ligadura, delante de su nota)
+        .filter(|hh| !rhy_src.iter().any(|r| {
+            let gap = r.0 as f32 - hh.cx;
+            (0.0..2.2 * sp).contains(&gap) && (r.2 - hh.cy).abs() < 1.2 * sp && tied_sharp(&clean0, w, h, r.0, r.2, sp).is_some_and(|g| hh.cx >= g.x0 as f32 && hh.cx <= g.x1 as f32)
+        }))
         .filter(|hh| hh.pen || !beside_arpeggio(&comps0, &clean0, w, hh, sp))
         .filter(|hh| !bracketed.iter().chain(&broken).any(|g| hh.cx > g.x0 as f32 && hh.cx < g.x1 as f32 && (hh.cy - g.center).abs() < 1.3 * sp))
         .filter(|hh| !flag_at_barline(&bin, w, h, &staves, hh, sp))
@@ -1318,6 +1323,19 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     signs.retain(|g| g.kind != "b" || !on_head(g));
     signs.retain(|g| !broken.iter().any(|b| g.x0.max(b.x0) < g.x1.min(b.x1) && (g.center - b.center).abs() < 1.2 * sp));
     signs.extend(broken.iter().map(|g| Sign { ..*g }));
+    // (y los ♯ y ♮ a los que tocan por arriba una ligadura o por abajo una barra: se miran sólo a la altura de la nota)
+    let mut whole_signs = whole_signs;
+    for i in (0..notes.len()).filter(|&i| found[i].is_none()) {
+        let st = &staves[notes[i].staff];
+        if let Some(g) = tied_sharp(&clean0, w, h, edges[i].0, notes[i].y, st.sp).or_else(|| tied_natural(&clean0, w, h, edges[i].0, notes[i].y, st.sp)) {
+            let same = |o: &Sign| o.x0 <= g.x1 && o.x1 >= g.x0 && (o.center - g.center).abs() < 1.5 * st.sp;
+            // (el mismo signo, leído con el trozo de ligadura que llega hasta la nota)
+            signs.retain(|o| !(same(o) && o.kind == g.kind && o.x1 >= edges[i].0));
+            if !whole_signs.iter().any(same) {
+                whole_signs.push(g);
+            }
+        }
+    }
     // (y los que un resto de línea une con otro, si están a la altura justa de una nota)
     for g in &whole_signs {
         let read = signs.iter().any(|o| g.x0.max(o.x0) < g.x1.min(o.x1) && (g.center - o.center).abs() < 1.5 * sp);
@@ -1344,7 +1362,32 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             ((0..notes.len()).filter(aside).map(|j| edges[j].0).fold(edges[i].0, usize::min), edges[i].1)
         })
         .collect();
-    let owners = sign_owners(&signs, &staves, &header_ends, &notes, &lefts, &note_boxes);
+    let mut owners = sign_owners(&signs, &staves, &header_ends, &notes, &lefts, &note_boxes);
+    // (los que han quedado algo más lejos, con un paréntesis en medio: de la primera nota que venga detrás, si está a su
+    // altura justa y no tiene otro)
+    for k in 0..signs.len() {
+        let g = &signs[k];
+        // (ni una cifra del compás ni una letra de «Ped.»)
+        if owners[k].is_some() || g.kind == "b" || (g.x1 - g.x0) as f32 > 1.6 * sp {
+            continue;
+        }
+        // (ni los de un cambio de armadura, que van en fila)
+        if signs.iter().enumerate().any(|(j, o)| j != k && owners[j].is_none() && o.x0.max(g.x0).saturating_sub(o.x1.min(g.x1)) as f32 <= 1.2 * sp && (o.center - g.center).abs() <= 4.0 * sp) {
+            continue;
+        }
+        let next = (0..notes.len())
+            .filter(|&i| edges[i].0 > g.x1 && (edges[i].0 - g.x1) as f32 <= 2.0 * sp && (notes[i].y - g.center).abs() <= 4.0 * sp && staff_of(&staves, g.x1 as f32, g.center) == Some(notes[i].staff))
+            .min_by_key(|&i| edges[i].0);
+        let Some(first) = next else { continue };
+        let st = &staves[notes[first].staff];
+        let own = (0..notes.len()).find(|&i| notes[i].staff == notes[first].staff && edges[i].0.abs_diff(edges[first].0) as f32 <= 0.5 * sp && (notes[i].y - g.center).abs() <= 0.35 * sp);
+        let clear = !st.barlines.iter().any(|&b| b > g.x0 as f32 - 0.3 * sp && b < edges[first].0 as f32) && header_ends[notes[first].staff].is_none_or(|hx| g.x0 > hx);
+        // (el paréntesis, entre el signo y la nota: sin él sería el corchete de la nota de antes o la armadura)
+        let bracket = (g.x1 + 2..edges[first].0.saturating_sub((0.3 * sp) as usize)).any(|x| runs_in(&bin_line, w, x, (g.center - 1.3 * sp).max(0.0) as usize, ((g.center + 1.3 * sp) as usize).min(h - 1)).iter().any(|r| (r.1 - r.0 + 1) as f32 >= 0.6 * sp));
+        if let Some(i) = own.filter(|&i| clear && bracket && found[i].is_none() && !owners.contains(&Some(i))) {
+            owners[k] = Some(i);
+        }
+    }
     for (g, o) in signs.iter().zip(&owners) {
         if let Some(i) = o.filter(|&i| !in_key(g.x1 as f32, &staves[notes[i].staff])) {
             notes[i].acc = Some(g.kind.to_string());
@@ -1383,6 +1426,11 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             wide && !read && !beam && rows(s.top, s.bottom) >= 0.92 * (s.bottom - s.top) && rows(s.top - 1.2 * s.sp, s.top - 0.3 * s.sp) < 1.0 && rows(s.bottom + 0.3 * s.sp, s.bottom + 1.2 * s.sp) < 1.0
         };
         if meter {
+            continue;
+        }
+        // (ni un silencio de negra, que baja más que la cabeza de una nota sola: un ♯ está justo a su altura)
+        let alone = !(0..notes.len()).any(|j| j != i && notes[j].staff == notes[i].staff && edges[j].0.abs_diff(edges[i].0) as f32 <= 1.5 * sp);
+        if *kind == "#" && alone && (notes[i].y - center).abs() > 0.65 * sp && !signs.iter().any(|g| g.x1 < edges[i].0 && g.x1 as f32 > edges[i].0 as f32 - 1.7 * sp && (g.center - center).abs() < 1.5 * sp) {
             continue;
         }
         // (ni la plica de la corchea de antes con su corchete, si ahí no se ha leído ningún signo)
@@ -5454,6 +5502,29 @@ fn between_poles(bin: &[u8], w: usize, h: usize, hh: &Hollow, sp: f32) -> bool {
     !ink(cx, cy) && left && right && straight(l) && straight(r) && (0.25 * sp..=0.75 * sp).contains(&((r - l) as f32))
 }
 
+/// ¿Nacen de la plica dos corchetes, iguales y a un espacio? Como `three_flags`, y más allá del segundo no hay otro.
+fn two_flags(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, cy: f32, sp: f32) -> bool {
+    let long = (2.3 * sp).min((cy - tip as f32).abs() - 0.9 * sp).max(0.0) as usize;
+    let far = (0.45 * sp) as usize + 1;
+    if col < far + 1 || col + far + 2 >= w || (if up { tip + long >= h } else { tip < long }) {
+        return false;
+    }
+    let (a, b) = if up { (tip, tip + long) } else { (tip - long, tip) };
+    // (los dos bajan a la par hacia la cabeza)
+    let mids: Vec<(f32, f32)> = (3..=far).filter_map(|k| {
+        let mut v: Vec<(usize, usize)> = runs_in(dark, w, col + k, a, b).into_iter().filter(|r| (r.1 - r.0 + 1) as f32 >= 0.2 * sp).collect();
+        if !up {
+            v.reverse();
+        }
+        let ok = v.len() == 2 && v.iter().all(|r| (r.1 - r.0 + 1) as f32 <= 0.72 * sp);
+        let mid = |r: (usize, usize)| ((r.0 + r.1) as f32 / 2.0 - tip as f32).abs();
+        ok.then(|| (mid(v[0]), mid(v[1]))).filter(|m| (0.7 * sp..=1.2 * sp).contains(&(m.1 - m.0)) && m.0 <= 1.3 * sp)
+    }).collect();
+    let bare = (3..=far).all(|k| runs_in(dark, w, col - k, a, b).iter().all(|r| ((r.1 - r.0 + 1) as f32) < 0.25 * sp));
+    let falls = mids.first().zip(mids.last()).is_some_and(|(p, q)| q.0 - p.0 >= 0.1 * sp && q.1 - p.1 >= 0.1 * sp);
+    mids.len() * 2 > far - 2 && falls && bare
+}
+
 /// ¿Nacen de la plica tres corchetes seguidos, iguales y a la misma distancia? Al otro lado de la plica no hay nada.
 fn three_flags(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, cy: f32, sp: f32) -> bool {
     // (sin llegar a la cabeza)
@@ -7854,6 +7925,10 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
             most -= 1;
         } else if most < 2 {
             most = most.max(thin_flags(bin, dark, w, h, col, (s, e), up, cy, sp));
+        }
+        // (dos corchetes de una nota suelta, el segundo pegado a una línea)
+        if most == 1 && !struck && !thin && two_flags(dark, w, h, col, if up { s } else { e }, up, cy, sp) {
+            most = 2;
         }
         // (tres corchetes de una nota suelta, el último sobre una línea del pentagrama)
         if most == 2 && three_flags(dark, w, h, col, if up { s } else { e }, up, cy, sp) {
@@ -12407,6 +12482,105 @@ fn threes_in_brackets(clean: &[u8], bin: &[u8], w: usize, sp: f32) -> Vec<Comp> 
         }
     }
     out
+}
+
+/// ♯ a la izquierda de una nota (que empieza en la columna `edge`), a su altura, aunque sus palos toquen una ligadura o una barra: dos
+/// palos finos, y dos franjas que se ven igual a la izquierda de los dos, entre ellos y a su derecha.
+fn tied_sharp(clean: &[u8], w: usize, h: usize, edge: usize, y: f32, sp: f32) -> Option<Sign> {
+    let (xa, xb) = (edge.checked_sub((2.2 * sp) as usize)?, edge.saturating_sub(1));
+    let (ya, yb) = ((y - 1.35 * sp).max(0.0) as usize, ((y + 1.35 * sp) as usize).min(h - 1));
+    // (centro de las dos franjas de una columna)
+    let bars = |x: usize| -> Option<(f32, f32)> {
+        let v: Vec<(usize, usize)> = runs_in(clean, w, x, ya, yb).into_iter().filter(|r| (r.1 - r.0 + 1) as f32 >= 0.2 * sp).collect();
+        let mid = |r: (usize, usize)| (r.0 + r.1) as f32 / 2.0;
+        let ok = v.len() == 2 && v.iter().all(|r| (r.1 - r.0 + 1) as f32 <= 0.75 * sp) && (0.75 * sp..=1.3 * sp).contains(&(mid(v[1]) - mid(v[0])));
+        ok.then(|| (mid(v[0]), mid(v[1])))
+    };
+    // (las filas en las que sólo están los dos palos: por encima y por debajo de las dos franjas)
+    let poles = |q: usize| -> Option<(f32, f32)> {
+        let v = runs_in_row(clean, w, q, xa, xb);
+        let mid = |r: (usize, usize)| (r.0 + r.1) as f32 / 2.0;
+        let thin = |r: &(usize, usize)| (r.1 - r.0 + 1) as f32 <= 0.3 * sp;
+        v.windows(2).find(|p| p.iter().all(thin) && (0.28 * sp..=0.48 * sp).contains(&(mid(p[1]) - mid(p[0])))).map(|p| (mid(p[0]), mid(p[1])))
+    };
+    let at = |k: f32| (y + k * sp) as usize;
+    let some = |a: f32, b: f32| (at(a)..=at(b).min(h - 1)).filter_map(poles).collect::<Vec<_>>();
+    let (up, down) = (some(-1.3, -0.95), some(0.95, 1.3));
+    // (de letra manuscrita se inclinan un poco: arriba van más a la derecha)
+    let middle = |v: &[(f32, f32)]| {
+        let mut v = v.to_vec();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v[v.len() / 2]
+    };
+    if up.len() < 2 || down.len() < 2 {
+        return None;
+    }
+    let (p, q) = (middle(&up), middle(&down));
+    if !(-0.1 * sp..=0.35 * sp).contains(&(p.0 - q.0)) || !(-0.1 * sp..=0.35 * sp).contains(&(p.1 - q.1)) {
+        return None;
+    }
+    let (l, r) = ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0);
+    let near = |x: f32| bars(x.round().max(0.0) as usize);
+    let (a, c) = (near(l - 0.27 * sp)?, near(r + 0.27 * sp)?);
+    // (en medio, donde los palos rozan, basta con que las franjas sigan y con un blanco entre las dos)
+    let (top, foot) = ((a.0 + c.0) / 2.0, (a.1 + c.1) / 2.0);
+    let across = |x: usize| {
+        let ink = |q: f32| clean[q.round() as usize * w + x] == 1;
+        let blank = (top as usize..=foot as usize).collect::<Vec<_>>();
+        ink(top) && ink(foot) && blank.chunk_by(|a, b| clean[a * w + x] == clean[b * w + x]).any(|g| clean[g[0] * w + x] == 0 && g.len() as f32 >= 0.14 * sp)
+    };
+    let m = ((l + r) / 2.0).round() as usize;
+    let center = (top + foot) / 2.0;
+    // (suben hacia la derecha)
+    let rises = (0.1 * sp..=0.7 * sp).contains(&(a.0 - c.0)) && (0.1 * sp..=0.7 * sp).contains(&(a.1 - c.1));
+    ((center - y).abs() <= 0.35 * sp && rises && (m - 1..=m + 1).any(across)).then(|| Sign { x0: (l - 0.35 * sp) as usize, x1: (r + 0.35 * sp) as usize, center, kind: "#", half: 0 })
+}
+
+/// Como `tied_sharp`, un ♮: el palo izquierdo sube, el derecho baja, y las dos franjas sólo están entre ellos.
+fn tied_natural(clean: &[u8], w: usize, h: usize, edge: usize, y: f32, sp: f32) -> Option<Sign> {
+    let (xa, xb) = (edge.checked_sub((2.4 * sp) as usize)?, edge.saturating_sub(1));
+    let (ya, yb) = ((y - 1.45 * sp).max(0.0) as usize, ((y + 1.45 * sp) as usize).min(h - 1));
+    if yb <= ya + 2 {
+        return None;
+    }
+    let mid = |r: (usize, usize)| (r.0 + r.1) as f32 / 2.0;
+    let thin = |r: &(usize, usize)| (r.1 - r.0 + 1) as f32 <= 0.3 * sp;
+    let row = |q: usize| runs_in_row(clean, w, q, xa, xb);
+    let at = |k: f32| ((y + k * sp).max(0.0) as usize).min(h - 1);
+    // entre las franjas, los dos palos
+    let pairs: Vec<(f32, f32)> = (at(-0.25)..=at(0.25)).filter_map(|q| {
+        row(q).windows(2).rev().find(|p| p.iter().all(thin) && (0.35 * sp..=0.75 * sp).contains(&(mid(p[1]) - mid(p[0])))).map(|p| (mid(p[0]), mid(p[1])))
+    }).collect();
+    if (pairs.len() as f32) < 0.15 * sp {
+        return None;
+    }
+    let (l, r) = pairs[pairs.len() / 2];
+    // por encima sólo sigue el izquierdo, y por debajo sólo el derecho
+    let slack = 0.2 * sp;
+    let only = |a: f32, b: f32, own: f32, other: f32| {
+        let rows = at(a)..=at(b);
+        let n = rows.clone().count();
+        let ok = rows.filter(|&q| {
+            let v = row(q);
+            v.iter().any(|t| thin(t) && (mid(*t) - own).abs() <= slack) && !v.iter().any(|t| t.0 as f32 <= other + 0.1 * sp && t.1 as f32 >= other - 0.1 * sp)
+        }).count();
+        ok * 4 >= n * 3
+    };
+    if !only(-1.4, -1.05, l, r) || !only(1.05, 1.4, r, l) {
+        return None;
+    }
+    let bars = |x: f32| -> Vec<(usize, usize)> { runs_in(clean, w, x.round() as usize, ya, yb).into_iter().filter(|t| (t.1 - t.0 + 1) as f32 >= 0.2 * sp).collect() };
+    let v = bars((l + r) / 2.0);
+    let two = v.len() == 2 && v.iter().all(|t| (t.1 - t.0 + 1) as f32 <= 0.75 * sp) && (0.7 * sp..=1.3 * sp).contains(&(mid(v[1]) - mid(v[0])));
+    if !two || ((mid(v[0]) + mid(v[1])) / 2.0 - y).abs() > 0.35 * sp {
+        return None;
+    }
+    // (las franjas no asoman por fuera de los palos: eso es un ♯)
+    let out = |x: f32| v.iter().any(|t| (t.0..=t.1).filter(|&q| clean[q * w + x.max(0.0) as usize] == 1).count() * 2 > t.1 - t.0 + 1);
+    if out(l - 0.3 * sp) || out(r + 0.3 * sp) {
+        return None;
+    }
+    Some(Sign { x0: (l - 0.1 * sp) as usize, x1: (r + 0.1 * sp) as usize, center: (mid(v[0]) + mid(v[1])) / 2.0, kind: "n", half: 0 })
 }
 
 /// ¿Tiene la cabeza una plica de cada voz, la de arriba a la derecha y la de abajo a la izquierda?
