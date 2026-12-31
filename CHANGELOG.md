@@ -8,6 +8,7 @@ y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0
 - Los escaneos en blanco y negro que ya estaban derechos se trataban como páginas limpias; ahora se leen como escaneos. Y el papel gris con un margen blanco alrededor se aclara, en vez de llenarse de blancas falsas.
 - Notas lejos del pentagrama en ediciones antiguas: se cuentan las líneas adicionales que se ven, porque el grabador no las ponía siempre a la misma distancia. Acordes de cabezas altas, que se leían con una nota de más o de menos.
 - Semicorcheas cuya plica no llega a la barra de fuera, y barras muy gruesas que se contaban dobles.
+- Libros antiguos escaneados: las semicorcheas cuya plica pasa de la barra de fuera hasta la línea siguiente ya no se leen como corcheas (la barra de dentro se tomaba por una ligadura).
 - Piano: la palabra «Ped.» y su asterisco, encima de las plicas, ya no cambian la figura de las notas.
 - Tresillos sin su «3» en páginas con pocos compases, y en acordes con dos cabezas pegadas.
 - Las fotos con mucho fondo se leen en la mitad de tiempo, y las páginas grandes reparten el trabajo entre los núcleos del procesador.
