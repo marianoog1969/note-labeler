@@ -3,7 +3,7 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
-## Sin publicar
+## 3.7.0
 - Escaneos de ediciones antiguas y fotos de verdad: la clave y la armadura se reconocen por su dibujo. Antes fallaba más o menos una clave de cada cinco, y con ella el nombre de todas las notas de la línea.
 - Los escaneos en blanco y negro que ya estaban derechos se trataban como páginas limpias; ahora se leen como escaneos. Y el papel gris con un margen blanco alrededor se aclara, en vez de llenarse de blancas falsas.
 - Notas lejos del pentagrama en ediciones antiguas: se cuentan las líneas adicionales que se ven, porque el grabador no las ponía siempre a la misma distancia. Acordes de cabezas altas, que se leían con una nota de más o de menos.
