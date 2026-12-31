@@ -3,6 +3,18 @@
 Versionado: **PATCH** (0.0.x) para corrección de errores, **MINOR** (0.x.0) para mejoras
 y **MAJOR** (x.0.0) cada 10 MINOR. Ejemplo: 0.9.2 → 0.10.0 se escribe como 1.0.0.
 
+## Sin publicar
+- Escaneos de ediciones antiguas y fotos de verdad: la clave y la armadura se reconocen por su dibujo. Antes fallaba más o menos una clave de cada cinco, y con ella el nombre de todas las notas de la línea.
+- Los escaneos en blanco y negro que ya estaban derechos se trataban como páginas limpias; ahora se leen como escaneos. Y el papel gris con un margen blanco alrededor se aclara, en vez de llenarse de blancas falsas.
+- Notas lejos del pentagrama en ediciones antiguas: se cuentan las líneas adicionales que se ven, porque el grabador no las ponía siempre a la misma distancia. Acordes de cabezas altas, que se leían con una nota de más o de menos.
+- Semicorcheas cuya plica no llega a la barra de fuera, y barras muy gruesas que se contaban dobles.
+- Piano: la palabra «Ped.» y su asterisco, encima de las plicas, ya no cambian la figura de las notas.
+- Tresillos sin su «3» en páginas con pocos compases, y en acordes con dos cabezas pegadas.
+- Las fotos con mucho fondo se leen en la mitad de tiempo, y las páginas grandes reparten el trabajo entre los núcleos del procesador.
+- Fotos y escaneos: cuatro modelos pequeños, aprendidos de escaneos de dominio público y que van dentro del programa, repasan lo que leen las reglas: las barras y corchetes de cada nota, las cabezas de cada acorde, los puntillos y los silencios. Se pierden y sobran muchas menos notas, y aparecen los silencios que faltaban, también los de la segunda voz. En las páginas limpias no intervienen.
+- Corcheas y semicorcheas sueltas de corchete fino, que en las fotos salían como negras.
+- Banco nuevo `bench_fotos.py`: fotos hechas con el móvil y escaneos de verdad, con su solución (sheet-music-photos y OLiMPiC).
+
 ## 3.6.0
 - Fotos de partituras: ya no se pierden las blancas que tienen una línea en medio (sobre todo el do grave de la gaita, con su línea adicional, en que acaban muchas piezas) ni las redondas, cuando el desenfoque engorda los trazos y parte el hueco en dos mitades pequeñas.
 - Banco nuevo `gaita2xml.py`: melodías de gaita escocesa con sus adornos, de ABC a MusicXML, para grabarlas con MuseScore (también como escaneo o foto).
