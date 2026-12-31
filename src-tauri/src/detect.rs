@@ -8605,7 +8605,20 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
 fn slur_by_beam(dark: &[u8], w: usize, h: usize, col: usize, tip: usize, up: bool, sp: f32) -> bool {
     let (out, inn) = ((0.8 * sp) as usize, (1.7 * sp) as usize);
     let (ya, yb) = if up { (tip.saturating_sub(out), (tip + inn).min(h - 1)) } else { (tip.saturating_sub(inn), (tip + out).min(h - 1)) };
-    let thick = |x: usize| -> Vec<f32> { runs_in(dark, w, x, ya, yb).into_iter().map(|r| (r.1 - r.0 + 1) as f32).filter(|&t| t >= 2.0).collect() };
+    // (la plica de un libro viejo puede pasar de la barra de fuera hasta la línea siguiente, y la ventana corta entonces la de dentro: cada
+    // trazo se mide entero)
+    let whole = |x: usize, r: (usize, usize)| {
+        let most = (0.8 * sp) as usize;
+        let more = if up {
+            if r.1 == yb { (1..=most).take_while(|&k| yb + k < h && dark[(yb + k) * w + x] == 1).count() } else { 0 }
+        } else if r.0 == ya {
+            (1..=most.min(ya)).take_while(|&k| dark[(ya - k) * w + x] == 1).count()
+        } else {
+            0
+        };
+        (r.1 - r.0 + 1 + more) as f32
+    };
+    let thick = |x: usize| -> Vec<f32> { runs_in(dark, w, x, ya, yb).into_iter().map(|r| whole(x, r)).filter(|&t| t >= 2.0).collect() };
     let side = |right: bool| {
         let ks = (0.4 * sp).round() as usize..=(1.05 * sp).round() as usize;
         let at = |k: usize| if right { Some(col + k).filter(|&x| x < w) } else { col.checked_sub(k) };
