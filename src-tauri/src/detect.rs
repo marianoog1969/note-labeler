@@ -997,8 +997,16 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
     for mut c in comps {
         // (en un libro viejo, la cabeza mellada o con la plica corta se reconoce por su forma)
         let mut typed = false;
+        let mut edges = None;
         if *worn && ((c.x1 - c.x0) as f32) < 1.3 * sp && ((c.y1 - c.y0) as f32) < 1.3 * sp {
-            if let Some(whole) = typed_head(&bin, w, h, &c, sp, (0.88, 0.3)) {
+            // (a la que le falta un trozo se le pide además su plica, y se queda a la altura de lo que se ve)
+            let chipped = || {
+                let cut = ((c.x1 - c.x0 + 1) as f32) < min_w || (c.area as f32) < 0.33 * sp * sp;
+                let q = typed_head(&bin, w, h, &c, sp, (0.78, 0.3)).filter(|_| cut)?;
+                let q = Comp { sy: beside_line(&bin, w, h, &staves, (c.sx / c.area as f32, c.sy / c.area as f32)) * q.area as f32, ..q };
+                has_stem(&bin_line, w, h, &q, q.sy / q.area as f32, sp).then_some(q)
+            };
+            if let Some(whole) = typed_head(&bin, w, h, &c, sp, (0.88, 0.3)).or_else(chipped) {
                 (c, typed) = (whole, true);
             }
         }
@@ -1059,7 +1067,11 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             // (la segunda voz de un dúo, encajada bajo la primera, puede llevar plicas de menos de dos espacios hasta su barra)
             && !(!*worn && short_beamed(&bin, w, h, &c, cy, sp) && typed_head(&bin, w, h, &c, sp, (0.97, 0.3)).is_some())
         {
-            continue;
+            // (en un libro viejo, también la cabeza entera cuya plica no la toca)
+            edges = if typed && typed_head(&bin, w, h, &c, sp, (0.9, 0.25)).is_some() { far_stem(&bin_line, w, h, &c, cy, sp) } else { None };
+            if edges.is_none() {
+                continue;
+            }
         }
         if *worn && !is_chord && beam_piece(&bin, w, h, cx, cy, sp) {
             continue;
@@ -1071,7 +1083,8 @@ fn read_heads(page: &Page, staves: &[Staff], sp: f32, own: &[usize]) -> Heads {
             let step = step_by_ledgers(&bin_line, w, h, s, cx, yy).unwrap_or(((s.bottom - yy) / (s.sp / 2.0)).round() as i32);
             notes.push(Note { staff: si, x: cx, y: s.bottom - step as f32 * s.sp / 2.0, step, acc: None, hollow: false, stem: true, beams: 0, dots: 0, tied: false, tuplet: 0, dir: 0, lane: 0 });
             note_boxes.push((c.x0, yy));
-            rhy_src.push((c.x0, c.x1, cy, false));
+            let (x0, x1) = edges.unwrap_or((c.x0, c.x1));
+            rhy_src.push((x0, x1, cy, false));
         }
         head_boxes.push((c.x0, c.y0, c.x1, c.y1));
         head_size.push((c.area, cw, ch, is_chord));
@@ -3602,7 +3615,10 @@ fn short_beamed(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> b
         if !(1.6 * sp..2.6 * sp).contains(&(len as f32)) || x < side || x + side >= w {
             return false;
         }
-        [x - side, x + side].iter().any(|&q| (len - thick..len).all(|k| ink(q, k))) && {
+        // (la barra puede ir inclinada: a un lado empieza algo antes o después)
+        let lean = (0.3 * sp) as usize;
+        let beam = |q: usize| (len.saturating_sub(thick + lean)..=len + lean - thick).any(|a| (a..a + thick).all(|k| ink(q, k)));
+        [x - side, x + side].iter().any(|&q| beam(q)) && {
             // (fuera de la barra y de la cabeza, la plica va sola)
             let own = |k: usize| !ink(x - (0.3 * sp) as usize, k) && !ink(x + (0.3 * sp) as usize, k);
             ((0.7 * sp) as usize..len - thick).filter(|&k| own(k)).count() as f32 >= 0.2 * sp
@@ -3630,8 +3646,67 @@ fn broken_stem(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32, least
     (c.x1.saturating_sub(slack)..=(c.x1 + slack).min(w - 1)).any(|x| stem(x, -1)) || (c.x0.saturating_sub(slack)..=c.x0 + slack).any(|x| stem(x, 1))
 }
 
+/// Altura de una cabeza mellada vista en (cx, cy): si sólo tiene tinta a un lado de la línea más cercana, va en ese espacio.
+fn beside_line(bin: &[u8], w: usize, h: usize, staves: &[Staff], (cx, cy): (f32, f32)) -> f32 {
+    let Some(s) = staves.iter().min_by(|a, b| ((a.top + a.bottom) / 2.0 - cy).abs().total_cmp(&((b.top + b.bottom) / 2.0 - cy).abs())) else { return cy };
+    let line = s.top + ((cy - s.top) / s.sp).round().clamp(0.0, 4.0) * s.sp;
+    if (line - cy).abs() > 0.5 * s.sp {
+        return cy;
+    }
+    // columnas con tinta a 0,3 espacios de la línea, hacia un lado
+    let inked = |dir: f32| {
+        let y = (line + dir * 0.3 * s.sp).round().max(0.0) as usize;
+        let m = (0.3 * s.sp) as usize;
+        y < h && ((cx as usize).saturating_sub(m)..=(cx as usize + m).min(w - 1)).filter(|&x| bin[y * w + x] == 1).count() as f32 > 0.3 * s.sp
+    };
+    match (inked(-1.0), inked(1.0)) {
+        (true, false) => line - 0.5 * s.sp,
+        (false, true) => line + 0.5 * s.sp,
+        _ => cy,
+    }
+}
+
+/// ¿Empieza en la fila `y`, a un lado de la columna `x`, una barra?
+fn beam_edge(bin: &[u8], w: usize, h: usize, x: usize, y: isize, dir: isize, sp: f32) -> bool {
+    let m = (0.4 * sp).round() as usize;
+    let ink = |x: usize, y: isize| y >= 0 && (y as usize) < h && bin[y as usize * w + x] == 1;
+    let side = |q: usize| {
+        let thick = (0..=sp as isize).take_while(|&k| ink(q, y + dir * k)).count() as f32;
+        !ink(q, y - dir) && (0.4 * sp..=0.95 * sp).contains(&thick)
+    };
+    x > m && x + m < w && (side(x - m) || side(x + m))
+}
+
+/// Plica que no llega a tocar su cabeza en un libro viejo: a un lado, o enfrente de su centro, hay un trozo suelto y derecho, o la barra
+/// misma a menos de un espacio y medio. Devuelve los bordes izquierdo y derecho de la cabeza, movidos a la plica.
+fn far_stem(bin: &[u8], w: usize, h: usize, c: &Comp, cy: f32, sp: f32) -> Option<(usize, usize)> {
+    let ink = |x: usize, y: isize| y >= 0 && (y as usize) < h && bin[y as usize * w + x] == 1;
+    let m = (0.25 * sp).round() as usize;
+    let far = (0.6 * sp) as usize;
+    if c.x0 < m + far + 1 || c.x1 + m + far + 1 >= w {
+        return None;
+    }
+    // filas en las que la plica va sola, entre 0,9 y 2,4 espacios del centro
+    let alone = |x: usize, dir: isize| {
+        ((0.9 * sp) as isize..(2.4 * sp) as isize)
+            .map(|k| cy as isize + dir * k)
+            .filter(|&y| ink(x, y) && !ink(x - m, y) && !ink(x + m, y))
+            .count()
+    };
+    let best = [-1isize, 1].into_iter().flat_map(|dir| (c.x0 - far..=c.x1 + far).map(move |x| (x, dir))).max_by_key(|&(x, dir)| alone(x, dir))?;
+    let (x, dir) = if alone(best.0, best.1) as f32 >= 0.9 * sp {
+        best
+    } else {
+        // (sin nada entre las dos, la barra empieza en la columna de la plica)
+        [(c.x1, -1isize), (c.x0, 1)].into_iter().find(|&(x, dir)| ((0.7 * sp) as isize..=(1.4 * sp) as isize).any(|k| beam_edge(bin, w, h, x, cy as isize + dir * k, dir, sp)))?
+    };
+    Some(if dir < 0 { (c.x0.min(x - 3), x) } else { (x, c.x1.max(x + 3)) })
+}
+
 /// Plica partida en trozos de una cabeza de bordes `x0` y `x1`: su columna y sus filas, desde el centro de la cabeza a la punta.
 fn split_stem(bin: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp: f32) -> Option<(usize, usize, usize)> {
+    // (si lo que sigue es la barra, el corte puede ser algo mayor)
+    let beam_from = |x: usize, y: isize, dir: isize| (-((0.4 * sp) as isize)..=(0.2 * sp) as isize).any(|k| beam_edge(bin, w, h, x, y + dir * k, dir, sp));
     let ink = |x: usize, y: isize| y >= 0 && (y as usize) < h && (x.saturating_sub(1)..=(x + 1).min(w - 1)).any(|x| bin[y as usize * w + x] == 1);
     let slack = (0.15 * sp) as usize;
     let mut best: Option<(isize, isize, usize, isize)> = None;
@@ -3643,7 +3718,7 @@ fn split_stem(bin: &[u8], w: usize, h: usize, x0: usize, x1: usize, cy: f32, sp:
                 if ink(x, from + dir * k) {
                     (last, seen) = (k, seen + 1);
                     own += bin[(from + dir * k) as usize * w + x] as isize;
-                } else if (k - last) as f32 > 0.45 * sp {
+                } else if (k - last) as f32 > 0.65 * sp || (k - last) as f32 > 0.45 * sp && !beam_from(x, from + dir * k, dir) {
                     break;
                 }
             }
@@ -9732,6 +9807,37 @@ fn raw_beam_sides(bin: &[u8], w: usize, h: usize, b: (usize, usize, f32, bool), 
     (side(false), side(true))
 }
 
+/// Puntillo redondo de un libro viejo entre las columnas `xs` y las filas `ys`: una bola suelta, aunque la cruce una línea adicional o
+/// quede casi un espacio por debajo de su cabeza.
+fn ball_dot(bin: &[u8], w: usize, h: usize, (xa, xb): (usize, usize), (ya, yb): (usize, usize), sp: f32) -> Option<Comp> {
+    let m = (0.6 * sp) as usize;
+    let (x0, x1, y0, y1) = (xa.saturating_sub(m), (xb + m).min(w - 1), ya.saturating_sub(m), (yb + m).min(h - 1));
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    // la ventana, sin los trazos finos tumbados
+    let (ww, hh) = (x1 + 1 - x0, y1 + 1 - y0);
+    let mut img = vec![0u8; ww * hh];
+    for x in x0..=x1 {
+        for (a, b) in runs_in(bin, w, x, y0, y1) {
+            if (b - a + 1) as f32 >= 0.27 * sp {
+                (a..=b).for_each(|y| img[(y - y0) * ww + x - x0] = 1);
+            }
+        }
+    }
+    // (el cabo de la línea adicional de la nota siguiente es más bajo)
+    let (wide, high) = (0.25 * sp..=0.52 * sp, 0.33 * sp..=0.52 * sp);
+    components(&img, ww, hh)
+        .into_iter()
+        .filter(|c| c.x0 > 0 && c.y0 > 0 && c.x1 + 1 < ww && c.y1 + 1 < hh)
+        .filter(|c| {
+            let (dw, dh) = ((c.x1 - c.x0 + 1) as f32, (c.y1 - c.y0 + 1) as f32);
+            wide.contains(&dw) && high.contains(&dh) && c.area as f32 >= 0.68 * dw * dh
+        })
+        .map(|c| Comp { x0: c.x0 + x0, x1: c.x1 + x0, y0: c.y0 + y0, y1: c.y1 + y0, sx: c.sx + (c.area * x0) as f32, sy: c.sy + (c.area * y0) as f32, ..c })
+        .find(|c| c.x0 >= xa && c.x1 <= xb && c.y0 >= ya && c.y1 <= yb)
+}
+
 /// Puntillos (0, 1 o 2) a la derecha de una cabeza o de un silencio que acaba en `x1`. No valen los que están tras una
 /// barra de compás, los dos puntos de una repetición, los restos de una línea del pentagrama ni los que descarta `not_dot`.
 /// Con `glued` se busca también el puntillo pegado a una ligadura o, si es `Some(true)`, al corchete de la nota.
@@ -9756,6 +9862,7 @@ fn count_dots(clean: &[u8], bin: &[u8], w: usize, h: usize, x1: usize, cy: f32, 
     }
     let first = find_dot(clean, w, h, xa, xb, ya, yb, sp, &bad)
         .or_else(|| if outside { find_dot(bin, w, h, xa, xb, ya, yb, sp, &raw) } else { None })
+        .or_else(|| if s.worn && glued.is_some() { ball_dot(bin, w, h, (xa, xb), ((cy - 0.45 * sp).max(0.0) as usize, ((cy + sp) as usize).min(h - 1)), sp).filter(|d| d.x0 as f32 <= bar && !not_dot(d)) } else { None })
         .or_else(|| find_glued_dot(clean, w, h, x1, xb, cy, s, glued?, &bad));
     let Some(first) = first else { return (0, 0.0) };
     let at = (first.y0 + first.y1) as f32 / 2.0;
