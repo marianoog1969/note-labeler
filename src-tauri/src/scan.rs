@@ -701,7 +701,16 @@ fn join_stems(ink: &[bool], out: &mut [u8], w: usize, h: usize, sp: f32, thin: u
             i = j + 1;
             // (una línea del pentagrama cerca de la punta no es parte de la plica)
             let line = |r: &(usize, usize)| ((r.1 - r.0) as f32) < 0.25 * sp;
-            while own.len() > 1 && line(&own[0]) { own = &own[1..]; }
+            // (ni lo es un puntillo que queda justo encima)
+            let dot = |r: &(usize, usize)| {
+                let most = sp as usize;
+                let wide = (r.0..r.1).filter_map(|y| {
+                    let x = [x, x - 1, x + 1].into_iter().find(|&x| ink[y * w + x])?;
+                    Some((1..=x.min(most)).take_while(|&k| ink[y * w + x - k]).count() + (0..most.min(w - x)).take_while(|&k| ink[y * w + x + k]).count())
+                }).max().unwrap_or(0) as f32;
+                (r.1 - r.0) as f32 <= 0.55 * sp && wide > thin as f32 && wide <= 0.55 * sp
+            };
+            while own.len() > 1 && (line(&own[0]) || dot(&own[0])) { own = &own[1..]; }
             while own.len() > 1 && line(&own[own.len() - 1]) { own = &own[..own.len() - 1]; }
             let (a, b) = (own[0].0, own[own.len() - 1].1);
             let full: usize = own.iter().map(|r| r.1 - r.0).sum();
@@ -784,6 +793,10 @@ pub fn mend(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
         let l = (1..=x.min(thin + 1)).take_while(|&k| ink[y * w + x - k]).count();
         l + 1 + (1..=thin + 1).take_while(|&k| x + k < w && ink[y * w + x + k]).count()
     };
+    let breadth = |x: usize, y: usize| {
+        let most = sp as usize;
+        (1..=x.min(most)).take_while(|&k| ink[y * w + x - k]).count() + (0..most.min(w - x)).take_while(|&k| ink[y * w + x + k]).count()
+    };
     let mut fill = Vec::new();
     for x in 0..w {
         let runs = strokes(h, &|y| ink[y * w + x]);
@@ -795,7 +808,12 @@ pub fn mend(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
             // filas finas seguidas desde el corte
             let up = (0..a.1 - a.0).take_while(|&k| width(x, a.1 - 1 - k) <= thin).count() as f32;
             let down = (0..b.1 - b.0).take_while(|&k| width(x, b.0 + k) <= thin).count() as f32;
-            let tall = |r: (usize, usize)| (r.1 - r.0) as f32 >= 0.3 * sp;
+            // (un puntillo, encima de la plica de la nota siguiente, no es un trozo suyo)
+            let dot = |r: (usize, usize)| {
+                let wide = (r.0..r.1).map(|y| breadth(x, y)).max().unwrap_or(0) as f32;
+                (r.1 - r.0) as f32 <= 0.55 * sp && wide > thin as f32 && wide <= 0.55 * sp
+            };
+            let tall = |r: (usize, usize)| (r.1 - r.0) as f32 >= 0.3 * sp && !dot(r);
             if up >= 0.3 * sp && tall(b) || down >= 0.3 * sp && tall(a) {
                 fill.extend((a.1..b.0).map(|y| y * w + x));
             }
