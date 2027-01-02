@@ -52,21 +52,34 @@ pub fn prepare(gray: &[u8], w: usize, h: usize, staves: &dyn Fn(&[u8]) -> Vec<Li
     }
     let flat = whiten(gray, w, h);
     let page: &[u8] = flat.as_deref().unwrap_or(gray);
-    let slope = find_slope(page, w, h);
-    let mut scan = Scan { gray: vec![], open: vec![], slope, bend: vec![], lean: (0.0, 0.0) };
-    let mut level = (slope != 0.0).then(|| straighten(page, w, h, &|x, y| original(x, y, slope, w, h)));
-    // (la segunda pasada afina lo que la primera, que sigue líneas muy torcidas, dejó a medias)
-    for _ in 0..2 {
-        let Some(bend) = Bend::find(level.as_deref().unwrap_or(page), w, h) else { break };
-        scan.bend.push(bend);
-        level = Some(straighten(page, w, h, &|x, y| scan.original(x, y, w, h)));
-    }
-    if scan.straight() && flat.is_none() {
-        return None;
+    // con una inclinación de partida (y, si las líneas quedan en gris claro, `pale`, oscureciéndolas para seguirlas): lo que se endereza, la página ya recta y los pentagramas que se ven en ella
+    let level_by = |slope: f32, pale: bool| -> Option<(Scan, Option<Vec<u8>>, Vec<Lines>)> {
+        let mut scan = Scan { gray: vec![], open: vec![], slope, bend: vec![], lean: (0.0, 0.0) };
+        let mut level = (slope != 0.0).then(|| straighten(page, w, h, &|x, y| original(x, y, slope, w, h)));
+        // (la segunda pasada afina lo que la primera, que sigue líneas muy torcidas, dejó a medias)
+        for _ in 0..2 {
+            let now = level.as_deref().unwrap_or(page);
+            let Some(bend) = (if pale { Bend::find(&sharpen(now, w, h, INK), w, h) } else { Bend::find(now, w, h) }) else { break };
+            scan.bend.push(bend);
+            level = Some(straighten(page, w, h, &|x, y| scan.original(x, y, w, h)));
+        }
+        if scan.straight() && flat.is_none() {
+            return None;
+        }
+        let found = staves(&sharpen(level.as_deref().unwrap_or(page), w, h, INK));
+        Some((scan, level, found))
+    };
+    let (mut scan, mut level, mut found) = level_by(find_slope(page, w, h, false), false)?;
+    // si no se ve ni un pentagrama, puede que lo negro de alrededor haya tapado la inclinación de las líneas, o que sean tan
+    // finas que no se haya podido seguir su curva
+    if found.is_empty() && flat.is_some() {
+        let slope = find_slope(&sharpen(page, w, h, INK), w, h, true);
+        if let Some(other) = level_by(slope, true).filter(|o| !o.2.is_empty()) {
+            (scan, level, found) = other;
+        }
     }
     // ya con los pentagramas a la vista, se sigue cada uno de punta a punta
     // (y otra vez: con las puntas ya más rectas se ven enteros)
-    let mut found = staves(&sharpen(level.as_deref().unwrap_or(page), w, h, INK));
     for _ in 0..2 {
         let Some(bend) = Bend::along(level.as_deref().unwrap_or(page), w, h, &found) else { break };
         scan.bend.push(bend);
@@ -128,7 +141,8 @@ fn whiten(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
     let blank = gray.chunks(w).filter(|r| r.iter().all(|&v| v >= 250)).count();
     let sides = (0..w).filter(|x| gray.iter().skip(*x).step_by(w).all(|&v| v >= 250)).count();
     let clean = gray.iter().filter(|&&v| v >= 250).count() - (blank * w + sides * (h - blank));
-    let mid = gray.iter().filter(|&&v| (150..250).contains(&v)).count();
+    // (una foto con poca luz deja el papel bastante oscuro)
+    let mid = gray.iter().filter(|&&v| (70..250).contains(&v)).count();
     if clean > mid || (mid as f32) < GRAINY * gray.len() as f32 {
         return None;
     }
@@ -195,7 +209,8 @@ fn whiten(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
 }
 
 /// Inclinación de las líneas del pentagrama: con la buena, la tinta se junta en unas pocas filas. 0 si la página está recta.
-fn find_slope(gray: &[u8], w: usize, h: usize) -> f32 {
+/// Con `thin` sólo cuenta lo que destaca sobre las filas de al lado, no una mancha.
+fn find_slope(gray: &[u8], w: usize, h: usize, thin: bool) -> f32 {
     const STRIPS: usize = 128;
     // tinta de cada fila en cada tira vertical
     let mut ink = vec![0f32; STRIPS * h];
@@ -205,6 +220,9 @@ fn find_slope(gray: &[u8], w: usize, h: usize) -> f32 {
                 ink[x * STRIPS / w * h + y] += 1.0;
             }
         }
+    }
+    if thin {
+        ink.chunks_mut(h).for_each(|col| stand_out(col, w));
     }
     let score = |slope: f32| -> f64 {
         let mut rows = vec![0f32; h];
@@ -296,6 +314,17 @@ fn find_lean(gray: &[u8], w: usize, h: usize, staves: &[Lines]) -> Option<(f32, 
     (most > 0.25).then_some((lean, turn))
 }
 
+/// Deja de cada fila lo que destaca sobre las de al lado.
+fn stand_out(col: &mut [f32], w: usize) {
+    let (h, around) = (col.len(), (w / 180).max(4));
+    let mut sum = vec![0f32; h + 1];
+    (0..h).for_each(|y| sum[y + 1] = sum[y] + col[y]);
+    for (y, v) in col.iter_mut().enumerate() {
+        let (a, b) = (y.saturating_sub(around), (y + around + 1).min(h));
+        *v = (*v - 1.5 * (sum[b] - sum[a]) / (b - a) as f32).max(0.0);
+    }
+}
+
 /// Columnas en que se mide la curva de las líneas.
 const COLS: usize = 48;
 /// Inclinación máxima de un tramo de línea curvada respecto al anterior.
@@ -340,15 +369,7 @@ impl Bend {
         }
         ink.iter_mut().for_each(|v| *v = (*v - 0.45).max(0.0));
         // (la mesa oscura de alrededor llena todas las filas y no dice nada: cuenta lo que destaca sobre las de al lado)
-        let around = (w / 180).max(4);
-        for col in ink.chunks_mut(h) {
-            let mut sum = vec![0f32; h + 1];
-            (0..h).for_each(|y| sum[y + 1] = sum[y] + col[y]);
-            for (y, v) in col.iter_mut().enumerate() {
-                let (a, b) = (y.saturating_sub(around), (y + around + 1).min(h));
-                *v = (*v - 1.5 * (sum[b] - sum[a]) / (b - a) as f32).max(0.0);
-            }
-        }
+        ink.chunks_mut(h).for_each(|col| stand_out(col, w));
         let half = h / 18;
         let reach = STEEP * w as f32 / COLS as f32;
         let mut d = vec![0f32; ROWS * COLS];

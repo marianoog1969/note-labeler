@@ -14,6 +14,7 @@ Uso:
   y FOTO=1 imita un escaneo: medio grado de giro, desenfoque, grano y luz desigual.
   FOTO=2 imita una foto hecha con el móvil: perspectiva, papel algo curvado, una sombra y más desenfoque.
   FOTO=3, una foto peor: torcida, con el papel más curvado y la mesa oscura alrededor. Usar una carpeta de trabajo por variante.
+  FOTO=4 es FOTO=1 con poca luz: el papel queda en gris oscuro.
   DESDE=5 empieza por la 6.ª obra: otra muestra, para comprobar un cambio con partituras que no se miraron al hacerlo.
 Mide sobre las notas que no son adorno: perdidas, sobrantes (una cabeza de adorno no cuenta), duración mal y
 alteración impresa mal leída. Dos voces al unísono que comparten cabeza cuentan como una nota, con cualquiera de sus figuras.
@@ -83,6 +84,7 @@ def foto(png, g):
     im = im.rotate(gr, Image.BICUBIC, fillcolor=255).filter(ImageFilter.GaussianBlur(azar.uniform(0.6, 1.0)))
     ruido = np.random.default_rng(azar.randrange(1 << 30)).normal(0, 7, (h, w))
     luz = np.linspace(1.0, azar.uniform(0.82, 0.92), w)[None, :]
+    if os.environ['FOTO'] == '4': luz = luz * 0.6
     a = (30 + np.asarray(im, np.float32) * (215 / 255)) * luz + ruido
     Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).save(png, quality=80)
     c, s = math.cos(math.radians(gr)), math.sin(math.radians(gr))

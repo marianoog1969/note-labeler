@@ -2829,6 +2829,8 @@ fn find_staves(bin: &[u8], w: usize, h: usize, wavy: bool) -> Vec<Staff> {
     // filas con una línea horizontal larga
     let mut rows: Vec<(usize, usize, usize)> = Vec::new(); // (y, x_ini, x_fin) de la racha más larga
     let mut short_rows: Vec<(usize, usize, usize)> = Vec::new(); // lo mismo, las que no llegan a 0,3 del ancho
+    // se toleran huecos de hasta 2 px (línea muy fina o anti-alias); en una foto poco nítida, más largos
+    let holes = if wavy { (w / 550).max(2) } else { 2 };
     for y in 0..h {
         let row = &bin[y * w..(y + 1) * w];
         let (mut best, mut bs) = (0usize, 0usize);
@@ -2845,8 +2847,8 @@ fn find_staves(bin: &[u8], w: usize, h: usize, wavy: bool) -> Vec<Staff> {
                     best = cur;
                     bs = cs;
                 }
-            } else if cur > 0 && gap < 2 {
-                gap += 1; // se toleran huecos de hasta 2 px (línea muy fina o anti-alias)
+            } else if cur > 0 && gap < holes {
+                gap += 1;
             } else {
                 cur = 0;
                 gap = 0;
@@ -2860,7 +2862,130 @@ fn find_staves(bin: &[u8], w: usize, h: usize, wavy: bool) -> Vec<Staff> {
     }
     let mut staves = staves_from_rows(&rows);
     add_short_staves(&short_rows, &mut staves, wavy);
+    if wavy {
+        add_hidden_staves(bin, w, h, &mut staves);
+    }
     staves
+}
+
+/// En una foto, un pentagrama pequeño, algo curvado o con las líneas a trozos no deja cinco filas seguidas y se perdía entero. Se
+/// busca donde no se ha visto ninguno, sabiendo ya por sus vecinos qué espacio y qué márgenes tiene: se sigue a trozos cortos, de
+/// dentro afuera, y en casi todos tienen que verse sus cinco líneas con blanco entre ellas.
+fn add_hidden_staves(bin: &[u8], w: usize, h: usize, staves: &mut Vec<Staff>) {
+    // (de alguno sólo se ha visto un trozo, y a veces corrido de línea: se queda si no aparece entero)
+    let mut wide: Vec<f32> = staves.iter().map(|s| s.x1 - s.x0).collect();
+    wide.sort_by(f32::total_cmp);
+    let Some(&usual_wide) = wide.get(wide.len() / 2) else { return };
+    let (whole, part): (Vec<Staff>, Vec<Staff>) = staves.drain(..).partition(|s| s.x1 - s.x0 >= 0.7 * usual_wide);
+    *staves = whole;
+    if staves.is_empty() {
+        staves.extend(part);
+        staves.sort_by(|a, b| a.top.total_cmp(&b.top));
+        return;
+    }
+    let p = prefix_rows(bin, w, h);
+    // los tres pentagramas más cercanos dicen el espacio y los márgenes
+    let usual = |y: f32| -> (f32, f32, f32) {
+        let mut near: Vec<&Staff> = staves.iter().collect();
+        near.sort_by(|a, b| (a.top - y).abs().total_cmp(&(b.top - y).abs()));
+        near.truncate(3);
+        let mid = |f: fn(&Staff) -> f32| {
+            let mut v: Vec<f32> = near.iter().map(|s| f(s)).collect();
+            v.sort_by(f32::total_cmp);
+            v[v.len() / 2]
+        };
+        (mid(|s| s.sp), mid(|s| s.x0), mid(|s| s.x1))
+    };
+    // en el trozo que empieza en x: (cuánto destacan las líneas, si se ven)
+    let piece = |x: f32, len: f32, top: f32, sp: f32| -> (f32, bool) {
+        let (a, b) = (x as isize, (x + len) as isize);
+        let row = |y: f32| if y < 0.0 || y >= h as f32 { 0.0 } else { row_sum(&p, w, y as usize, a, b) as f32 / len };
+        let on = [0, 1, 2, 3, 4].map(|k| row((top + k as f32 * sp).round()));
+        let line = [0, 1, 2, 3, 4].map(|k| { let y = (top + k as f32 * sp).round(); row(y - 1.0).max(on[k]).max(row(y + 1.0)) });
+        let gap = [0, 1, 2, 3].map(|k| row((top + (k as f32 + 0.5) * sp).round()));
+        // (unas cabezas o una barra tapan algún espacio)
+        let seen = line.iter().filter(|&&v| v >= 0.7).count() >= 4 && gap.iter().filter(|&&v| v <= 0.45).count() >= 2;
+        (line.iter().chain(&on).sum::<f32>() / 2.0 - 1.25 * gap.iter().sum::<f32>(), seen)
+    };
+    let mut found: Vec<(f32, Staff)> = Vec::new();
+    for y in 0..h {
+        let y = y as f32;
+        let (usual_sp, x0, x1) = usual(y);
+        if usual_sp < 5.0 || y + 4.0 * usual_sp >= h as f32 || staves.iter().any(|s| y + 5.0 * usual_sp > s.top && y < s.bottom + s.sp) {
+            continue;
+        }
+        let len = 2.5 * usual_sp;
+        let n = ((x1 - x0) / len) as usize;
+        if n < 12 {
+            continue;
+        }
+        for sp in [0.94, 0.97, 1.0, 1.03, 1.06].map(|k| k * usual_sp) {
+            let at = |k: usize| x0 + k as f32 * len;
+            if (n / 2 - 3..n / 2 + 3).filter(|&k| piece(at(k), len, y, sp).1).count() < 4 {
+                continue;
+            }
+            let mut walk: Vec<(f32, bool)> = vec![(0.0, true); n]; // (cuánto baja, si se ve)
+            let mut total = 0.0;
+            for right in [true, false] {
+                let (mut off, mut speed) = (0f32, 0f32);
+                let steps: Vec<usize> = if right { (n / 2..n).collect() } else { (0..n / 2).rev().collect() };
+                for k in steps {
+                    let guess = off + speed;
+                    let (o, (v, seen)) = (-4..=4)
+                        .map(|d| guess + d as f32 * 0.07 * sp)
+                        .map(|o| (o, piece(at(k), len, y + o, sp)))
+                        .max_by(|a, b| (a.1 .0 - (a.0 - guess).abs() / sp).total_cmp(&(b.1 .0 - (b.0 - guess).abs() / sp)))
+                        .unwrap();
+                    if seen {
+                        speed = 0.5 * speed + 0.5 * (o - off);
+                        off = o;
+                        total += v;
+                    } else {
+                        off = guess;
+                        speed *= 0.8;
+                    }
+                    walk[k] = (off, seen);
+                }
+            }
+            if (walk.iter().filter(|p| p.1).count() as f32) < 0.65 * n as f32 {
+                continue;
+            }
+            // (un trozo suelto que se va un par de píxeles no cuenta: se toma la mediana de los de alrededor)
+            let middle = |v: &[(f32, bool)]| {
+                let mut v: Vec<f32> = v.iter().map(|p| p.0).collect();
+                v.sort_by(f32::total_cmp);
+                v[v.len() / 2]
+            };
+            let level = middle(&walk[n / 3..n - n / 3]);
+            // sólo vale hasta donde sigue a la misma altura: más allá, quien lo lee ya sigue sus líneas
+            let flat = |k: &usize| (middle(&walk[k.saturating_sub(3)..(k + 4).min(n)]) - level).abs() <= 0.25 * sp;
+            let first = (0..=n / 2).rev().take_while(flat).filter(|&k| walk[k].1).last().unwrap_or(n / 2);
+            let last = (n / 2..n).take_while(flat).filter(|&k| walk[k].1).last().unwrap_or(n / 2);
+            let y = y + level;
+            found.push((total, Staff {
+                top: y, bottom: y + 4.0 * sp, sp, x0: at(first).max(0.0), x1: (at(last) + len).min(w as f32 - 1.0),
+                barlines: vec![], line_px: near_px(staves, y), clef: None, key: None, joined: false, repeats: vec![], voltas: vec![], meters: vec![],
+                keys: vec![], clefs: vec![], slope: 0.0, bend: vec![], wavy: false, worn: false,
+            }));
+        }
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, s) in found {
+        if staves.iter().all(|t| s.bottom + s.sp < t.top || s.top > t.bottom + s.sp) {
+            staves.push(s);
+        }
+    }
+    for s in part {
+        if staves.iter().all(|t| s.bottom < t.top || s.top > t.bottom) {
+            staves.push(s);
+        }
+    }
+    staves.sort_by(|a, b| a.top.total_cmp(&b.top));
+}
+
+/// Grosor de las líneas del pentagrama más cercano.
+fn near_px(staves: &[Staff], y: f32) -> f32 {
+    staves.iter().min_by(|a, b| (a.top - y).abs().total_cmp(&(b.top - y).abs())).map_or(1.0, |s| s.line_px)
 }
 
 /// En una foto las puntas del pentagrama se tuercen y se quedan fuera de las filas en que se ha visto: se siguen sus líneas
@@ -8467,7 +8592,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     // Dos barras pueden verse separadas en unas columnas y fundidas en otras (una línea del pentagrama llena el hueco entre
     // ellas): donde están fundidas se cuentan por el grosor que tienen sueltas.
     let apart: Vec<usize> = seen_bars.iter().filter(|b| b.2.len() >= 2).flat_map(|b| b.2.iter().copied()).collect();
-    if !apart.is_empty() && !thin {
+    if !apart.is_empty() && !pers.is_empty() && !thin {
         let one = apart.iter().sum::<usize>() as f32 / apart.len() as f32;
         for (side, at, bars) in &seen_bars {
             if let ([bar], 1..) = (&bars[..], pers[*side][*at]) {
