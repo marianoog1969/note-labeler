@@ -128,7 +128,8 @@ fn whiten(gray: &[u8], w: usize, h: usize) -> Option<Vec<u8>> {
     let blank = gray.chunks(w).filter(|r| r.iter().all(|&v| v >= 250)).count();
     let sides = (0..w).filter(|x| gray.iter().skip(*x).step_by(w).all(|&v| v >= 250)).count();
     let clean = gray.iter().filter(|&&v| v >= 250).count() - (blank * w + sides * (h - blank));
-    let mid = gray.iter().filter(|&&v| (150..250).contains(&v)).count();
+    // (una foto con poca luz deja el papel bastante oscuro)
+    let mid = gray.iter().filter(|&&v| (70..250).contains(&v)).count();
     if clean > mid || (mid as f32) < GRAINY * gray.len() as f32 {
         return None;
     }
