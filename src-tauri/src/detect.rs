@@ -2829,6 +2829,8 @@ fn find_staves(bin: &[u8], w: usize, h: usize, wavy: bool) -> Vec<Staff> {
     // filas con una línea horizontal larga
     let mut rows: Vec<(usize, usize, usize)> = Vec::new(); // (y, x_ini, x_fin) de la racha más larga
     let mut short_rows: Vec<(usize, usize, usize)> = Vec::new(); // lo mismo, las que no llegan a 0,3 del ancho
+    // se toleran huecos de hasta 2 px (línea muy fina o anti-alias); en una foto poco nítida, más largos
+    let holes = if wavy { (w / 550).max(2) } else { 2 };
     for y in 0..h {
         let row = &bin[y * w..(y + 1) * w];
         let (mut best, mut bs) = (0usize, 0usize);
@@ -2845,8 +2847,8 @@ fn find_staves(bin: &[u8], w: usize, h: usize, wavy: bool) -> Vec<Staff> {
                     best = cur;
                     bs = cs;
                 }
-            } else if cur > 0 && gap < 2 {
-                gap += 1; // se toleran huecos de hasta 2 px (línea muy fina o anti-alias)
+            } else if cur > 0 && gap < holes {
+                gap += 1;
             } else {
                 cur = 0;
                 gap = 0;
@@ -8590,7 +8592,7 @@ fn stem_and_beams(bin: &[u8], dark: &[u8], w: usize, h: usize, x0: usize, x1: us
     // Dos barras pueden verse separadas en unas columnas y fundidas en otras (una línea del pentagrama llena el hueco entre
     // ellas): donde están fundidas se cuentan por el grosor que tienen sueltas.
     let apart: Vec<usize> = seen_bars.iter().filter(|b| b.2.len() >= 2).flat_map(|b| b.2.iter().copied()).collect();
-    if !apart.is_empty() && !thin {
+    if !apart.is_empty() && !pers.is_empty() && !thin {
         let one = apart.iter().sum::<usize>() as f32 / apart.len() as f32;
         for (side, at, bars) in &seen_bars {
             if let ([bar], 1..) = (&bars[..], pers[*side][*at]) {
